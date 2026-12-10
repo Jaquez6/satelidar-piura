@@ -1,0 +1,22 @@
+name: Diagnóstico de red
+on: workflow_dispatch
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Desde dónde sale GitHub
+        run: curl -sS -m 20 https://ipinfo.io/json || echo "FALLÓ"
+      - name: Senamhi, página principal
+        run: |
+          curl -sS -m 25 -o /dev/null -w "codigo=%{http_code} conexion=%{time_connect}s total=%{time_total}s\n" https://www.senamhi.gob.pe/ || echo "FALLÓ ($?)"
+      - name: Senamhi, imagen de radar
+        run: |
+          curl -sS -m 25 -o /dev/null -w "codigo=%{http_code} total=%{time_total}s\n" https://www.senamhi.gob.pe/usr/sat/radar/PIU/HRef/PPI/00p5/RadarPIU_20261210-2255_HRef_E00p5_QC.png || echo "FALLÓ ($?)"
+      - name: Senamhi, lista de imágenes
+        run: |
+          curl -sS -m 25 -X POST -F localidad=PIU -F producto=HRef_QC -F nivel=E00p5 -o /dev/null -w "codigo=%{http_code} total=%{time_total}s\n" https://www.senamhi.gob.pe/include/satelites/ajax_radares_get_imagenes.php || echo "FALLÓ ($?)"
+      - name: NOAA GOES-19
+        run: curl -sS -m 25 "https://noaa-goes19.s3.amazonaws.com/?list-type=2&prefix=ABI-L2-CMIPF/2026/344/22/&max-keys=2" | head -c 500 || echo "FALLÓ"
+      - name: Otra web del gobierno peruano, para comparar
+        run: |
+          curl -sS -m 25 -o /dev/null -w "codigo=%{http_code} total=%{time_total}s\n" https://www.gob.pe/ || echo "FALLÓ ($?)"
