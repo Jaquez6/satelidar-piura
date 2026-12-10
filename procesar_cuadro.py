@@ -1,0 +1,283 @@
+"""
+Procesa UN cuadro (radar + satélite) con el estilo visual definido para la página:
+
+  - Satélite como CONTEXTO, en un solo tono (azul pizarra) y también en gris y
+    con la paleta de Senamhi (la página deja elegir entre los tres).
+  - Lluvia del radar como PROTAGONISTA: 5 clases con colores vivos, celdas un poco
+    más gruesas y borde oscuro fino. Se oculta la lluvia menor a 12 dBZ.
+  - Un dato calculado: qué parte de la nube fría tiene lluvia.
+
+Uso (desde la carpeta del proyecto, la que tiene index_v2.html):
+
+  # Baja solo el satélite más cercano a la hora del radar:
+  py procesar_cuadro.py --radar RadarPIU_20261208-0050_HRef_E00p5_QC.png
+
+  # Con un archivo de satélite que ya tienes:
+  py procesar_cuadro.py --radar RadarPIU_...png --nc OR_ABI-L2-CMIPF-M6C13_G19_s....nc
+
+Después ejecuta:  py construir_indice.py   (para que la página vea el cuadro nuevo)
+
+Requiere: numpy, Pillow, netCDF4 y los archivos radar_extract.py y satelite_extract.py
+(los mismos que ya usas; este script los reutiliza, no los modifica).
+"""
+import argparse
+import json
+import math
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from netCDF4 import Dataset
+
+import radar_extract as rx
+import satelite_extract as sx
+
+# ------------------------------------------------------------------ Estilo ---
+MIN_DBZ = 12.0   # la lluvia más débil que esto no se dibuja (limpia el ruido)
+
+# Clases de lluvia: (límite inferior en dBZ, color RGB, nombre)
+CLASES_LLUVIA = [
+    (12, (140, 230, 60), "Llovizna"),
+    (20, (255, 224, 0), "Ligera"),
+    (30, (255, 140, 0), "Moderada"),
+    (40, (232, 30, 40), "Fuerte"),
+    (50, (255, 50, 210), "Muy fuerte"),
+]
+
+# Rampas de un solo tono para el satélite: posición 0 = cálido/bajo, 1 = frío/alto
+RAMPAS_SAT = {
+    "azul": [(0.0, (14, 18, 26)), (0.5, (62, 84, 112)), (1.0, (185, 205, 230))],
+    "gris": [(0.0, (16, 17, 19)), (0.5, (78, 80, 84)), (1.0, (205, 207, 212))],
+}
+# Paleta de Senamhi (versión "suave", la que te gustó): (°C, RGB)
+SENAMHI_SUAVE = [
+    (-89, (113, 34, 187)), (-85, (146, 46, 207)), (-80, (217, 68, 242)),
+    (-75, (228, 52, 50)), (-70, (254, 124, 122)), (-65, (1, 53, 220)),
+    (-60, (3, 120, 238)), (-55, (0, 189, 255)), (-50, (4, 211, 6)),
+    (-45, (170, 254, 45)), (-40, (231, 230, 11)), (-35, (164, 164, 1)),
+    (-30, (253, 176, 27)), (-25, (226, 131, 6)), (-20, (178, 92, 20)),
+    (-15, (124, 62, 16)), (-10, (66, 35, 3)), (-5, (120, 120, 120)),
+    (0, (111, 111, 111)), (5, (101, 101, 101)), (10, (92, 92, 92)),
+    (15, (82, 82, 82)), (20, (68, 68, 68)), (25, (59, 59, 59)),
+    (30, (46, 46, 46)), (35, (29, 29, 29)), (40, (18, 18, 18)), (50, (0, 0, 0)),
+]
+
+UMBRAL_FRIO_C = -40.0       # "nube fría" para el dato
+AREA_MIN_DATO_KM2 = 1000.0  # con menos nube fría que esto, el porcentaje no es representativo
+
+
+# ------------------------------------------------------------- Utilidades ---
+def _desplazar(a, dy, dx, relleno):
+    """a desplazada dy,dx con 'relleno' en los bordes (sin dependencias externas)."""
+    h, w = a.shape
+    out = np.full_like(a, relleno)
+    ys, ye = max(dy, 0), h + min(dy, 0)
+    xs, xe = max(dx, 0), w + min(dx, 0)
+    out[ys:ye, xs:xe] = a[ys - dy:ye - dy, xs - dx:xe - dx]
+    return out
+
+
+def maximo_3x3(a):
+    """Filtro de máximo 3x3: engorda las celdas de lluvia 1 píxel."""
+    res = a.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            res = np.maximum(res, _desplazar(a, dy, dx, a.min()))
+    return res
+
+
+def dilatar(mask, veces=1):
+    m = mask.copy()
+    for _ in range(veces):
+        r = m.copy()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                r |= _desplazar(m, dy, dx, False)
+        m = r
+    return m
+
+
+# ------------------------------------------------------------------- Radar ---
+def capa_lluvia(dbz):
+    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA con el estilo nuevo."""
+    d = np.nan_to_num(dbz, nan=0.0)
+    d = maximo_3x3(np.where(d >= MIN_DBZ, d, 0.0))      # celdas más gruesas
+    mask = d >= MIN_DBZ
+    colores = np.zeros(d.shape + (3,), np.uint8)
+    for lim, col, _ in CLASES_LLUVIA:
+        colores[d >= lim] = col
+    rgba = np.zeros(d.shape + (4,), np.uint8)
+    rgba[dilatar(mask, 1)] = (5, 5, 8, 230)             # borde oscuro fino
+    rgba[mask, :3] = colores[mask]
+    rgba[mask, 3] = 255
+    return rgba
+
+
+# ---------------------------------------------------------------- Satélite ---
+def leer_temperatura(ruta_nc):
+    """Archivo GOES-19 -> matriz de temperatura (°C) sobre la grilla de Piura."""
+    lons = np.arange(sx.OESTE + sx.PASO_GRADOS / 2, sx.ESTE, sx.PASO_GRADOS)
+    lats = np.arange(sx.NORTE - sx.PASO_GRADOS / 2, sx.SUR, -sx.PASO_GRADOS)
+    LON, LAT = np.meshgrid(lons, lats)
+    with Dataset(ruta_nc) as ds:
+        proy = ds["goes_imager_projection"]
+        xt, yt = sx.lonlat_a_scan(LON, LAT, proy)
+        x_arr = np.ma.filled(ds["x"][:], np.nan).astype(np.float64)
+        y_arr = np.ma.filled(ds["y"][:], np.nan).astype(np.float64)
+        ix = np.where((x_arr >= xt.min()) & (x_arr <= xt.max()))[0]
+        iy = np.where((y_arr >= yt.min()) & (y_arr <= yt.max()))[0]
+        if len(ix) < 2 or len(iy) < 2:
+            raise RuntimeError("El archivo no cubre la ventana de Piura.")
+        i0, i1 = max(ix.min() - 3, 0), min(ix.max() + 4, len(x_arr))
+        j0, j1 = max(iy.min() - 3, 0), min(iy.max() + 4, len(y_arr))
+        cmi = np.ma.filled(ds["CMI"][j0:j1, i0:i1].astype(np.float32), np.nan)
+        x_sub, y_sub = x_arr[i0:i1], y_arr[j0:j1]
+    temp = cmi - 273.15
+    fx = np.interp(xt, x_sub, np.arange(len(x_sub)))
+    fy = np.interp(yt, y_sub[::-1], np.arange(len(y_sub))[::-1])
+    x0 = np.clip(np.floor(fx).astype(int), 0, len(x_sub) - 2)
+    y0 = np.clip(np.floor(fy).astype(int), 0, len(y_sub) - 2)
+    dx, dy = fx - x0, fy - y0
+    return (temp[y0, x0] * (1 - dx) * (1 - dy) + temp[y0, x0 + 1] * dx * (1 - dy)
+            + temp[y0 + 1, x0] * (1 - dx) * dy + temp[y0 + 1, x0 + 1] * dx * dy)
+
+
+def pintar_satelite(temp_c, modo):
+    """temp_c -> RGBA. modo: 'azul', 'gris' o 'senamhi'."""
+    t = np.nan_to_num(temp_c, nan=50.0)
+    if modo == "senamhi":
+        tk = np.array([p[0] for p in SENAMHI_SUAVE], dtype=np.float32)
+        rg = np.array([p[1] for p in SENAMHI_SUAVE], dtype=np.float32)
+        rgb = np.stack([np.interp(t, tk, rg[:, i]) for i in range(3)], -1)
+    else:
+        nivel = np.clip((10.0 - t) / 85.0, 0, 1) ** 1.15      # más frío = más claro
+        pos = [p[0] for p in RAMPAS_SAT[modo]]
+        cs = np.array([p[1] for p in RAMPAS_SAT[modo]], dtype=np.float32)
+        rgb = np.stack([np.interp(nivel, pos, cs[:, i]) for i in range(3)], -1)
+    alfa = np.where(np.isnan(temp_c), 0, 255).astype(np.uint8)
+    return np.dstack([rgb.astype(np.uint8), alfa])
+
+
+# -------------------------------------------------------------------- Dato ---
+def calcular_dato(temp_c, dbz):
+    """Qué parte de la nube fría (<= -40 °C) tiene lluvia, dentro del alcance del radar."""
+    n_lat, n_lon = temp_c.shape
+    lons = sx.OESTE + (np.arange(n_lon) + 0.5) * sx.PASO_GRADOS
+    lats = sx.NORTE - (np.arange(n_lat) + 0.5) * sx.PASO_GRADOS
+    LON, LAT = np.meshgrid(lons, lats)
+
+    # Dentro del círculo de 250 km del radar
+    dist_km = np.hypot((LON - rx.RADAR_LON) * 111.19 * math.cos(math.radians(rx.RADAR_LAT)),
+                       (LAT - rx.RADAR_LAT) * 111.19)
+    dentro = dist_km <= 250.0
+
+    # Lluvia (máximo en una ventana 3x3 del radar) muestreada en cada celda del satélite
+    d = np.nan_to_num(dbz, nan=0.0)
+    dmax = maximo_3x3(d)
+    px = np.rint((LON - rx.RADAR_LON) * rx.PX_PER_DEG + rx.R_PX).astype(int)   # columna en el recorte
+    py = np.rint(-(LAT - rx.RADAR_LAT) * rx.PX_PER_DEG + rx.R_PX).astype(int)  # fila en el recorte
+    ok = (px >= 0) & (px < dmax.shape[1]) & (py >= 0) & (py < dmax.shape[0])
+    lluvia = np.zeros_like(dentro)
+    lluvia[ok] = dmax[py[ok], px[ok]] >= MIN_DBZ
+
+    frio = (temp_c <= UMBRAL_FRIO_C) & dentro
+    celda_km2 = (sx.PASO_GRADOS * 111.19) ** 2 * math.cos(math.radians(rx.RADAR_LAT))
+    area_frio = float(frio.sum() * celda_km2)
+    dato = {
+        "umbral_frio_c": UMBRAL_FRIO_C,
+        "umbral_dbz": MIN_DBZ,
+        "area_fria_km2": round(area_frio),
+        "area_fria_con_lluvia_km2": round(float((frio & lluvia).sum() * celda_km2)),
+        "pct_fria_con_lluvia": None,
+    }
+    if area_frio >= AREA_MIN_DATO_KM2:
+        dato["pct_fria_con_lluvia"] = round(100.0 * float((frio & lluvia).sum()) / float(frio.sum()), 1)
+    return dato
+
+
+# ------------------------------------------------------------------ Proceso ---
+def hora_radar(nombre):
+    m = re.search(r"(\d{8})-(\d{4})", nombre)
+    if not m:
+        raise ValueError("No pude leer la hora en el nombre del radar (esperaba AAAAMMDD-HHMM).")
+    return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+
+
+def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
+    ruta_radar = Path(ruta_radar)
+    _, dbz, meta_r = rx.extraer(ruta_radar, MIN_DBZ)
+
+    # --- radar ---
+    base_r = ruta_radar.stem
+    d_radar = carpeta_datos / "radar"
+    d_radar.mkdir(parents=True, exist_ok=True)
+    nombre_png_r = f"{base_r}_lluvia.png"
+    Image.fromarray(capa_lluvia(dbz), "RGBA").save(d_radar / nombre_png_r)
+    meta_r["hora_utc"] = hora_radar(ruta_radar.name).isoformat()
+    meta_r["archivo_origen"] = ruta_radar.name
+    meta_r["min_dbz"] = MIN_DBZ
+    (d_radar / f"{base_r}_lluvia.json").write_text(
+        json.dumps(meta_r, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # --- satélite (tres estilos) ---
+    base_s = Path(nombre_nc).stem
+    d_sat = carpeta_datos / "sat"
+    d_sat.mkdir(parents=True, exist_ok=True)
+    for modo, sufijo in (("azul", "_sat"), ("gris", "_sat_gris"), ("senamhi", "_sat_senamhi")):
+        Image.fromarray(pintar_satelite(temp_c, modo), "RGBA").save(d_sat / f"{base_s}{sufijo}.png")
+    meta_s = {
+        "satelite": "GOES-19",
+        "banda": "C13 (10.33 µm, infrarrojo limpio)",
+        "hora_inicio_barrido_utc": hora_sat_iso,
+        "limites": {"oeste": sx.OESTE, "este": sx.ESTE, "sur": sx.SUR, "norte": sx.NORTE},
+        "tamano_px": [int(temp_c.shape[1]), int(temp_c.shape[0])],
+        "paso_grados": sx.PASO_GRADOS,
+        "temp_min_c": float(np.nanmin(temp_c)),
+        "temp_max_c": float(np.nanmax(temp_c)),
+        "archivo_origen": Path(nombre_nc).name,
+    }
+    (d_sat / f"{base_s}_sat.json").write_text(
+        json.dumps(meta_s, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # --- dato "nube fría vs lluvia" (se guarda en datos/extra.js, junto a los demás cuadros) ---
+    dato = calcular_dato(temp_c, dbz)
+    ruta_extra = carpeta_datos / "extra.js"
+    extra = {}
+    if ruta_extra.exists():
+        m = re.search(r"=\s*(\{.*\})\s*;", ruta_extra.read_text(encoding="utf-8"), re.S)
+        if m:
+            extra = json.loads(m.group(1))
+    extra[nombre_png_r] = dato
+    ruta_extra.write_text("window.EXTRA = " + json.dumps(extra, indent=1, ensure_ascii=False) + ";\n",
+                          encoding="utf-8")
+    return dato
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--radar", type=Path, required=True, help="PNG del radar de Senamhi")
+    ap.add_argument("--nc", type=Path, help="archivo .nc de GOES-19 (si no, se baja el más cercano)")
+    ap.add_argument("--datos", type=Path, default=Path(__file__).parent / "datos",
+                    help="carpeta de salida (por defecto: datos junto a este script)")
+    ap.add_argument("--descargas", type=Path, default=Path(__file__).parent / "descargas")
+    a = ap.parse_args()
+
+    if a.nc:
+        ruta_nc = a.nc
+    else:
+        ruta_nc = sx.descargar_cercano(hora_radar(a.radar.name), a.descargas)
+
+    temp_c = leer_temperatura(ruta_nc)
+    hora_s = sx._hora_de_nombre(Path(ruta_nc).name)
+    dato = generar(a.radar, temp_c, Path(ruta_nc).name,
+                   hora_s.isoformat() if hora_s else None, a.datos)
+    print("Listo. Dato:", json.dumps(dato, ensure_ascii=False))
+    print("Ahora ejecuta:  py construir_indice.py")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nubes y lluvia · Piura</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<style>
+  :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--borde); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
+  #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
+  #estado { color: #ffb454; font-size: 12px; }
+
+  #cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
+  #izq { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  #mapas { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
+  #mapas.lado { grid-template-columns: 1fr 1fr; }
+  .mapa { position: relative; min-height: 0; background: #0b0f14; }
+  #mapaB { display: none; }
+  #mapas.lado #mapaB { display: block; }
+  .titulo { position: absolute; z-index: 800; top: 10px; left: 50px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(16,21,28,.88); font-weight: 600; font-size: 13px; pointer-events: none; }
+
+  .controles { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 14px;
+    background: var(--panel); border-top: 1px solid var(--borde); }
+  .grupo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .grupo > label { color: var(--suave); font-size: 12px; }
+  button { background: #263243; color: var(--texto); border: 1px solid var(--borde); border-radius: 6px;
+    padding: 6px 12px; cursor: pointer; font: inherit; }
+  button:hover { background: #2f3d52; }
+  button.activo { background: var(--acento); border-color: var(--acento); color: #04101f; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=range] { accent-color: var(--acento); }
+  #cuadro { width: min(36vw, 340px); }
+
+  #panel { background: var(--panel); border-left: 1px solid var(--borde); padding: 14px 16px; overflow-y: auto; }
+  #panel h2 { font-size: 15px; margin: 0 0 10px; }
+  #panel h3 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); margin: 16px 0 6px; }
+  .barra { height: 14px; border-radius: 3px; border: 1px solid #0006; }
+  .escala { display: flex; justify-content: space-between; font-size: 11px; color: var(--suave); margin-top: 3px; }
+  .clase { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+  .clase i { display: block; width: 36px; height: 20px; border-radius: 4px; border: 2px solid #050508; flex: none; }
+  .clase b { font-size: 14px; }
+  .clase span { margin-left: auto; color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #dato { margin-top: 16px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: 10px; background: #141b24; }
+  #dato small { display: block; color: var(--suave); font-size: 11px; margin-top: 6px; line-height: 1.35; }
+  #dato .grande { font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .nota { color: var(--suave); font-size: 11px; line-height: 1.4; margin-top: 14px; }
+  .nota a { color: var(--suave); }
+
+  @media (max-width: 900px) {
+    #cuerpo { grid-template-columns: 1fr; grid-template-rows: minmax(55vh, 1fr) auto; }
+    #panel { border-left: 0; border-top: 1px solid var(--borde); max-height: 45vh; }
+    #mapas.lado { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    #cuadro { width: 100%; }
+    #app { height: auto; min-height: 100%; }
+  }
+  .ciudad { background: none; border: 0; box-shadow: none; color: #fff; font-size: 11px; font-weight: 600;
+    text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000; padding: 0; }
+  .ciudad::before { display: none; }
+  .leaflet-container { background: #0b0f14; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Nubes y lluvia · Piura</h1>
+    <div id="hora">—</div>
+    <div id="estado"></div>
+  </header>
+
+  <div id="cuerpo">
+    <div id="izq">
+      <div id="mapas">
+        <div class="mapa" id="mapaA"><div class="titulo" id="tituloA">Nubes + lluvia</div></div>
+        <div class="mapa" id="mapaB"><div class="titulo">Nubes + lluvia</div></div>
+      </div>
+
+      <div class="controles">
+        <div class="grupo">
+          <button id="btnAnterior" title="Cuadro anterior">◀</button>
+          <button id="btnPlay">▶ Animar</button>
+          <button id="btnSiguiente" title="Cuadro siguiente">▶</button>
+          <input type="range" id="cuadro" min="0" max="0" value="0" step="1">
+        </div>
+        <div class="grupo">
+          <label>Satélite:</label>
+          <button class="modo activo" data-modo="azul">Azul</button>
+          <button class="modo" data-modo="gris">Blanco y negro</button>
+          <button class="modo" data-modo="senamhi">Colores Senamhi</button>
+        </div>
+        <div class="grupo">
+          <label for="opSat">Nubes</label>
+          <input type="range" id="opSat" min="0" max="100" value="100" style="width:90px">
+          <label for="opRad">Lluvia</label>
+          <input type="range" id="opRad" min="0" max="100" value="100" style="width:90px">
+        </div>
+        <div class="grupo">
+          <button id="btnLado" title="A la izquierda el satélite como lo muestra Senamhi; a la derecha nubes + lluvia">Lado a lado</button>
+          <button id="btnAro" class="activo" title="Círculo de 250 km: hasta dónde alcanza el radar">Alcance del radar</button>
+          <button disabled title="Se activará con datos reales de rayos de GOES-19">Rayos (pronto)</button>
+        </div>
+      </div>
+    </div>
+
+    <aside id="panel">
+      <h2>Cómo leer este mapa</h2>
+      <h3>Nubes · satélite</h3>
+      <div class="barra" id="barraSat"></div>
+      <div class="escala" id="escalaSat"></div>
+      <h3>Lluvia · radar</h3>
+      <div id="clases"></div>
+      <div id="dato" hidden></div>
+      <p class="nota">
+        La lluvia sale de la imagen del radar de <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">SENAMHI</a>
+        (reconstruida, no es el dato crudo; se oculta lo menor a 12 dBZ). Las nubes son del satélite NOAA GOES-19, canal 13
+        (infrarrojo): más fría = más alta, pero no siempre llueve debajo. Donde el radar no ve (cerros) puede haber lluvia sin dibujar.
+        La línea punteada marca el alcance del radar (250 km). Fronteras: Natural Earth.
+      </p>
+    </aside>
+  </div>
+</div>
+
+<script src="lib/leaflet.js"></script>
+<script src="datos/limites.js"></script>
+<script src="datos/index.js"></script>
+<script src="datos/extra.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const ordenar = l => (l || []).slice().sort((a, b) => a.radar_utc.localeCompare(b.radar_utc));
+  let cuadros = ordenar(window.CUADROS);
+  let EXTRA = window.EXTRA || {};
+  const RADAR = { lat: -5.1671, lon: -80.6892, alcance_m: 250000 };
+  const VISTA = [[-7.4152, -82.9373], [-2.9190, -78.4411]];
+  const CIUDADES = [["Tumbes",-3.5669,-80.4515],["Máncora",-4.1031,-81.0453],["Talara",-4.5772,-81.2719],
+    ["Paita",-5.0892,-81.1144],["Sullana",-4.9039,-80.6853],["Piura",-5.1945,-80.6328],["Sechura",-5.5569,-80.8222],
+    ["Chulucanas",-5.0956,-80.1625],["Ayabaca",-4.6403,-79.7153],["Huancabamba",-5.2383,-79.4506],
+    ["Jaén",-5.7083,-78.8083],["Chiclayo",-6.7714,-79.8409]];
+
+  // ---------- Leyenda de lluvia (debe coincidir con procesar_cuadro.py) ----------
+  const CLASES = [["Llovizna","12–20 dBZ","rgb(140,230,60)"],["Ligera","20–30 dBZ","rgb(255,224,0)"],
+    ["Moderada","30–40 dBZ","rgb(255,140,0)"],["Fuerte","40–50 dBZ","rgb(232,30,40)"],
+    ["Muy fuerte","más de 50 dBZ","rgb(255,50,210)"]];
+  document.getElementById("clases").innerHTML = CLASES.map(c =>
+    '<div class="clase"><i style="background:' + c[2] + '"></i><b>' + c[0] + '</b><span>' + c[1] + '</span></div>').join("");
+
+  // ---------- Leyenda de satélite según el modo ----------
+  const LEYENDAS = {
+    azul:  { fondo: "linear-gradient(to right,#0e121a,#3e5470 50%,#b9cde6)", etiquetas: ["más baja / cálida", "más alta / fría"] },
+    gris:  { fondo: "linear-gradient(to right,#101113,#4e5054 50%,#cdcfd4)", etiquetas: ["más baja / cálida", "más alta / fría"] },
+    senamhi: { fondo: "linear-gradient(to right,#7122bb 0%,#d944f2 6%,#e43432 10%,#fe7c7a 14%,#0135dc 18%,#00bdff 25%,#04d306 29%,#aafe2d 33%,#a4a401 39%,#fdb01b 43%,#b25c14 50%,#422303 57%,#787878 60%,#000 100%)",
+               etiquetas: ["-85 °C", "-55", "-30", "-5", "50 °C"] }
+  };
+
+  // ---------- Mapas ----------
+  function crearMapa(id) {
+    const map = L.map(id, { zoomControl: true, attributionControl: false, minZoom: 5, maxZoom: 11, zoomSnap: 0.25 });
+    map.fitBounds(VISTA);
+    map.createPane("sat").style.zIndex = 350;
+    map.createPane("radar").style.zIndex = 360;
+    map.createPane("lineas").style.zIndex = 650;
+    (window.LIMITES ? window.LIMITES.dep : []).forEach(l => L.polyline(l,
+      { pane: "lineas", color: "#8d99a8", weight: .8, opacity: .5, interactive: false }).addTo(map));
+    (window.LIMITES ? window.LIMITES.pais : []).forEach(l => L.polyline(l,
+      { pane: "lineas", color: "#e6edf5", weight: 1.4, opacity: .8, interactive: false }).addTo(map));
+    CIUDADES.forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14",
+      weight: 1, fillColor: "#fff", fillOpacity: 1, interactive: false })
+      .bindTooltip(c[0], { permanent: true, direction: "right", offset: [4, 0], className: "ciudad" }).addTo(map));
+    const sat = L.imageOverlay("", VISTA, { pane: "sat" });
+    const radar = L.imageOverlay("", VISTA, { pane: "radar" });
+    const aro = L.circle([RADAR.lat, RADAR.lon], { radius: RADAR.alcance_m, color: "#fff", weight: 1,
+      opacity: .45, dashArray: "6 6", fill: false, interactive: false, pane: "lineas" }).addTo(map);
+    return { map, sat, radar, aro };
+  }
+  const A = crearMapa("mapaA");
+  const B = crearMapa("mapaB");
+
+  let sincronizando = false;
+  function enlazar(o, d) {
+    o.map.on("move zoom", function () {
+      if (sincronizando) return;
+      sincronizando = true;
+      d.map.setView(o.map.getCenter(), o.map.getZoom(), { animate: false });
+      sincronizando = false;
+    });
+  }
+  enlazar(A, B); enlazar(B, A);
+
+  // ---------- Estado ----------
+  let indice = Math.max(cuadros.length - 1, 0);
+  let modo = "azul", lado = false, verAro = true, timer = null;
+  const el = id => document.getElementById(id);
+  const fmt = (iso, zona) => new Date(iso).toLocaleString("es-PE",
+    { timeZone: zona, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const limites = l => l ? [[l.sur, l.oeste], [l.norte, l.este]] : VISTA;
+
+  function urlSat(c, m) {
+    if (!c.sat) return null;
+    if (m === "gris") return c.sat.replace("_sat.png", "_sat_gris.png");
+    if (m === "senamhi") return c.sat.replace("_sat.png", "_sat_senamhi.png");
+    return c.sat;
+  }
+
+  function poner(capa, mapa, url, lim, visible) {
+    const enMapa = mapa.hasLayer(capa);
+    if (!visible || !url) { if (enMapa) mapa.removeLayer(capa); return; }
+    capa.setUrl(url);
+    capa.setBounds(L.latLngBounds(limites(lim)));
+    if (!enMapa) capa.addTo(mapa);
+  }
+
+  function ponerDato(c) {
+    const caja = el("dato");
+    const d = EXTRA[c.radar.split("/").pop()];
+    if (!d) { caja.hidden = true; return; }
+    caja.hidden = false;
+    const km = d.area_fria_km2.toLocaleString("es-PE");
+    if (d.pct_fria_con_lluvia === null) {
+      caja.innerHTML = '<div class="grande">Poca nube fría en el alcance del radar en este cuadro.</div>' +
+        '<small>Hay solo ' + km + ' km² con tope más frío que ' + d.umbral_frio_c + ' °C: el porcentaje no sería representativo.</small>';
+      return;
+    }
+    caja.innerHTML = '<div class="grande">Bajo las nubes más frías (' + km + ' km²), el radar detecta lluvia en solo ~' +
+      String(d.pct_fria_con_lluvia).replace(".", ",") + ' % del área.</div>' +
+      '<small>Nube fría: tope a ' + d.umbral_frio_c + ' °C o menos, dentro del alcance del radar. Lluvia: ' + d.umbral_dbz +
+      ' dBZ o más. Es aproximado: el radar no ve todo (cerros).</small>';
+  }
+
+  function dibujar() {
+    const c = cuadros[indice];
+    if (!c) { el("hora").textContent = "Sin datos (ejecuta procesar_cuadro.py y construir_indice.py)"; return; }
+    el("hora").innerHTML = fmt(c.radar_utc, "America/Lima") + " <small>hora Perú · radar " +
+      fmt(c.radar_utc, "UTC").split(", ").pop() + " UTC" +
+      (c.sat_utc ? " · satélite " + fmt(c.sat_utc, "UTC").split(", ").pop() + " UTC" : "") + "</small>";
+    const avisos = [];
+    if (indice === cuadros.length - 1) {
+      const min = Math.max(0, Math.round((Date.now() - new Date(c.radar_utc)) / 60000));
+      avisos.push("Último cuadro de radar: hace " + min + " min" + (min > 45 ? " (los datos pueden estar retrasados)" : ""));
+    }
+    if (!c.sat) avisos.push("Sin satélite cercano para este cuadro");
+    el("estado").textContent = avisos.join(" · ");
+
+    // Vista normal: A = nubes + lluvia.  Lado a lado: A = satélite Senamhi solo, B = nubes + lluvia.
+    poner(A.sat, A.map, urlSat(c, lado ? "senamhi" : modo), c.sat_limites, true);
+    poner(A.radar, A.map, c.radar, c.radar_limites, !lado);
+    poner(B.sat, B.map, urlSat(c, modo), c.sat_limites, lado);
+    poner(B.radar, B.map, c.radar, c.radar_limites, lado);
+    el("tituloA").textContent = lado ? "Satélite como lo muestra Senamhi" : "Nubes + lluvia";
+
+    el("cuadro").value = indice;
+    ponerDato(c);
+    aplicarOpacidad();
+  }
+
+  function aplicarOpacidad() {
+    const s = el("opSat").value / 100, r = el("opRad").value / 100;
+    A.sat.setOpacity(lado ? 1 : s); B.sat.setOpacity(s);
+    A.radar.setOpacity(r); B.radar.setOpacity(r);
+  }
+
+  function aplicarLeyenda() {
+    const L_ = LEYENDAS[modo];
+    el("barraSat").style.background = L_.fondo;
+    el("escalaSat").innerHTML = L_.etiquetas.map(t => "<span>" + t + "</span>").join("");
+  }
+
+  function aplicarModoVista() {
+    el("mapas").classList.toggle("lado", lado);
+    el("btnLado").classList.toggle("activo", lado);
+    setTimeout(function () {
+      A.map.invalidateSize(); B.map.invalidateSize();
+      B.map.setView(A.map.getCenter(), A.map.getZoom(), { animate: false });
+    }, 50);
+    dibujar();
+  }
+
+  function ir(i) { indice = (i + cuadros.length) % Math.max(cuadros.length, 1); dibujar(); }
+  function parar() { if (timer) { clearInterval(timer); timer = null; } el("btnPlay").textContent = "▶ Animar"; }
+  function animar() {
+    if (timer) return parar();
+    el("btnPlay").textContent = "⏸ Pausa";
+    timer = setInterval(() => ir(indice + 1), 450);
+  }
+
+  // ---------- Controles ----------
+  el("cuadro").max = Math.max(cuadros.length - 1, 0);
+  el("cuadro").addEventListener("input", e => { parar(); ir(parseInt(e.target.value, 10)); });
+  el("btnAnterior").onclick = () => { parar(); ir(indice - 1); };
+  el("btnSiguiente").onclick = () => { parar(); ir(indice + 1); };
+  el("btnPlay").onclick = animar;
+  el("btnLado").onclick = () => { lado = !lado; aplicarModoVista(); };
+  el("btnAro").onclick = () => {
+    verAro = !verAro;
+    [A, B].forEach(m => { if (verAro) m.aro.addTo(m.map); else m.map.removeLayer(m.aro); });
+    el("btnAro").classList.toggle("activo", verAro);
+  };
+  document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
+    modo = this.dataset.modo;
+    document.querySelectorAll("button.modo").forEach(x => x.classList.toggle("activo", x === this));
+    aplicarLeyenda(); dibujar();
+  });
+  el("opSat").addEventListener("input", aplicarOpacidad);
+  el("opRad").addEventListener("input", aplicarOpacidad);
+
+  // ---------- Actualización automática de los datos (cada 5 min, sin recargar la página) ----------
+  function cargarScript(src) {
+    return new Promise(function (ok, mal) {
+      const sc = document.createElement("script");
+      sc.src = src + "?t=" + Date.now();
+      sc.onload = function () { sc.remove(); ok(); };
+      sc.onerror = function () { sc.remove(); mal(); };
+      document.head.appendChild(sc);
+    });
+  }
+  async function recargar() {
+    try { await cargarScript("datos/index.js"); } catch (e) { return; }
+    try { await cargarScript("datos/extra.js"); } catch (e) { /* opcional */ }
+    const eraUltimo = indice >= cuadros.length - 1;
+    cuadros = ordenar(window.CUADROS);
+    EXTRA = window.EXTRA || {};
+    el("cuadro").max = Math.max(cuadros.length - 1, 0);
+    if (eraUltimo || indice >= cuadros.length) indice = Math.max(cuadros.length - 1, 0);
+    dibujar();
+  }
+  setInterval(recargar, 5 * 60 * 1000);
+
+  aplicarLeyenda();
+  dibujar();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+_site/
+descargas/
+__pycache__/
+*.pyc

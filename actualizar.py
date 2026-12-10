@@ -1,0 +1,253 @@
+"""
+Actualiza el sitio con los cuadros más recientes de radar (Senamhi) y satélite (GOES-19).
+
+Pensado para correr cada 10 minutos en GitHub Actions, pero también funciona en tu PC:
+
+    py actualizar.py
+
+Qué hace, en orden:
+  1. Copia la página (carpeta web/) a _site/.
+  2. Recupera los cuadros ya procesados del sitio publicado la vez anterior
+     (así no se pierde el radar, que Senamhi solo guarda ~3 horas).
+  3. Pide a Senamhi la lista de imágenes de radar y baja solo las nuevas.
+  4. Para cada una, baja el satélite GOES-19 más cercano en el tiempo y arma las capas.
+  5. Borra lo que ya pasó de la ventana de horas y reescribe el índice.
+
+Variables de entorno opcionales:
+  VENTANA_HORAS   horas de historial que se publican (por defecto 6)
+  SITIO_URL       dirección del sitio publicado, para recuperar lo anterior
+                  (en GitHub se deduce sola de GITHUB_REPOSITORY)
+  SENAMHI_BASE    por defecto https://www.senamhi.gob.pe
+  SALIDA          carpeta de salida (por defecto _site)
+
+Requiere: numpy, Pillow, netCDF4 y los archivos del repositorio.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import procesar_cuadro as pc
+import satelite_extract as sx
+
+RAIZ = Path(__file__).parent
+SALIDA = Path(os.environ.get("SALIDA", "_site"))
+DATOS = SALIDA / "datos"
+DESCARGAS = Path(os.environ.get("DESCARGAS", "descargas"))
+VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
+SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
+MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
+MAX_DIF_SAT = timedelta(minutes=10)
+
+# Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
+CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
+UA = "radar-piura-proyecto-personal/1.0 (consulta cada 10 min; datos de Senamhi con crédito)"
+
+
+def log(*a):
+    print(datetime.now(timezone.utc).strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ------------------------------------------------------------------- Red ---
+def pedir(url, datos=None, cabeceras=None, timeout=60):
+    req = urllib.request.Request(url, data=datos, headers={"User-Agent": UA, **(cabeceras or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def lista_radar():
+    """Pide a Senamhi la lista de imágenes -> [(hora_utc, url_relativa)]."""
+    borde = "----radarpiura" + uuid.uuid4().hex
+    cuerpo = "".join(f'--{borde}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                     for k, v in CAMPOS.items()) + f"--{borde}--\r\n"
+    crudo = pedir(f"{SENAMHI}/include/satelites/ajax_radares_get_imagenes.php",
+                  datos=cuerpo.encode(),
+                  cabeceras={"Content-Type": f"multipart/form-data; boundary={borde}",
+                             "Accept": "application/json, text/javascript, */*; q=0.01",
+                             "Referer": f"{SENAMHI}/?p=satelites-radares"})
+    j = json.loads(crudo.decode("utf-8"))
+    if j.get("status") != "OK":
+        raise RuntimeError(f"Senamhi respondió algo inesperado: {str(j)[:200]}")
+    salida = []
+    for u in j["data"]["images"]["urls"]:
+        m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
+        if m:
+            t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+            salida.append((t, u))
+    return sorted(salida)
+
+
+# -------------------------------------------------------- Estado anterior ---
+def sitio_anterior():
+    url = os.environ.get("SITIO_URL")
+    if url:
+        return url.rstrip("/") + "/"
+    repo = os.environ.get("GITHUB_REPOSITORY")      # dueño/repositorio
+    if repo and "/" in repo:
+        dueno, nombre = repo.split("/", 1)
+        return f"https://{dueno.lower()}.github.io/{nombre}/"
+    return None
+
+
+def _bajar(base, rel, destino_raiz):
+    destino = destino_raiz / rel
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(pedir(base + rel))
+
+
+def restaurar():
+    """Baja del sitio publicado los cuadros que siguen dentro de la ventana."""
+    base = sitio_anterior()
+    if not base:
+        log("Sin sitio anterior (primera vez o ejecución local): se empieza de cero.")
+        return
+    try:
+        texto = pedir(base + "datos/index.js").decode("utf-8")
+        cuadros = json.loads(re.search(r"=\s*(\[.*\])\s*;", texto, re.S).group(1))
+    except Exception as e:                                   # noqa: BLE001
+        log(f"No pude leer el sitio anterior ({e}); se empieza de cero.")
+        return
+    corte = datetime.now(timezone.utc) - VENTANA
+    n = 0
+    for c in cuadros:
+        if datetime.fromisoformat(c["radar_utc"]) < corte:
+            continue
+        archivos = [c["radar"], c["radar"][:-4] + ".json"]
+        if c.get("sat"):
+            b = c["sat"][:-len("_sat.png")]
+            archivos += [c["sat"], b + "_sat_gris.png", b + "_sat_senamhi.png", b + "_sat.json"]
+        try:
+            for rel in archivos:
+                if not (SALIDA / rel).exists():
+                    _bajar(base, rel, SALIDA)
+            n += 1
+        except Exception as e:                               # noqa: BLE001
+            log(f"  no pude recuperar {c['radar']}: {e}")
+    try:
+        _bajar(base, "datos/extra.js", SALIDA)
+    except Exception:                                        # noqa: BLE001
+        pass
+    log(f"Recuperados {n} cuadros del sitio anterior.")
+
+
+# ------------------------------------------------------------------ Índice ---
+def _hora_radar(nombre):
+    m = re.search(r"_(\d{8})-(\d{4})_", nombre)
+    return (datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+            if m else None)
+
+
+def _hora_sat(nombre):
+    return sx._hora_de_nombre(nombre)
+
+
+def _limites(png):
+    j = png.with_suffix(".json")
+    return json.loads(j.read_text(encoding="utf-8"))["limites"] if j.exists() else None
+
+
+def reconstruir_indice():
+    """Borra lo viejo, empareja radar con satélite y escribe datos/index.js y extra.js."""
+    corte = datetime.now(timezone.utc) - VENTANA
+    radares = []
+    for p in sorted((DATOS / "radar").glob("*_lluvia.png")):
+        t = _hora_radar(p.name)
+        if t and t >= corte:
+            radares.append((t, p))
+        else:
+            p.unlink(missing_ok=True)
+            p.with_suffix(".json").unlink(missing_ok=True)
+    sats = sorted((_hora_sat(p.name), p) for p in (DATOS / "sat").glob("*_sat.png") if _hora_sat(p.name))
+
+    cuadros, usados = [], set()
+    for t, p in radares:
+        cerca = min(sats, key=lambda s: abs(s[0] - t), default=None)
+        sat = cerca if cerca and abs(cerca[0] - t) <= MAX_DIF_SAT else None
+        if sat:
+            usados.add(sat[1].name[:-len("_sat.png")])
+        cuadros.append({
+            "radar_utc": t.isoformat(), "radar": f"datos/radar/{p.name}", "radar_limites": _limites(p),
+            "sat_utc": sat[0].isoformat() if sat else None,
+            "sat": f"datos/sat/{sat[1].name}" if sat else None,
+            "sat_limites": _limites(sat[1]) if sat else None,
+        })
+
+    # Satélites que ningún cuadro usa: fuera
+    for f in (DATOS / "sat").iterdir():
+        base = re.sub(r"_sat(_gris|_senamhi)?\.(png|json)$", "", f.name)
+        if base not in usados:
+            f.unlink()
+
+    # Datos extra solo de los cuadros que quedan
+    extra = {}
+    ruta_extra = DATOS / "extra.js"
+    if ruta_extra.exists():
+        m = re.search(r"=\s*(\{.*\})\s*;", ruta_extra.read_text(encoding="utf-8"), re.S)
+        if m:
+            extra = json.loads(m.group(1))
+    extra = {k: v for k, v in extra.items() if any(c["radar"].endswith("/" + k) for c in cuadros)}
+    ruta_extra.write_text("window.EXTRA = " + json.dumps(extra, indent=1, ensure_ascii=False) + ";\n",
+                          encoding="utf-8")
+    (DATOS / "index.js").write_text(
+        "window.CUADROS = " + json.dumps(cuadros, indent=1, ensure_ascii=False) + ";\n", encoding="utf-8")
+    return cuadros
+
+
+# ---------------------------------------------------------------- Principal ---
+def main():
+    if SALIDA.exists():
+        shutil.rmtree(SALIDA)
+    shutil.copytree(RAIZ / "web", SALIDA)
+    (DATOS / "radar").mkdir(parents=True, exist_ok=True)
+    (DATOS / "sat").mkdir(parents=True, exist_ok=True)
+
+    restaurar()
+
+    ahora = datetime.now(timezone.utc)
+    try:
+        lista = lista_radar()
+    except Exception as e:                                   # noqa: BLE001
+        log(f"No pude pedir la lista a Senamhi: {e}")
+        lista = []
+    lista = [(t, u) for t, u in lista if t >= ahora - VENTANA]
+    nuevos = [(t, u) for t, u in lista
+              if not (DATOS / "radar" / f"RadarPIU_{t:%Y%m%d-%H%M}_HRef_E00p5_QC_lluvia.png").exists()]
+    log(f"Senamhi: {len(lista)} cuadros en la ventana, {len(nuevos)} nuevos.")
+
+    temperaturas = {}      # archivo .nc -> matriz (para no leer dos veces el mismo satélite)
+    hechos = 0
+    for t, url in nuevos[-MAX_NUEVOS:]:
+        nombre = f"RadarPIU_{t:%Y%m%d-%H%M}_HRef_E00p5_QC.png"
+        try:
+            ruta_radar = DESCARGAS / "radar" / nombre
+            ruta_radar.parent.mkdir(parents=True, exist_ok=True)
+            ruta_radar.write_bytes(pedir(SENAMHI + url))
+
+            ruta_nc = sx.descargar_cercano(t, DESCARGAS / "goes")
+            clave = str(ruta_nc)
+            if clave not in temperaturas:
+                temperaturas[clave] = pc.leer_temperatura(ruta_nc)
+            hora_s = sx._hora_de_nombre(Path(ruta_nc).name)
+            pc.generar(ruta_radar, temperaturas[clave], Path(ruta_nc).name,
+                       hora_s.isoformat() if hora_s else None, DATOS)
+            hechos += 1
+            log(f"  listo {nombre}")
+        except Exception as e:                               # noqa: BLE001
+            log(f"  FALLÓ {nombre}: {type(e).__name__}: {e}")
+
+    cuadros = reconstruir_indice()
+    log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución).")
+    if not cuadros:
+        log("No hay ningún cuadro que publicar.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
