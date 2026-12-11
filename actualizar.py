@@ -64,6 +64,17 @@ def pedir(url, datos=None, cabeceras=None, timeout=60):
 
 def lista_radar():
     """Pide a Senamhi la lista de imágenes -> [(hora_utc, url_relativa)]."""
+    if RELAY_URL:
+        j = json.loads(pedir(f"{RELAY_URL}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))
+        if j.get("status") != "OK":
+            raise RuntimeError(f"El intermediario respondió algo inesperado: {str(j)[:200]}")
+        salida = []
+        for u in j["data"]["images"]["urls"]:
+            m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
+            if m:
+                t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+                salida.append((t, u))
+        return sorted(salida)
     borde = "----radarpiura" + uuid.uuid4().hex
     cuerpo = "".join(f'--{borde}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
                      for k, v in CAMPOS.items()) + f"--{borde}--\r\n"
@@ -82,17 +93,6 @@ def lista_radar():
             t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
             salida.append((t, u))
     return sorted(salida)
-    if RELAY_URL:
-        j = json.loads(pedir(f"{RELAY_URL}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))
-        if j.get("status") != "OK":
-            raise RuntimeError(f"El intermediario respondió algo inesperado: {str(j)[:200]}")
-        salida = []
-        for u in j["data"]["images"]["urls"]:
-            m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
-            if m:
-                t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
-                salida.append((t, u))
-        return sorted(salida)
 
 # -------------------------------------------------------- Estado anterior ---
 def sitio_anterior():
