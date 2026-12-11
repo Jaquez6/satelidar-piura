@@ -20,3 +20,5 @@ jobs:
       - name: Otra web del gobierno peruano, para comparar
         run: |
           curl -sS -m 25 -o /dev/null -w "codigo=%{http_code} total=%{time_total}s\n" https://www.gob.pe/ || echo "FALLÓ ($?)"
+      - name: Worker de Cloudflare (prueba desde GitHub)
+        run: curl -sS -m 30 https://senamhi-prueba.andces669.workers.dev/ | head -c 400
