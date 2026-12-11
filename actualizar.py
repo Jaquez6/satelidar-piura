@@ -113,6 +113,7 @@ def _bajar(base, rel, destino_raiz):
 
 
 def restaurar():
+    log("Radar vía intermediario (Cloudflare)" if RELAY_URL else "Radar directo a Senamhi")
     """Baja del sitio publicado los cuadros que siguen dentro de la ventana."""
     base = sitio_anterior()
     if not base:
