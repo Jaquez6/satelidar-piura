@@ -37,6 +37,8 @@ jobs:
         run: python actualizar.py
         env:
           VENTANA_HORAS: "6"
+          RELAY_URL: ${{ secrets.RELAY_URL }}
+          RELAY_CLAVE: ${{ secrets.RELAY_CLAVE }}
 
       - uses: actions/configure-pages@v5
 
