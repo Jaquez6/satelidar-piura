@@ -48,7 +48,8 @@ MAX_DIF_SAT = timedelta(minutes=10)
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
 CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
 UA = "radar-piura-proyecto-personal/1.0 (consulta cada 10 min; datos de Senamhi con crédito)"
-
+RELAY_URL = os.environ.get("RELAY_URL", "").rstrip("/")
+RELAY_CLAVE = os.environ.get("RELAY_CLAVE", "")
 
 def log(*a):
     print(datetime.now(timezone.utc).strftime("%H:%M:%S"), *a, flush=True)
@@ -81,7 +82,17 @@ def lista_radar():
             t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
             salida.append((t, u))
     return sorted(salida)
-
+    if RELAY_URL:
+        j = json.loads(pedir(f"{RELAY_URL}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))
+        if j.get("status") != "OK":
+            raise RuntimeError(f"El intermediario respondió algo inesperado: {str(j)[:200]}")
+        salida = []
+        for u in j["data"]["images"]["urls"]:
+            m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
+            if m:
+                t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+                salida.append((t, u))
+        return sorted(salida)
 
 # -------------------------------------------------------- Estado anterior ---
 def sitio_anterior():
@@ -227,7 +238,10 @@ def main():
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
             ruta_radar.parent.mkdir(parents=True, exist_ok=True)
-            ruta_radar.write_bytes(pedir(SENAMHI + url))
+            if RELAY_URL:
+                ruta_radar.write_bytes(pedir(f"{RELAY_URL}/imagen?f={nombre}", cabeceras={"X-Clave": RELAY_CLAVE}))
+            else:
+                ruta_radar.write_bytes(pedir(SENAMHI + url))
 
             ruta_nc = sx.descargar_cercano(t, DESCARGAS / "goes")
             clave = str(ruta_nc)
