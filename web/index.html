@@ -334,7 +334,7 @@
     });
   }
   async function recargar() {
-    try { await cargarScript("datos/index.js"); } catch (e) { return false; }
+    try { await cargarScript("datos/estado.js"); } catch (e) { return false; }
     const nuevos = ordenar(window.CUADROS), n = nuevos.length;
     if (!n || (cuadros.length && nuevos[n - 1].radar_utc === cuadros[cuadros.length - 1].radar_utc)) return false;
     const viendo = indice < cuadros.length - 1 ? cuadros[indice].radar_utc : null;   // null = estaba en el último

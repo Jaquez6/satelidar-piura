@@ -270,9 +270,9 @@ def main():
         return 1
     try:
         rayos.actualizar(DATOS, VENTANA, log)
-    except Exception as e:                                   # noqa: BLE001
-        paquetes.actualizar(DATOS, log)
-        log(f"No pude actualizar los rayos: {e}")
+    except Exception as e:                                  # noqa: BLE001
+        log(f"No pude actualizar los rayos: {e}")        
+    paquetes.actualizar(DATOS, log)
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
