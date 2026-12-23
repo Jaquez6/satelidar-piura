@@ -7,6 +7,7 @@
 // [código, categoría, nombre, distrito, latitud, longitud]
 const TURNOS = {
   "20 * * * *": [
+    ["105134", "EMA", "Piura", "Castilla", -5.19323, -80.62098],
     ["105112", "EMA", "Miraflores", "Castilla", -5.17528, -80.61654],
     ["105143", "EMA", "San Miguel", "Catacaos", -5.24619, -80.68425],
     ["105144", "EMA", "Bernal", "Bernal", -5.45449, -80.74262],

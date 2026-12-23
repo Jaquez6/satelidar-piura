@@ -94,7 +94,7 @@ window.Acumulado = (function () {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     datos.estaciones.map(e => ({ e, s: estado(e, h) }))
       .filter(q => acerc >= TODAS || q.s.mm >= 1)
-      .sort((a, b) => b.s.llueve - a.s.llueve || !!b.s.faltan - !!a.s.faltan || b.s.mm - a.s.mm)
+      .sort((a, b) => b.s.llueve - a.s.llueve || b.s.mm - a.s.mm)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), w = ancho(t) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - 13, p[0] + w, p[1] + dy + 13];
