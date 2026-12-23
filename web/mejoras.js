@@ -366,25 +366,19 @@ window.Mejoras = (function () {
 
     // Cabecera: marca y hora
     ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
-    trazarLogo(ctx, 16, 34 - 23, 3);                         // la gota (23 de alto) y las letras se apoyan en la misma línea
-    ctx.fillStyle = "#ffe45c"; ctx.textAlign = "left"; ctx.font = "700 28px system-ui, sans-serif";
-    ctx.textBaseline = "alphabetic"; ctx.fillText(SITIO, 42, 34); ctx.textBaseline = "middle";
-    ctx.fillStyle = "#c8d2de"; ctx.font = "13px system-ui, sans-serif";
-    ctx.fillText(pos.zona ? "Lluvia en Piura · " + pos.zona : document.title, 16, 49);
+    ctx.fillStyle = "#e8edf3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
+    ctx.fillText(document.title, 16, 25);
+    ctx.fillStyle = "#ffe45c"; ctx.font = "700 13px system-ui, sans-serif"; ctx.fillText(SITIO, 16, 47);
+    if (pos.zona) {
+      const x = 16 + ctx.measureText(SITIO).width;
+      ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(" · " + pos.zona, x, 47);
+    }
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, c, tramo);
     pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo);
-  }
-
-  // La gota de cuadros, igual que web/icono/logo.svg
-  function trazarLogo(ctx, x, y, celda) {
-    const color = { V: "#8ce63c", A: "#ffe000", N: "#ff8c00" };
-    ["..V..", ".VVV.", "VAAAV", "VANAV", "VAAAV", ".VVV."].forEach((fila, j) => [...fila].forEach((k, i) => {
-      if (color[k]) { ctx.fillStyle = color[k]; ctx.fillRect(x + i * (celda + 1), y + j * (celda + 1), celda, celda); }
-    }));
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
