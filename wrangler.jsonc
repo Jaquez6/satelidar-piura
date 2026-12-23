@@ -3,6 +3,12 @@
   "name": "satelidar-piura",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
+  // Direcciones de la página. workers_dev en true mantiene vivo el enlace que ya se compartió.
+  "routes": [
+    { "pattern": "lluvia.pe", "custom_domain": true },
+    { "pattern": "www.lluvia.pe", "custom_domain": true }
+  ],
+  "workers_dev": true,
   "assets": {
     "directory": "./web"
   },
