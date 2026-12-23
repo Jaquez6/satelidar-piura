@@ -279,8 +279,7 @@ window.Mejoras = (function () {
   // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
   // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
   const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
-  const CLASES = [["Llovizna", "rgb(140,230,60)"], ["Ligera", "rgb(255,224,0)"], ["Moderada", "rgb(255,140,0)"],
-    ["Fuerte", "rgb(232,30,40)"], ["Muy fuerte", "rgb(255,50,210)"]];
+  const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
     const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); Paquetes.pedir(url, u => { i.src = u; });
   });
@@ -341,7 +340,7 @@ window.Mejoras = (function () {
     ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0, W, H);
     ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); if (lluvia) {
       const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
-      Suave.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], [0, ARRIBA, LADO, ARRIBA + LADO], pos.escala);
+      Lluvia.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1]);
     }
     ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0, W, H);
     const lineas = (l, color, ancho) => {
@@ -714,7 +713,7 @@ window.Mejoras = (function () {
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
     el("btnImagen").innerHTML = ICONO.foto + "Exportar imagen";
-    [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Suave.reemplazar(m.map, m.radar); });
+    [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Lluvia.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };

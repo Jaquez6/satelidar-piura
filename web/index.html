@@ -159,12 +159,9 @@
     ["Chulucanas",-5.0956,-80.1625],["Ayabaca",-4.6403,-79.7153],["Huancabamba",-5.2383,-79.4506],
     ["Jaén",-5.7083,-78.8083],["Chiclayo",-6.7714,-79.8409]];
 
-  // ---------- Leyenda de lluvia (debe coincidir con procesar_cuadro.py) ----------
-  const CLASES = [["Llovizna","12–20 dBZ","rgb(140,230,60)"],["Ligera","20–30 dBZ","rgb(255,224,0)"],
-    ["Moderada","30–40 dBZ","rgb(255,140,0)"],["Fuerte","40–50 dBZ","rgb(232,30,40)"],
-    ["Muy fuerte","más de 50 dBZ","rgb(255,50,210)"]];
-  document.getElementById("clases").innerHTML = CLASES.map(c =>
-    '<div class="clase"><i style="background:' + c[2] + '"></i><b>' + c[0] + '</b><span>' + c[1] + '</span></div>').join("");
+  // ---------- Leyenda de lluvia (los colores están en mapa.js, en Lluvia.CLASES) ----------
+  document.getElementById("clases").innerHTML = Lluvia.CLASES.map(c =>
+    '<div class="clase"><i style="background:' + Lluvia.css(c) + '"></i><b>' + c.nombre + '</b><span>' + c.rango + '</span></div>').join("");
 
   // ---------- Leyenda de satélite según el modo ----------
   const LEYENDAS = {

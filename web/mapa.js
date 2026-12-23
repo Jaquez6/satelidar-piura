@@ -1,6 +1,6 @@
 /* Mapa propio: ríos, vías, calles, drenes y límites, dibujados sobre las nubes.
    Los datos están en web/mapa/ y los crea generar_mapa.mjs a partir de OpenStreetMap.
-   También dibuja la zona que el radar no ve bien y, al final, la lluvia con contornos suaves (Suave).
+   También dibuja la zona que el radar no ve bien y, al final, la lluvia con cuadros nítidos (Lluvia).
    Lo usan el mapa de la página y el GIF. "acerc" = niveles de zoom desde el mapa completo. */
 window.Mapa = (function () {
   "use strict";
@@ -207,7 +207,7 @@ window.Mapa = (function () {
       avisar.add(() => { if (map.getSize().x > 20) capa.redraw(); });
       return capa;
     };
-    Suave.conectar(map);
+    Lluvia.conectar(map);
     agregar("mapaBajo", 355, bajoLluvia);
     agregar("mapaAlto", 640, (ctx, t, vista, acerc, o) => {
       const c = elegir(vista, acerc).completo;
@@ -215,7 +215,7 @@ window.Mapa = (function () {
       sobreLluvia(ctx, t, vista, acerc, cajasCiudades().map(q => [q[0] - o.x, q[1] - o.y, q[2] - o.x, q[3] - o.y]),
         (b => [(b.min.x + 2) / t.k, (b.min.y + 2) / t.k, (b.max.x - 2) / t.k, (b.max.y - 16) / t.k])(map.getPixelBounds()));
     });
-    const alZoom = () => { map.getPane("lluviaSuave").style.opacity = map.getPane("radar").style.opacity = opacidadLluvia(map.getZoom() - map.getMinZoom()); };
+    const alZoom = () => { map.getPane("lluvia").style.opacity = opacidadLluvia(map.getZoom() - map.getMinZoom()); };
     map.on("zoomend resize", alZoom); alZoom();
     const firma = L.control({ position: "bottomright" });
     firma.onAdd = () => { const d = L.DomUtil.create("div", "credito"); d.innerHTML = CREDITO; L.DomEvent.disableClickPropagation(d); return d; };
@@ -231,144 +231,62 @@ window.Mapa = (function () {
   return { Capa, muestraSombra, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
-/* Lluvia con contornos suaves. El radar da un dato cada medio kilómetro: al acercarse se veían cuadros.
-   Aquí cada nivel de lluvia se redondea y se dibuja a la resolución de la pantalla, sin inventar niveles
-   ni mover la lluvia (el borde cambia menos que el tamaño de un cuadro). Usa la tarjeta gráfica (WebGL 2);
-   si el equipo no puede, se ve como antes. */
-window.Suave = (function () {
+/* Lluvia tal como llega del radar: un cuadro por cada dato (medio kilómetro), sin suavizar.
+   También es el único lugar donde se eligen los colores de la lluvia en la página: la leyenda, la imagen,
+   el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py. */
+window.Lluvia = (function () {
   "use strict";
-  const VERT = "#version 300 es\nin vec2 p; out vec2 q; void main(){ q = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }";
-  // Paso 1: de colores a niveles (una máscara por cada "al menos este nivel")
-  const NIVELES = `#version 300 es
-  precision highp float; in vec2 q; uniform sampler2D foto; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-  float es(vec3 c, vec3 d) { return step(distance(c, d / 255.), .05); }
-  void main() {
-    vec4 f = texture(foto, q); float v = 0.;
-    if (f.a > .95) v = es(f.rgb, vec3(140,230,60)) + 2.*es(f.rgb, vec3(255,224,0)) + 3.*es(f.rgb, vec3(255,140,0)) + 4.*es(f.rgb, vec3(232,30,40)) + 5.*es(f.rgb, vec3(255,50,210));
-    a = step(vec4(.5,1.5,2.5,3.5), vec4(v)); b = vec4(step(4.5, v), 0., 0., 1.);
-  }`;
-  // Paso 2: suavizar (B-spline cúbica) y pintar con bordes nítidos
-  const PINTAR = `#version 300 es
-  precision highp float; in vec2 q; uniform sampler2D a, b; uniform vec4 zona; uniform vec2 lado; uniform float ligero; out vec4 color;
-  vec4 suave(sampler2D s, vec2 uv) {
-    vec2 x = uv * lado - .5, i = floor(x), f = x - i, g = 1. - f;
-    vec2 w0 = g*g*g/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., w2 = (4. - 6.*g*g + 3.*g*g*g)/6., w3 = f*f*f/6.;
-    vec2 s0 = w0 + w1, s1 = w2 + w3, p0 = (i - .5 + w1/s0) / lado, p1 = (i + 1.5 + w3/s1) / lado;
-    return s0.y*(s0.x*texture(s, p0) + s1.x*texture(s, vec2(p1.x, p0.y))) + s1.y*(s0.x*texture(s, vec2(p0.x, p1.y)) + s1.x*texture(s, p1));
-  }
-  vec4 mas(sampler2D s, vec2 uv) {       // un poco más de redondeo, para que no queden escalones
-    if (ligero > .5) return suave(s, uv);
-    vec2 d = .75 / lado;
-    return .25*(suave(s, uv + d) + suave(s, uv - d) + suave(s, uv + vec2(d.x, -d.y)) + suave(s, uv + vec2(-d.x, d.y)));
-  }
-  void main() {
-    vec2 uv = mix(zona.xy, zona.zw, vec2(q.x, 1. - q.y));
-    vec4 m = mas(a, uv); float m5 = mas(b, uv).r;
-    vec4 w = max(fwidth(m), 1e-4), d = (m - .5) / w; float d5 = (m5 - .5) / max(fwidth(m5), 1e-4);   // distancia al borde, en píxeles
-    vec3 c = vec3(140,230,60);
-    c = mix(c, vec3(255,224,0), clamp(d.y + .5, 0., 1.)); c = mix(c, vec3(255,140,0), clamp(d.z + .5, 0., 1.));
-    c = mix(c, vec3(232,30,40), clamp(d.w + .5, 0., 1.)); c = mix(c, vec3(255,50,210), clamp(d5 + .5, 0., 1.));
-    float dentro = clamp(d.x + .5, 0., 1.), borde = m.x > .02 ? .85 * clamp(d.x + 2.1, 0., 1.) : 0.;
-    float al = max(dentro, borde); color = vec4(mix(vec3(5,5,8), c, dentro) / 255. * al, al);
-    if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) color = vec4(0.);
-  }`;
+  const ORIGEN = [[140, 230, 60], [255, 224, 0], [255, 140, 0], [232, 30, 40], [255, 50, 210]];
+  const CLASES = [
+    { nombre: "Llovizna", rango: "12–20 dBZ", color: [140, 230, 60] },
+    { nombre: "Ligera", rango: "20–30 dBZ", color: [255, 224, 0] },
+    { nombre: "Moderada", rango: "30–40 dBZ", color: [255, 140, 0] },
+    { nombre: "Fuerte", rango: "40–50 dBZ", color: [232, 30, 40] },
+    { nombre: "Muy fuerte", rango: "más de 50 dBZ", color: [255, 50, 210] }
+  ];
+  const css = k => "rgb(" + k.color.join(",") + ")";
 
-  let G = null, lienzo = null;
-  let lento = false; const tiempos = [];           // se mide al inicio: si el equipo tarda, se usa la versión ligera
-  function iniciar() {
-    lienzo = document.createElement("canvas");
-    const gl = lienzo.getContext("webgl2", { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
-    if (!gl) return null;
-    const armar = frag => {
-      const p = gl.createProgram();
-      [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]].forEach(([t, s]) => {
-        const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h);
-        if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h));
-        gl.attachShader(p, h);
-      });
-      gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p);
-      return p;
-    };
-    const textura = filtro => {
-      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filtro); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtro);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      return t;
-    };
-    const niveles = armar(NIVELES), pintar = armar(PINTAR), foto = textura(gl.NEAREST), a = textura(gl.LINEAR), b = textura(gl.LINEAR);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    lienzo.addEventListener("webglcontextlost", () => { G = null; });
-    const u = (p, n) => gl.getUniformLocation(p, n);
-    return { gl, niveles, pintar, foto, a, b, fb: gl.createFramebuffer(), w: 0, h: 0, imagen: null,
-      uFoto: u(niveles, "foto"), uA: u(pintar, "a"), uB: u(pintar, "b"), uZona: u(pintar, "zona"), uLado: u(pintar, "lado"), uLigero: u(pintar, "ligero") };
+  let ultima = null, pintada = null;               // la última imagen ya con los colores de CLASES
+  function colorear(im) {
+    const cambios = new Map();
+    const entero = c => (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
+    ORIGEN.forEach((c, i) => { if (entero(c) !== entero(CLASES[i].color)) cambios.set(entero(c), entero(CLASES[i].color)); });
+    if (!cambios.size) return im;
+    if (ultima === im) return pintada;
+    const l = document.createElement("canvas"), x = l.getContext("2d", { willReadFrequently: true });
+    l.width = im.naturalWidth; l.height = im.naturalHeight; x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, l.width, l.height), px = new Uint32Array(d.data.buffer);
+    for (let i = 0; i < px.length; i++) if (px[i]) { const n = cambios.get(px[i]); if (n !== undefined) px[i] = n; }
+    x.putImageData(d, 0, 0);
+    ultima = im; pintada = l;
+    return l;
   }
-  try { G = iniciar(); } catch (e) { console.warn("Sin contornos suaves:", e); }
-
-  function subir(im) {                             // imagen -> máscaras (una vez por cuadro)
-    const { gl } = G, w = im.naturalWidth, h = im.naturalHeight;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, G.foto);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
-    if (G.w !== w || G.h !== h) [G.a, G.b].forEach(t => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); });
-    G.w = w; G.h = h;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, G.fb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, G.a, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, G.b, 0);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    gl.viewport(0, 0, w, h);
-    gl.useProgram(G.niveles); gl.bindTexture(gl.TEXTURE_2D, G.foto); gl.uniform1i(G.uFoto, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    G.imagen = im;
-  }
-  // Dibuja la imagen del radar en (x, y, w, h) de ctx; solo calcula el recorte que se ve [x0, y0, x1, y1].
-  function dibujar(ctx, im, x, y, w, h, ver, escala) {
-    const X0 = Math.max(x, ver[0]), Y0 = Math.max(y, ver[1]), X1 = Math.min(x + w, ver[2]), Y1 = Math.min(y + h, ver[3]);
-    if (X1 <= X0 || Y1 <= Y0) return;
-    if (!G) { ctx.drawImage(im, x, y, w, h); return; }
-    const { gl } = G, W = Math.ceil((X1 - X0) * escala), H = Math.ceil((Y1 - Y0) * escala);
-    if (G.imagen !== im) subir(im);
-    if (lienzo.width < W || lienzo.height < H) { lienzo.width = Math.max(lienzo.width, W); lienzo.height = Math.max(lienzo.height, H); }
-    gl.viewport(0, lienzo.height - H, W, H);
-    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, lienzo.height - H, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST);
-    gl.useProgram(G.pintar);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.a); gl.uniform1i(G.uA, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.b); gl.uniform1i(G.uB, 1);
-    gl.uniform4f(G.uZona, (X0 - x) / w, (Y0 - y) / h, (X0 + W / escala - x) / w, (Y0 + H / escala - y) / h);
-    gl.uniform2f(G.uLado, G.w, G.h);
-    gl.uniform1f(G.uLigero, lento ? 1 : 0);
-    const inicio = performance.now();
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (tiempos.length < 4) {
-      gl.readPixels(0, lienzo.height - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));   // espera a que termine
-      tiempos.push(performance.now() - inicio);
-      if (tiempos.length === 4) lento = Math.min(...tiempos.slice(1)) > 25;
-    }
-    ctx.drawImage(lienzo, 0, 0, W, H, X0, Y0, W / escala, H / escala);
+  // Dibuja la imagen del radar en (x, y, w, h) de ctx, con cuadros nítidos al acercarse
+  function dibujar(ctx, im, x, y, w, h) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = w * ctx.getTransform().a < im.naturalWidth;   // de lejos no cabe un cuadro por píxel: se promedia
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(colorear(im), x, y, w, h);
+    ctx.restore();
   }
 
   // En la página: ocupa el lugar de la capa de radar de index.html, que sigue mandando qué imagen toca
   const mapas = new Map();
   function conectar(map) {
-    if (!G) { map.createPane("lluviaSuave"); return; }
-    map.createPane("lluviaSuave").style.zIndex = 361;
+    map.createPane("lluvia").style.zIndex = 361;
     map.getPane("radar").style.display = "none";       // la capa original queda solo como fuente de la imagen
     const e = { im: null, capa: null };
     e.lienzo = new Mapa.Capa(R => {
       if (!e.im || !e.capa || !map.hasLayer(e.capa)) return;
-      const b = e.capa.getBounds(), p = map.latLngToLayerPoint(b.getNorthWest()), q = map.latLngToLayerPoint(b.getSouthEast()), v = R._bounds;
+      const b = e.capa.getBounds(), p = map.latLngToLayerPoint(b.getNorthWest()), q = map.latLngToLayerPoint(b.getSouthEast());
       R._ctx.globalAlpha = e.capa.options.opacity;
-      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y, [v.min.x, v.min.y, v.max.x, v.max.y], window.devicePixelRatio > 1 && !lento ? 2 : 1);
+      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y);
       R._ctx.globalAlpha = 1;
-    }, { pane: "lluviaSuave", renderer: L.canvas({ pane: "lluviaSuave", padding: .1 }), interactive: false }).addTo(map);
+    }, { pane: "lluvia", renderer: L.canvas({ pane: "lluvia", padding: .1 }), interactive: false }).addTo(map);
     mapas.set(map, e);
   }
   function reemplazar(map, capa) {
     const e = mapas.get(map);
-    if (!e) return;
     e.capa = capa;
     const redibujar = () => { if (map.getSize().x > 20) e.lienzo.redraw(); };
     capa.setUrl = u => {
@@ -381,5 +299,5 @@ window.Suave = (function () {
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };
     capa.on("add remove", redibujar);
   }
-  return { conectar, reemplazar, dibujar };
+  return { CLASES, css, conectar, reemplazar, dibujar };
 })();
