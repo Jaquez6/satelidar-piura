@@ -366,9 +366,9 @@ window.Mejoras = (function () {
 
     // Cabecera: marca y hora
     ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
-    trazarLogo(ctx, 16, 11, 3);
+    trazarLogo(ctx, 16, 34 - 23, 3);                         // la gota (23 de alto) y las letras se apoyan en la misma línea
     ctx.fillStyle = "#ffe45c"; ctx.textAlign = "left"; ctx.font = "700 28px system-ui, sans-serif";
-    ctx.fillText(SITIO, 42, 25);                             // la dirección es lo que más debe llamar la atención
+    ctx.textBaseline = "alphabetic"; ctx.fillText(SITIO, 42, 34); ctx.textBaseline = "middle";
     ctx.fillStyle = "#c8d2de"; ctx.font = "13px system-ui, sans-serif";
     ctx.fillText(pos.zona ? "Lluvia en Piura · " + pos.zona : document.title, 16, 49);
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
