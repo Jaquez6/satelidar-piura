@@ -2,7 +2,7 @@ name: Actualizar radar y satélite
 
 on:
   schedule:
-    - cron: "*/10 * * * *"     # cada 10 minutos (GitHub puede retrasarlo un poco)
+    - cron: "27 * * * *"     # respaldo; el disparador de Cloudflare corre cada 5 min
   workflow_dispatch:            # permite ejecutarlo a mano desde la pestaña Actions
 
 permissions:

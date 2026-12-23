@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nubes y lluvia · Piura</title>
 <link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="mejoras.css">
 <style>
   :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff; }
   * { box-sizing: border-box; }
@@ -85,11 +86,15 @@
       </div>
 
       <div class="controles">
-        <div class="grupo">
-          <button id="btnAnterior" title="Cuadro anterior">◀</button>
-          <button id="btnPlay">▶ Animar</button>
-          <button id="btnSiguiente" title="Cuadro siguiente">▶</button>
-          <input type="range" id="cuadro" min="0" max="0" value="0" step="1">
+        <div id="linea">
+          <button id="btnAnterior" title="Cuadro anterior" aria-label="Cuadro anterior"></button>
+          <button id="btnPlay"></button>
+          <button id="btnSiguiente" title="Cuadro siguiente" aria-label="Cuadro siguiente"></button>
+          <div id="pista">
+            <div id="burbuja"></div>
+            <input type="range" id="cuadro" min="0" max="0" value="0" step="1" aria-label="Hora">
+            <div id="marcas"></div>
+          </div>
         </div>
         <div class="grupo">
           <label>Satélite:</label>
@@ -106,7 +111,8 @@
         <div class="grupo">
           <button id="btnLado" title="A la izquierda el satélite como lo muestra Senamhi; a la derecha nubes + lluvia">Lado a lado</button>
           <button id="btnAro" class="activo" title="Círculo de 250 km: hasta dónde alcanza el radar">Alcance del radar</button>
-          <button disabled title="Se activará con datos reales de rayos de GOES-19">Rayos (pronto)</button>
+          <button id="btnRayos" class="activo" title="Rayos detectados por el satélite GOES-19"></button>
+          <button id="btnGif" title="Crear un GIF para compartir"></button>
         </div>
       </div>
     </div>
@@ -133,6 +139,9 @@
 <script src="datos/limites.js"></script>
 <script src="datos/index.js"></script>
 <script src="datos/extra.js"></script>
+<script src="datos/rayos.js"></script>
+<script src="lib/gifenc.js"></script>
+<script src="mejoras.js"></script>
 <script>
 (function () {
   "use strict";
@@ -165,7 +174,7 @@
   // ---------- Mapas ----------
   function crearMapa(id) {
     const map = L.map(id, { zoomControl: true, attributionControl: false, minZoom: 5, maxZoom: 11, zoomSnap: 0.25 });
-    map.fitBounds(VISTA);
+    Mejoras.limitarMapa(map, VISTA);
     map.createPane("sat").style.zIndex = 350;
     map.createPane("radar").style.zIndex = 360;
     map.createPane("lineas").style.zIndex = 650;
@@ -260,6 +269,7 @@
     el("cuadro").value = indice;
     ponerDato(c);
     aplicarOpacidad();
+    Mejoras.alDibujar();
   }
 
   function aplicarOpacidad() {
@@ -285,10 +295,10 @@
   }
 
   function ir(i) { indice = (i + cuadros.length) % Math.max(cuadros.length, 1); dibujar(); }
-  function parar() { if (timer) { clearInterval(timer); timer = null; } el("btnPlay").textContent = "▶ Animar"; }
+  function parar() { if (timer) { clearInterval(timer); timer = null; } Mejoras.icono(false); }
   function animar() {
     if (timer) return parar();
-    el("btnPlay").textContent = "⏸ Pausa";
+    Mejoras.icono(true);
     timer = setInterval(() => ir(indice + 1), 450);
   }
 
@@ -323,16 +333,22 @@
     });
   }
   async function recargar() {
-    try { await cargarScript("datos/index.js"); } catch (e) { return; }
+    try { await cargarScript("datos/index.js"); } catch (e) { return false; }
+    const nuevos = ordenar(window.CUADROS), n = nuevos.length;
+    if (!n || (cuadros.length && nuevos[n - 1].radar_utc === cuadros[cuadros.length - 1].radar_utc)) return false;
     try { await cargarScript("datos/extra.js"); } catch (e) { /* opcional */ }
-    const eraUltimo = indice >= cuadros.length - 1;
-    cuadros = ordenar(window.CUADROS);
+    try { await cargarScript("datos/rayos.js"); } catch (e) { /* opcional */ }
+    const viendo = indice < cuadros.length - 1 ? cuadros[indice].radar_utc : null;   // null = estaba en el último
+    cuadros = nuevos;
     EXTRA = window.EXTRA || {};
-    el("cuadro").max = Math.max(cuadros.length - 1, 0);
-    if (eraUltimo || indice >= cuadros.length) indice = Math.max(cuadros.length - 1, 0);
+    el("cuadro").max = n - 1;
+    indice = viendo ? Math.max(0, cuadros.findIndex(c => c.radar_utc >= viendo)) : n - 1;
     dibujar();
+    return true;
   }
-  setInterval(recargar, 5 * 60 * 1000);
+  Mejoras.vigilar(recargar, () => cuadros);
+  
+  Mejoras.iniciar({ A, B, VISTA, CIUDADES, urlSat, parar, estado: () => ({ cuadros, indice, modo, lado }) });
 
   aplicarLeyenda();
   dibujar();

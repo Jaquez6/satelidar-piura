@@ -20,7 +20,7 @@ import boto3
 PREFIJO = "datos/"
 ARCHIVO = "archivo/"
 SUBCARPETAS = ("radar/", "sat/")
-INDICES = ("index.js", "extra.js")
+INDICES = ("index.js", "extra.js", "rayos.js")
 TIPOS = {".png": "image/png", ".json": "application/json",
          ".js": "application/javascript; charset=utf-8"}
 

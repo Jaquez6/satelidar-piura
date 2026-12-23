@@ -36,6 +36,7 @@ from pathlib import Path
 import procesar_cuadro as pc
 import satelite_extract as sx
 import r2_sync
+import rayos
 
 RAIZ = Path(__file__).parent
 SALIDA = Path(os.environ.get("SALIDA", "_site"))
@@ -44,11 +45,11 @@ DESCARGAS = Path(os.environ.get("DESCARGAS", "descargas"))
 VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
 SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
 MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
-MAX_DIF_SAT = timedelta(minutes=10)
+MAX_DIF_SAT = timedelta(minutes=20)
 
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
 CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
-UA = "radar-piura-proyecto-personal/1.0 (consulta cada 10 min; datos de Senamhi con crédito)"
+UA = "radar-piura-proyecto-personal/1.0 (consulta cada 5 min; datos de Senamhi con crédito)"
 RELAY_URL = os.environ.get("RELAY_URL", "").rstrip("/")
 RELAY_CLAVE = os.environ.get("RELAY_CLAVE", "")
 
@@ -266,6 +267,10 @@ def main():
     if not cuadros:
         log("No hay ningún cuadro que publicar.")
         return 1
+    try:
+        rayos.actualizar(DATOS, VENTANA, log)
+    except Exception as e:                                   # noqa: BLE001
+        log(f"No pude actualizar los rayos: {e}")
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
