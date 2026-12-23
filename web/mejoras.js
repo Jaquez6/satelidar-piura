@@ -271,7 +271,7 @@ window.Mejoras = (function () {
   }
 
   // ================================================================ Exportar GIF
-  const LADO = 600, ARRIBA = 66, ABAJO = 80;
+  const LADO = 600, ARRIBA = 66, ABAJO = 124;
   const CLASES = [["Llovizna", "rgb(140,230,60)"], ["Ligera", "rgb(255,224,0)"], ["Moderada", "rgb(255,140,0)"],
     ["Fuerte", "rgb(232,30,40)"], ["Muy fuerte", "rgb(255,50,210)"]];
   const imagen = url => new Promise(ok => {
@@ -304,7 +304,7 @@ window.Mejoras = (function () {
     return pos;
   }
 
-  function componer(ctx, c, sat, lluvia, pos, e, avance) {
+  function componer(ctx, c, sat, lluvia, pos, e, tramo) {
     const W = LADO, H = ARRIBA + LADO + ABAJO;
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, H);
     ctx.save();
@@ -317,7 +317,10 @@ window.Mejoras = (function () {
     };
     ctx.globalAlpha = el("opSat").value / 100; pegar(sat, c.sat_limites);
     ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0);
-    ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); pegar(lluvia, c.radar_limites);
+    ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); if (lluvia) {
+      const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
+      Suave.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], [0, ARRIBA, LADO, ARRIBA + LADO], 1);
+    }
     ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0);
     const lineas = (l, color, ancho) => {
       ctx.strokeStyle = color; ctx.lineWidth = ancho; ctx.lineJoin = "round"; ctx.beginPath();
@@ -346,10 +349,25 @@ window.Mejoras = (function () {
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
-    ctx.fillStyle = "#4fa3ff"; ctx.fillRect(0, ARRIBA - 3, W * avance, 3);
+
+    // Línea de tiempo: de dónde a dónde va el GIF y en qué momento está
+    const lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, ahora = Date.parse(c.radar_utc), en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
+    const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
+    barra(lx + lw, "#364252"); barra(en(ahora), "#4fa3ff");
+    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#9aa7b6";
+    ctx.textAlign = "left"; ctx.fillText(hora(ini), lx - 3, ly + 19);
+    ctx.textAlign = "right"; ctx.fillText(hora(fin), lx + lw + 3, ly + 19);
+    ctx.textAlign = "center";
+    const cada = fin - ini > 4500000 ? 3600000 : 1800000;    // horas en punto (o medias, si el GIF es corto)
+    for (let f = Math.ceil(ini / cada) * cada; f < fin; f += cada) {
+      const x = en(f);
+      ctx.fillStyle = "#c8d2de"; ctx.fillRect(x - 1, ly - 3, 2, 6);
+      if (x > lx + 95 && x < lx + lw - 95) { ctx.fillStyle = "#9aa7b6"; ctx.fillText(hora(f), x, ly + 19); }
+    }
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(en(ahora), ly, 7, 0, 7); ctx.fill();
 
     // Pie: leyenda y fuentes
-    const y = ARRIBA + LADO;
+    const y = ARRIBA + LADO + 44;
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -367,6 +385,7 @@ window.Mejoras = (function () {
     const mia = ++generacion, G = window.gifenc, e = P.estado();
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) > fin - horas * 3600000);
+    const tramo = [Date.parse(lista[0].radar_utc), fin];
     const lienzo = document.createElement("canvas");
     lienzo.width = LADO; lienzo.height = ARRIBA + LADO + ABAJO;
     const ctx = lienzo.getContext("2d", { willReadFrequently: true }), pos = encuadre();
@@ -380,12 +399,13 @@ window.Mejoras = (function () {
     const pintar = async i => {
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
-      componer(ctx, c, s, r, pos, e, (i + 1) / lista.length);
+      componer(ctx, c, s, r, pos, e, tramo);
       return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data;
     };
     // Una sola paleta para todo el GIF, tomada de tres cuadros: evita parpadeos de color
     const muestras = [...new Set([0, lista.length >> 1, lista.length - 1])], junto = [];
-    for (const i of muestras) junto.push(await pintar(i));
+    const hechos = new Map();                                // las muestras no se dibujan dos veces
+    for (const i of muestras) { const d = await pintar(i); junto.push(d); hechos.set(i, d); }
     const todo = new Uint8Array(junto.reduce((a, d) => a + d.length, 0));
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
     // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
@@ -399,21 +419,26 @@ window.Mejoras = (function () {
     paleta.push([255, 228, 92], [16, 21, 28], [255, 255, 255]);
     const vacio = paleta.length; paleta.push([0, 0, 0]);      // color "igual que antes"
 
-    const colores = paleta.slice(0, vacio), vistos = new Map();
-    function indexar(px) {                                   // cada color exacto -> el más parecido de la paleta
+    // Tabla color -> puesto en la paleta (6 bits por canal). Se llena sola y evita buscar cada píxel.
+    const tabla = new Int16Array(1 << 18).fill(-1), pr = new Int32Array(vacio), pv = new Int32Array(vacio), pa = new Int32Array(vacio);
+    for (let q = 0; q < vacio; q++) { pr[q] = paleta[q][0]; pv[q] = paleta[q][1]; pa[q] = paleta[q][2]; }
+    function buscar(R, V, A) {
+      let m = Infinity, ind = 0;
+      for (let q = 0; q < vacio; q++) {
+        const x = pr[q] - R, y = pv[q] - V, z = pa[q] - A, d = x * x + y * y + z * z;
+        if (d < m) { m = d; ind = q; }
+      }
+      return ind;
+    }
+    function indexar(px) {
       const c32 = new Uint32Array(px.buffer), out = new Uint8Array(c32.length);
       for (let p = 0, antes = -1, ind = 0; p < c32.length; p++) {
-        if (c32[p] !== antes) {
-          antes = c32[p]; ind = vistos.get(antes);
-          if (ind === undefined) {
-            const R = antes & 255, V = antes >> 8 & 255, A = antes >> 16 & 255;
-            let m = Infinity;
-            for (let q = 0; q < vacio; q++) {
-              const w = colores[q], d = (w[0] - R) ** 2 + (w[1] - V) ** 2 + (w[2] - A) ** 2;
-              if (d < m) { m = d; ind = q; }
-            }
-            vistos.set(antes, ind);
-          }
+        const c = c32[p];
+        if (c !== antes) {
+          antes = c;
+          const k = (c >> 2 & 63) | (c >> 4 & 4032) | (c >> 6 & 258048);
+          ind = tabla[k];
+          if (ind < 0) ind = tabla[k] = buscar(c & 255, c >> 8 & 255, c >> 16 & 255);
         }
         out[p] = ind;
       }
@@ -423,7 +448,7 @@ window.Mejoras = (function () {
     let previo = null;
     for (let i = 0; i < lista.length; i++) {
       if (mia !== generacion) return null;                   // se cerró la ventana o se pidió otro
-      const idx = indexar(await pintar(i)), entero = idx.slice();
+      const idx = indexar(hechos.get(i) || await pintar(i)), entero = idx.slice();
       if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
       gif.writeFrame(idx, lienzo.width, lienzo.height, {
         palette: i ? undefined : paleta, delay: i === lista.length - 1 ? 1800 : 220,
@@ -478,11 +503,15 @@ window.Mejoras = (function () {
   // ================================================================ Aviso y leyenda
   function prepararTextos() {
     const leyenda = document.createElement("div");
-    leyenda.innerHTML = '<h3>Rayos · satélite</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leyRayos" width="116" height="60" style="width:58px;height:30px;flex:none"></canvas>' +
+    leyenda.innerHTML = '<h3>Donde el radar no ve bien</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leySombra" width="72" height="40" style="width:36px;height:20px;border-radius:5px;flex:none"></canvas>' +
+      "<span>tapado por cerros o fuera de alcance</span></div>" +
+      '<p class="nota" style="margin-top:4px">En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.</p>' +
+      '<h3>Rayos · satélite</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leyRayos" width="116" height="60" style="width:58px;height:30px;flex:none"></canvas>' +
       "<span>rayos en esa zona, en 5 minutos</span></div>" +
       '<p class="nota" style="margin-top:4px">Toca el número para ver la hora del último y si va subiendo. Si te acercas mucho, los ves uno por uno. ' +
       "La posición es aproximada y no indica si cayeron a tierra.</p>";
     el("clases").after(leyenda);
+    const s = el("leySombra").getContext("2d"); s.scale(2, 2); Mapa.muestraSombra(s, 36, 20);
     const x = el("leyRayos").getContext("2d");
     x.scale(2, 2); trazarGrupo(x, 29, 15, 14);
 
@@ -542,7 +571,7 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
-    [P.A.map, P.B.map].forEach(m => Mapa.crear(m, crearCapaCiudades(m)));
+    [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Suave.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
