@@ -31,6 +31,8 @@ window.Mejoras = (function () {
     map.options.zoomSnap = 0;
     map.options.zoomDelta = 0.5;
     map.options.maxBoundsViscosity = 1;
+    map.options.maxZoom = 12;
+    map.options.wheelPxPerZoomLevel = 140;                   // rueda del mouse más suave
     map.setMaxBounds(zona);
 
     // Marco: tapa todo lo que queda fuera de la zona del radar
@@ -60,59 +62,154 @@ window.Mejoras = (function () {
     map.on("zoomend", arrastre);
   }
 
+  // ================================================================ Ciudades según el acercamiento
+  const medidor = document.createElement("canvas").getContext("2d");
+  // Elige qué nombres caben sin chocar. xy(lat, lon) da píxeles; acerc = niveles de zoom desde el mapa completo.
+  // Devuelve [nombre, lat, lon, lado del texto]. Las primeras de la lista tienen prioridad.
+  function elegirCiudades(xy, acerc, fuente) {
+    const z = window.CIUDADES_ZOOM || { cerca: [], masCerca: [] };
+    const lista = P.CIUDADES.concat(acerc >= 0.7 ? z.cerca : [], acerc >= 1.5 ? z.masCerca : []);
+    const ocupado = [], salida = [];
+    medidor.font = fuente;
+    lista.forEach((c, i) => {
+      const [x, y] = xy(c[1], c[2]), w = medidor.measureText(c[0]).width, h = 14;
+      const opciones = { right: [x + 5, y - h / 2], left: [x - 7 - w, y - h / 2], bottom: [x - w / 2, y + 4], top: [x - w / 2, y - 4 - h] };
+      for (const lado of i < P.CIUDADES.length ? ["right"] : ["right", "left", "bottom", "top"]) {
+        const [a, b] = opciones[lado], caja = [a, b, a + w, b + h], punto = [x - 3, y - 3, x + 3, y + 3];
+        const choca = (m, n, e) => m[0] < n[2] + e && m[2] > n[0] - e && m[1] < n[3] && m[3] > n[1];
+        if (i >= P.CIUDADES.length && ocupado.some(o => choca(caja, o.caja, 3) || choca(caja, o.punto, 0) || choca(punto, o.punto, 1))) continue;
+        ocupado.push({ caja, punto }); salida.push([c[0], c[1], c[2], lado]);
+        break;
+      }
+    });
+    return salida;
+  }
+  function crearCapaCiudades(map) {
+    map.eachLayer(l => {                                     // las que puso index.html: ahora se manejan aquí
+      if (l instanceof L.CircleMarker && l.getTooltip && l.getTooltip() && l.getTooltip().options.className === "ciudad") l.remove();
+    });
+    const grupo = L.layerGroup().addTo(map);
+    const corrido = { right: [4, 0], left: [-4, 0], bottom: [0, 1], top: [0, -1] };
+    let ultimo = null;
+    function pintar() {
+      const z = map.getZoom();
+      if (map.getSize().x < 20 || z === ultimo) return;
+      ultimo = z;
+      grupo.clearLayers();
+      elegirCiudades((a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; }, z - map.getMinZoom(), "600 11px system-ui, sans-serif")
+        .forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
+          fillColor: "#fff", fillOpacity: 1, interactive: false })
+          .bindTooltip(c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad" }).addTo(grupo));
+    }
+    map.on("zoomend resize", pintar);
+    pintar();
+  }
+
   // ================================================================ Rayos
-  const MIN5 = 300;
-  function rayosDe(c) {
-    // Rayos de los 10 minutos previos al cuadro: los últimos 5 brillantes, los anteriores apagados.
+  // Se juntan por zona y se muestra cuántos hubo en los 5 minutos previos al cuadro.
+  // Muy de cerca se ven uno por uno.
+  const MIN5 = 300, RADIO_GRUPO = 46, SEPARAR = 3;
+  function rayosEntre(desde, hasta) {                        // (desde, hasta] en segundos; la lista viene ordenada
     const lista = (window.RAYOS && window.RAYOS.lista) || [];
-    const t = Date.parse(c.radar_utc) / 1000;
     let a = 0, b = lista.length;
-    while (a < b) { const m = (a + b) >> 1; if (lista[m][0] <= t - 2 * MIN5) a = m + 1; else b = m; }
+    while (a < b) { const m = (a + b) >> 1; if (lista[m][0] <= desde) a = m + 1; else b = m; }
     const r = [];
-    for (; a < lista.length && lista[a][0] <= t; a++) r.push({ d: lista[a], nuevo: lista[a][0] > t - MIN5 });
+    for (; a < lista.length && lista[a][0] <= hasta; a++) r.push(lista[a]);
     return r;
   }
+  const segundos = c => Date.parse(c.radar_utc) / 1000;
+  const rayosDe = c => rayosEntre(segundos(c) - MIN5, segundos(c));
+
+  // Agrupa empezando por donde hay más rayos. xy(lat, lon) da píxeles.
+  function agrupar(c, xy) {
+    const puntos = rayosDe(c).map(d => ({ d, p: xy(d[1], d[2]) }));
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    let grupos = [], libres = puntos;
+    while (libres.length) {
+      let mejor = null;
+      libres.forEach(q => { const n = libres.filter(o => dist(o.p, q.p) <= RADIO_GRUPO); if (!mejor || n.length > mejor.length) mejor = n; });
+      grupos.push(mejor);
+      libres = libres.filter(q => !mejor.includes(q));
+    }
+    const centro = g => [0, 1].map(k => g.reduce((s, q) => s + q.p[k], 0) / g.length);
+    for (let i = 0; i < grupos.length; i++) for (let j = i + 1; j < grupos.length; j++) {   // que las etiquetas no se pisen
+      if (dist(centro(grupos[i]), centro(grupos[j])) < RADIO_GRUPO + 6) { grupos[i] = grupos[i].concat(grupos[j]); grupos.splice(j, 1); i = -1; break; }
+    }
+    grupos = grupos.map(g => ({ p: centro(g), n: g.length, antes: 0, ultimo: Math.max(...g.map(q => q.d[0])),
+      lat: g.reduce((s, q) => s + q.d[1], 0) / g.length, lon: g.reduce((s, q) => s + q.d[2], 0) / g.length }));
+    // Cuántos hubo ahí mismo en los 5 minutos anteriores, para saber si sube o baja
+    rayosEntre(segundos(c) - 2 * MIN5, segundos(c) - MIN5).forEach(d => {
+      const p = xy(d[1], d[2]);
+      let cerca = null, m = RADIO_GRUPO * 1.6;
+      grupos.forEach(g => { const k = dist(g.p, p); if (k < m) { m = k; cerca = g; } });
+      if (cerca) cerca.antes++;
+    });
+    return grupos;
+  }
+
   const tamano = e => e < 100 ? 6 : e < 800 ? 8.5 : 12;      // según el brillo (fJ)
   const nombreBrillo = e => e < 100 ? "tenue" : e < 800 ? "medio" : "intenso";
 
-  // Dibuja un rayito centrado en (x, y). Lo usan el mapa y el GIF.
+  // Dibujos: los usan el mapa y el GIF
   const FORMA = [[.25, -1.2], [-.75, .2], [-.08, .2], [-.3, 1.2], [.8, -.28], [.1, -.28]];
-  function trazarRayo(ctx, x, y, r, nuevo) {
+  function trazarRayo(ctx, x, y, r, color) {
     ctx.beginPath();
     FORMA.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](x + p[0] * r, y + p[1] * r));
     ctx.closePath();
     ctx.lineJoin = "round";
-    ctx.globalAlpha = nuevo ? 1 : .55;
-    ctx.lineWidth = 2.5; ctx.strokeStyle = "#1a1030"; ctx.stroke();
-    ctx.fillStyle = nuevo ? "#fffbe0" : "#c9b8ff"; ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
+    ctx.fillStyle = color || "#ffe45c"; ctx.fill();
   }
-  const Rayo = L.CircleMarker.extend({
+  function trazarGrupo(ctx, x, y, n) {
+    if (n === 1) return trazarRayo(ctx, x, y, 9);
+    ctx.save();
+    ctx.font = "700 14px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const w = ctx.measureText(n).width + 33, h = 24, a = x - w / 2, b = y - h / 2, r = h / 2;
+    ctx.beginPath();
+    ctx.arc(a + r, y, r, Math.PI / 2, Math.PI * 1.5); ctx.arc(a + w - r, y, r, -Math.PI / 2, Math.PI / 2); ctx.closePath();
+    ctx.fillStyle = "rgba(16,21,28,.92)"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "#ffe45c"; ctx.stroke();
+    trazarRayo(ctx, a + 13, y, 8);
+    ctx.fillStyle = "#fff"; ctx.fillText(n, a + 23, y + 1);
+    ctx.restore();
+  }
+  const Simbolo = L.CircleMarker.extend({
     _updatePath() {
-      const R = this._renderer;
+      const R = this._renderer, o = this.options;
       if (!R._drawing || this._empty()) return;
-      trazarRayo(R._ctx, this._point.x, this._point.y, this._radius, this.options.nuevo);
+      if (o.grupo) trazarGrupo(R._ctx, this._point.x, this._point.y, o.grupo.n);
+      else trazarRayo(R._ctx, this._point.x, this._point.y, tamano(o.rayo[3]));
     }
   });
   function textoRayo(d) {
     return "<b>" + horaSeg(d[0] * 1000) + "</b><br>Brillo: " + num(d[3]) + " fJ (" + nombreBrillo(d[3]) + ")" +
       "<br>Duración: " + (d[4] / 1000).toFixed(2).replace(".", ",") + " s<br>Extensión: ~" + num(d[5]) + " km²";
   }
+  function textoGrupo(g) {
+    const sube = g.n - g.antes, claro = Math.abs(sube) >= Math.max(3, g.antes * .25);
+    return "<b>" + g.n + (g.n === 1 ? " rayo" : " rayos") + "</b> en 5 minutos<br>Último: " + horaSeg(g.ultimo * 1000) +
+      "<br>5 minutos antes: " + g.antes + (claro ? (sube > 0 ? " · ▲ va subiendo" : " · ▼ va bajando") : " · se mantiene");
+  }
   function crearCapaRayos(map) {
-    map.createPane("rayos").style.zIndex = 660;
-    const renderer = L.canvas({ pane: "rayos", padding: 0.1, tolerance: 5 });
-    return { map, renderer, grupo: L.layerGroup().addTo(map) };
+    map.createPane("rayos").style.zIndex = 675;
+    map.createPane("fichas").style.zIndex = 690;
+    const k = { map, renderer: L.canvas({ pane: "rayos", padding: 0.1, tolerance: 6 }), grupo: L.layerGroup().addTo(map) };
+    map.on("zoomend", alDibujar);                            // al acercar o alejar, los grupos cambian
+    return k;
   }
   function pintarRayos(c, lado) {
     capas.forEach((k, i) => {
       k.grupo.clearLayers();
       // Lado a lado: el mapa izquierdo es solo satélite, los rayos van en el derecho.
       if (!verRayos || (lado ? i === 0 : i === 1)) return;
-      rayosDe(c).forEach(r => new Rayo([r.d[1], r.d[2]],
-        { pane: "rayos", renderer: k.renderer, radius: tamano(r.d[3]), nuevo: r.nuevo })
-        .bindTooltip(() => textoRayo(r.d), Object.assign({ className: "rayo" },
-          k.map.latLngToContainerPoint([r.d[1], r.d[2]]).y < 130 ? { direction: "bottom", offset: [0, 12] } : { direction: "top", offset: [0, -10] }))
-        .addTo(k.grupo));
+      const z = k.map.getZoom(), poner = (lat, lon, radio, extra, texto) =>
+        new Simbolo([lat, lon], Object.assign({ pane: "rayos", renderer: k.renderer, radius: radio }, extra))
+          .bindTooltip(texto, Object.assign({ className: "rayo", pane: "fichas" },
+            k.map.latLngToContainerPoint([lat, lon]).y < 130 ? { direction: "bottom", offset: [0, 14] } : { direction: "top", offset: [0, -12] }))
+          .addTo(k.grupo);
+      if (z - k.map.getMinZoom() >= SEPARAR) rayosDe(c).forEach(d => poner(d[1], d[2], tamano(d[3]), { rayo: d }, () => textoRayo(d)));
+      else agrupar(c, (a, b) => { const p = k.map.project([a, b], z); return [p.x, p.y]; })
+        .forEach(g => poner(g.lat, g.lon, 18, { grupo: g }, () => textoGrupo(g)));
     });
   }
 
@@ -136,7 +233,7 @@ window.Mejoras = (function () {
       }
       previa = h;
       if (verRayos) {
-        const r = rayosDe(c).filter(q => q.nuevo).length;                  // barrita: cuántos rayos hubo
+        const r = rayosDe(c).length;                  // barrita: cuántos rayos hubo
         if (r) html += '<i style="left:' + x * 100 + "%;height:" + Math.min(14, 3 + Math.sqrt(r)) +
           "px;top:" + (-18 - Math.min(14, 3 + Math.sqrt(r))) + 'px"></i>';
       }
@@ -189,7 +286,10 @@ window.Mejoras = (function () {
     const cx = Math.min(b.x - lado / 2, Math.max(a.x + lado / 2, (a2.x + b2.x) / 2));
     const cy = Math.min(a.y - lado / 2, Math.max(b.y + lado / 2, (a2.y + b2.y) / 2));
     const x0 = cx - lado / 2, y0 = cy + lado / 2, k = LADO / lado;
-    return (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
+    const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
+    pos.acerc = Math.log2(total / lado);
+    pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif");
+    return pos;
   }
 
   function componer(ctx, c, sat, lluvia, pos, e, avance) {
@@ -210,13 +310,17 @@ window.Mejoras = (function () {
       ctx.stroke();
     };
     if (window.LIMITES) { lineas(window.LIMITES.dep, "rgba(141,153,168,.5)", .8); lineas(window.LIMITES.pais, "rgba(230,237,245,.8)", 1.4); }
-    if (verRayos) rayosDe(c).forEach(r => { const p = pos(r.d[1], r.d[2]); trazarRayo(ctx, p[0], p[1], tamano(r.d[3]), r.nuevo); });
-    ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    P.CIUDADES.forEach(q => {
-      const p = pos(q[1], q[2]);
+    ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle";
+    pos.ciudades.forEach(q => {
+      const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14"; ctx.strokeText(q[0], p[0] + 6, p[1]); ctx.fillText(q[0], p[0] + 6, p[1]);
+      ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
+      ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
     });
+    if (verRayos) {
+      if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
+      else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
+    }
     ctx.restore();
 
     // Cabecera: marca y hora
@@ -237,7 +341,7 @@ window.Mejoras = (function () {
       ctx.fillStyle = k[1]; ctx.fillRect(x, y + 17, 16, 12);
       ctx.fillStyle = "#e8edf3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
     });
-    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8, true); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayo", x + 17, y + 24); }
+    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); }
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
     ctx.fillText("Datos: NOAA GOES-19 y radar de Senamhi · no es un aviso oficial", 16, y + 54);
   }
@@ -261,16 +365,42 @@ window.Mejoras = (function () {
     for (const i of muestras) junto.push(await pintar(i));
     const todo = new Uint8Array(junto.reduce((a, d) => a + d.length, 0));
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
-    const paleta = G.quantize(todo, 240);
+    // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
+    const RAMPAS = { azul: [[14, 18, 26], [62, 84, 112], [185, 205, 230]], gris: [[16, 17, 19], [78, 80, 84], [205, 207, 212]] };
+    const rampa = RAMPAS[e.modo], paleta = G.quantize(todo, rampa ? 170 : 240);
+    if (rampa) for (let i = 0; i < 70; i++) {
+      const u = i / 69 * 2, k = u < 1 ? 0 : 1, f = u - k;
+      paleta.push(rampa[k].map((v, j) => Math.round(v + (rampa[k + 1][j] - v) * f)));
+    }
     CLASES.forEach(k => paleta.push(k[1].match(/\d+/g).map(Number)));
-    paleta.push([255, 251, 224], [201, 184, 255], [255, 255, 255]);
+    paleta.push([255, 228, 92], [16, 21, 28], [255, 255, 255]);
     const vacio = paleta.length; paleta.push([0, 0, 0]);      // color "igual que antes"
 
+    const colores = paleta.slice(0, vacio), vistos = new Map();
+    function indexar(px) {                                   // cada color exacto -> el más parecido de la paleta
+      const c32 = new Uint32Array(px.buffer), out = new Uint8Array(c32.length);
+      for (let p = 0, antes = -1, ind = 0; p < c32.length; p++) {
+        if (c32[p] !== antes) {
+          antes = c32[p]; ind = vistos.get(antes);
+          if (ind === undefined) {
+            const R = antes & 255, V = antes >> 8 & 255, A = antes >> 16 & 255;
+            let m = Infinity;
+            for (let q = 0; q < vacio; q++) {
+              const w = colores[q], d = (w[0] - R) ** 2 + (w[1] - V) ** 2 + (w[2] - A) ** 2;
+              if (d < m) { m = d; ind = q; }
+            }
+            vistos.set(antes, ind);
+          }
+        }
+        out[p] = ind;
+      }
+      return out;
+    }
     const gif = G.GIFEncoder();
     let previo = null;
     for (let i = 0; i < lista.length; i++) {
       if (mia !== generacion) return null;                   // se cerró la ventana o se pidió otro
-      const idx = G.applyPalette(await pintar(i), paleta.slice(0, vacio)), entero = idx.slice();
+      const idx = indexar(await pintar(i)), entero = idx.slice();
       if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
       gif.writeFrame(idx, lienzo.width, lienzo.height, {
         palette: i ? undefined : paleta, delay: i === lista.length - 1 ? 1800 : 220,
@@ -325,15 +455,13 @@ window.Mejoras = (function () {
   // ================================================================ Aviso y leyenda
   function prepararTextos() {
     const leyenda = document.createElement("div");
-    leyenda.innerHTML = '<h3>Rayos · satélite</h3><canvas id="leyRayos" width="560" height="44" style="width:280px;height:22px"></canvas>' +
-      '<p class="nota" style="margin-top:4px">Más grande = más brillo visto desde el satélite. Morado = de hace 5 a 10 minutos. ' +
-      "Pasa el puntero (o toca) un rayo para ver su hora. La posición es aproximada y no indica si cayó a tierra.</p>";
+    leyenda.innerHTML = '<h3>Rayos · satélite</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leyRayos" width="116" height="60" style="width:58px;height:30px;flex:none"></canvas>' +
+      "<span>rayos en esa zona, en 5 minutos</span></div>" +
+      '<p class="nota" style="margin-top:4px">Toca el número para ver la hora del último y si va subiendo. Si te acercas mucho, los ves uno por uno. ' +
+      "La posición es aproximada y no indica si cayeron a tierra.</p>";
     el("clases").after(leyenda);
     const x = el("leyRayos").getContext("2d");
-    x.scale(2, 2); x.font = "12px system-ui, sans-serif"; x.textBaseline = "middle";
-    [[8, 6, 1, "tenue"], [70, 8.5, 1, "medio"], [138, 12, 1, "intenso"], [214, 8.5, 0, "anterior"]].forEach(r => {
-      trazarRayo(x, r[0], 11, r[1] * .8, !!r[2]); x.fillStyle = "#e8edf3"; x.fillText(r[3], r[0] + 12, 12);
-    });
+    x.scale(2, 2); trazarGrupo(x, 29, 15, 14);
 
     const pie = document.createElement("div");
     pie.id = "aviso";
@@ -347,6 +475,7 @@ window.Mejoras = (function () {
       '<p><b>En una emergencia</b>, guíate por los avisos de <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">Senamhi</a>, ' +
       '<a href="https://www.gob.pe/indeci" target="_blank" rel="noopener">Indeci</a> y tus autoridades locales.</p>' +
       "<p>Se ofrece tal como está, sin garantía de exactitud ni de disponibilidad.</p>" +
+      "<p><small>Fronteras: Natural Earth. Ciudades: GeoNames (CC BY 4.0) y Wikidata.</small></p>" +
       '<p><a href="https://github.com/Jaquez6/satelidar-piura/issues" target="_blank" rel="noopener">Reportar un error</a></p>' +
       '<div class="fila"><button data-cerrar>Cerrar</button></div>');
     pie.querySelector("button").onclick = () => d.showModal();
@@ -388,6 +517,7 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
+    crearCapaCiudades(P.A.map); crearCapaCiudades(P.B.map);
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
