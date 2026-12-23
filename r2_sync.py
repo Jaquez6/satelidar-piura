@@ -13,9 +13,13 @@ Variables de entorno:
 """
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import boto3
+from botocore.config import Config
+
+HILOS = 24                 # transferencias a la vez
 
 PREFIJO = "datos/"
 ARCHIVO = "archivo/"
@@ -40,6 +44,7 @@ def _cliente():
         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
         region_name="auto",
+        config=Config(max_pool_connections=HILOS),
     )
 
 
@@ -64,19 +69,31 @@ def _poner(s3, clave, archivo, es_indice):
 
 
 def bajar(carpeta_datos: Path):
-    """Baja de R2 todo lo que hay en datos/. Devuelve cuántos archivos bajó."""
+    """Trae de R2 lo necesario para seguir: índices y .json. Devuelve cuántos archivos hay.
+
+    Las imágenes ya hechas no se bajan: basta saber que existen, así que se deja un
+    archivo vacío con su nombre. subir() nunca sube esos archivos vacíos.
+    """
     s3 = _cliente()
-    n = 0
+    pequenos, n = [], 0
     for clave in _listar(s3, PREFIJO):
         rel = clave[len(PREFIJO):]
         if not _es_dato(rel):
             continue
         destino = carpeta_datos / rel
         destino.parent.mkdir(parents=True, exist_ok=True)
-        s3.download_file(_bucket(), clave, str(destino))
+        if rel.endswith(".png"):
+            destino.touch()
+        else:
+            pequenos.append((clave, destino))
         n += 1
-    return n
 
+    def traer(par):
+        par[1].write_bytes(s3.get_object(Bucket=_bucket(), Key=par[0])["Body"].read())
+
+    with ThreadPoolExecutor(HILOS) as hilos:
+        list(hilos.map(traer, pequenos))
+    return n
 
 def subir(carpeta_datos: Path):
     """Deja datos/ en R2 igual que la carpeta local. Devuelve (subidos, archivados, borrados)."""
@@ -92,7 +109,7 @@ def subir(carpeta_datos: Path):
     subidos = archivados = 0
     # 1) Primero los cuadros nuevos, para que el índice nunca apunte a algo que falta.
     for rel, f in sorted(locales.items()):
-        if rel in INDICES or PREFIJO + rel in remoto:
+        if rel in INDICES or PREFIJO + rel in remoto or f.stat().st_size == 0:
             continue
         _poner(s3, PREFIJO + rel, f, False)
         subidos += 1
