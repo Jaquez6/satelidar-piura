@@ -249,7 +249,7 @@ window.Suave = (function () {
   }`;
   // Paso 2: suavizar (B-spline cúbica) y pintar con bordes nítidos
   const PINTAR = `#version 300 es
-  precision highp float; in vec2 q; uniform sampler2D a, b; uniform vec4 zona; uniform vec2 lado; out vec4 color;
+  precision highp float; in vec2 q; uniform sampler2D a, b; uniform vec4 zona; uniform vec2 lado; uniform float ligero; out vec4 color;
   vec4 suave(sampler2D s, vec2 uv) {
     vec2 x = uv * lado - .5, i = floor(x), f = x - i, g = 1. - f;
     vec2 w0 = g*g*g/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., w2 = (4. - 6.*g*g + 3.*g*g*g)/6., w3 = f*f*f/6.;
@@ -257,6 +257,7 @@ window.Suave = (function () {
     return s0.y*(s0.x*texture(s, p0) + s1.x*texture(s, vec2(p1.x, p0.y))) + s1.y*(s0.x*texture(s, vec2(p0.x, p1.y)) + s1.x*texture(s, p1));
   }
   vec4 mas(sampler2D s, vec2 uv) {       // un poco más de redondeo, para que no queden escalones
+    if (ligero > .5) return suave(s, uv);
     vec2 d = .75 / lado;
     return .25*(suave(s, uv + d) + suave(s, uv - d) + suave(s, uv + vec2(d.x, -d.y)) + suave(s, uv + vec2(-d.x, d.y)));
   }
@@ -273,6 +274,7 @@ window.Suave = (function () {
   }`;
 
   let G = null, lienzo = null;
+  let lento = false; const tiempos = [];           // se mide al inicio: si el equipo tarda, se usa la versión ligera
   function iniciar() {
     lienzo = document.createElement("canvas");
     const gl = lienzo.getContext("webgl2", { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
@@ -300,7 +302,7 @@ window.Suave = (function () {
     lienzo.addEventListener("webglcontextlost", () => { G = null; });
     const u = (p, n) => gl.getUniformLocation(p, n);
     return { gl, niveles, pintar, foto, a, b, fb: gl.createFramebuffer(), w: 0, h: 0, imagen: null,
-      uFoto: u(niveles, "foto"), uA: u(pintar, "a"), uB: u(pintar, "b"), uZona: u(pintar, "zona"), uLado: u(pintar, "lado") };
+      uFoto: u(niveles, "foto"), uA: u(pintar, "a"), uB: u(pintar, "b"), uZona: u(pintar, "zona"), uLado: u(pintar, "lado"), uLigero: u(pintar, "ligero") };
   }
   try { G = iniciar(); } catch (e) { console.warn("Sin contornos suaves:", e); }
 
@@ -337,7 +339,14 @@ window.Suave = (function () {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.b); gl.uniform1i(G.uB, 1);
     gl.uniform4f(G.uZona, (X0 - x) / w, (Y0 - y) / h, (X0 + W / escala - x) / w, (Y0 + H / escala - y) / h);
     gl.uniform2f(G.uLado, G.w, G.h);
+    gl.uniform1f(G.uLigero, lento ? 1 : 0);
+    const inicio = performance.now();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (tiempos.length < 4) {
+      gl.readPixels(0, lienzo.height - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));   // espera a que termine
+      tiempos.push(performance.now() - inicio);
+      if (tiempos.length === 4) lento = Math.min(...tiempos.slice(1)) > 25;
+    }
     ctx.drawImage(lienzo, 0, 0, W, H, X0, Y0, W / escala, H / escala);
   }
 
@@ -352,7 +361,7 @@ window.Suave = (function () {
       if (!e.im || !e.capa || !map.hasLayer(e.capa)) return;
       const b = e.capa.getBounds(), p = map.latLngToLayerPoint(b.getNorthWest()), q = map.latLngToLayerPoint(b.getSouthEast()), v = R._bounds;
       R._ctx.globalAlpha = e.capa.options.opacity;
-      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y, [v.min.x, v.min.y, v.max.x, v.max.y], window.devicePixelRatio > 1 ? 2 : 1);
+      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y, [v.min.x, v.min.y, v.max.x, v.max.y], window.devicePixelRatio > 1 && !lento ? 2 : 1);
       R._ctx.globalAlpha = 1;
     }, { pane: "lluviaSuave", renderer: L.canvas({ pane: "lluviaSuave", padding: .1 }), interactive: false }).addTo(map);
     mapas.set(map, e);

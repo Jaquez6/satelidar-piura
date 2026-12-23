@@ -91,18 +91,20 @@ window.Mejoras = (function () {
     });
     const grupo = L.layerGroup().addTo(map);
     let cajas = [];
+    const puestas = new Map();                               // ciudad y lado -> marca ya dibujada
     const corrido = { right: [4, 0], left: [-4, 0], bottom: [0, 1], top: [0, -1] };
     let ultimo = null;
     function pintar() {
       const z = map.getZoom();
       if (map.getSize().x < 20 || z === ultimo) return;
       ultimo = z;
-      grupo.clearLayers();
       const lista = elegirCiudades((a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; }, z - map.getMinZoom(), "600 11px system-ui, sans-serif");
       cajas = lista.cajas;
-      lista.forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
+      const claves = new Set(lista.map(c => c.join()));
+      puestas.forEach((m, k) => { if (!claves.has(k)) { grupo.removeLayer(m); puestas.delete(k); } });
+      lista.filter(c => !puestas.has(c.join())).forEach(c => puestas.set(c.join(), L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
           fillColor: "#fff", fillOpacity: 1, interactive: false })
-          .bindTooltip(c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad" }).addTo(grupo));
+          .bindTooltip(c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad" }).addTo(grupo)));
     }
     map.on("zoomend resize", pintar);
     pintar();
