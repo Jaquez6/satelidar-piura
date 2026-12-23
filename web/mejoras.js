@@ -1,5 +1,5 @@
 /* Mejoras de la página: mapa limitado a la zona del radar, línea de tiempo con horas,
-   rayos de GOES-19 (GLM), exportar GIF y aviso. Se conecta con index.html mediante
+   rayos de GOES-19 (GLM), exportar imagen y GIF, y aviso. Se conecta con index.html mediante
    Mejoras.limitarMapa, icono, alDibujar, iniciar y vigilar. Usa mapa.js y paquetes.js. */
 window.Mejoras = (function () {
   "use strict";
@@ -18,7 +18,8 @@ window.Mejoras = (function () {
     antes: svg("M5 5h2.500v14H5zM19 5.800v12.400a.8.8 0 0 1-1.240.670L9 12.670a.8.8 0 0 1 0-1.340l8.760-6.200A.8.8 0 0 1 19 5.800z"),
     despues: svg("M16.500 5H19v14h-2.500zM5 5.800v12.400a.8.8 0 0 0 1.240.670L15 12.670a.8.8 0 0 0 0-1.340L6.240 5.130A.8.8 0 0 0 5 5.800z"),
     rayo: svg("M13.500 1.500 4 14h6.500L9 22.500 20 9.500h-7z"),
-    bajar: svg("M10.700 3h2.600v9.200l3.300-3.300 1.900 1.900L12 17.300 5.500 10.800l1.900-1.900 3.300 3.300zM4 19h16v2.500H4z")
+    bajar: svg("M10.700 3h2.600v9.200l3.300-3.300 1.900 1.900L12 17.300 5.500 10.800l1.900-1.900 3.300 3.300zM4 19h16v2.500H4z"),
+    foto: svg("M9 4 7.500 6H4a2 2 0 0 0-2 2v10.500a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zM12 8.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")
   };
 
   let P = null;              // lo que index.html comparte con este archivo
@@ -273,8 +274,10 @@ window.Mejoras = (function () {
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
 
-  // ================================================================ Exportar GIF
-  const LADO = 600, ARRIBA = 66, ABAJO = 124;
+  // ================================================================ Exportar imagen y GIF
+  // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
+  // que entra en los 1600 px a los que WhatsApp suele reducir las fotos.
+  const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2;
   const CLASES = [["Llovizna", "rgb(140,230,60)"], ["Ligera", "rgb(255,224,0)"], ["Moderada", "rgb(255,140,0)"],
     ["Fuerte", "rgb(232,30,40)"], ["Muy fuerte", "rgb(255,50,210)"]];
   const imagen = url => new Promise(ok => {
@@ -307,8 +310,23 @@ window.Mejoras = (function () {
     return pos;
   }
 
+  // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final
+  async function prepararMapa(alto, escala) {
+    const pos = encuadre();
+    await Mapa.cargar(pos.vista, pos.acerc);
+    [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
+      const l = pos[n] = document.createElement("canvas"), x = l.getContext("2d");
+      l.width = LADO * escala; l.height = alto * escala; x.scale(escala, escala);
+      dibujar(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
+    });
+    pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
+    pos.alturaTotal = alto; pos.escala = escala;
+    return pos;
+  }
+
+  // tramo = [inicio, fin] del GIF, o null si es una imagen de un solo momento
   function componer(ctx, c, sat, lluvia, pos, e, tramo) {
-    const W = LADO, H = ARRIBA + LADO + ABAJO;
+    const W = LADO, H = pos.alturaTotal;
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, LADO); ctx.clip();
@@ -319,12 +337,12 @@ window.Mejoras = (function () {
       ctx.drawImage(im, p[0], p[1], q[0] - p[0], q[1] - p[1]);
     };
     ctx.globalAlpha = el("opSat").value / 100; pegar(sat, c.sat_limites);
-    ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0);
+    ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0, W, H);
     ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); if (lluvia) {
       const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
-      Suave.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], [0, ARRIBA, LADO, ARRIBA + LADO], 1);
+      Suave.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], [0, ARRIBA, LADO, ARRIBA + LADO], pos.escala);
     }
-    ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0);
+    ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0, W, H);
     const lineas = (l, color, ancho) => {
       ctx.strokeStyle = color; ctx.lineWidth = ancho; ctx.lineJoin = "round"; ctx.beginPath();
       (l || []).forEach(t => t.forEach((q, i) => { const p = pos(q[0], q[1]); ctx[i ? "lineTo" : "moveTo"](p[0], p[1]); }));
@@ -346,7 +364,7 @@ window.Mejoras = (function () {
     ctx.restore();
 
     // Cabecera: marca y hora
-    ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, ABAJO);
+    ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
     ctx.fillStyle = "#e8edf3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
     ctx.fillText(document.title, 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(location.host + (pos.zona ? " · " + pos.zona : ""), 16, 47);
@@ -354,8 +372,13 @@ window.Mejoras = (function () {
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
-    // Línea de tiempo: de dónde a dónde va el GIF y en qué momento está
-    const lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, ahora = Date.parse(c.radar_utc), en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
+    if (tramo) lineaDeTiempo(ctx, c, tramo);
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo);
+  }
+
+  // De dónde a dónde va el GIF y en qué momento está
+  function lineaDeTiempo(ctx, c, tramo) {
+    const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, ahora = Date.parse(c.radar_utc), en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
     barra(lx + lw, "#364252"); barra(en(ahora), "#4fa3ff");
     ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#9aa7b6";
@@ -369,9 +392,10 @@ window.Mejoras = (function () {
       if (x > lx + 95 && x < lx + lw - 95) { ctx.fillStyle = "#9aa7b6"; ctx.fillText(hora(f), x, ly + 19); }
     }
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(en(ahora), ly, 7, 0, 7); ctx.fill();
+  }
 
-    // Pie: leyenda y fuentes
-    const y = ARRIBA + LADO + 44;
+  // Leyenda y fuentes. "explicar" agrega qué son los mm: en una foto suelta nadie puede tocar el número
+  function pie(ctx, y, explicar) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -380,6 +404,9 @@ window.Mejoras = (function () {
     });
     if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); }
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
+    if (explicar && Acumulado.visible()) {
+      ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
+    }
     ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
     ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
   }
@@ -392,14 +419,7 @@ window.Mejoras = (function () {
     const tramo = [Date.parse(lista[0].radar_utc), fin];
     const lienzo = document.createElement("canvas");
     lienzo.width = LADO; lienzo.height = ARRIBA + LADO + ABAJO;
-    const ctx = lienzo.getContext("2d", { willReadFrequently: true }), pos = encuadre();
-    // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez
-    await Mapa.cargar(pos.vista, pos.acerc);
-    [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
-      const l = pos[n] = document.createElement("canvas"); l.width = lienzo.width; l.height = lienzo.height;
-      dibujar(l.getContext("2d"), pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
-    });
-    pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
+    const ctx = lienzo.getContext("2d", { willReadFrequently: true }), pos = await prepararMapa(lienzo.height, 1);
     const pintar = async i => {
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
@@ -462,8 +482,25 @@ window.Mejoras = (function () {
       await respirar();
     }
     gif.finish();
-    const f = new Date(fin - 5 * 3600000).toISOString();      // hora de Perú para el nombre
-    return new File([gif.bytes()], "lluvia-piura-" + f.slice(0, 10) + "-" + f.slice(11, 16).replace(":", "") + ".gif", { type: "image/gif" });
+    return new File([gif.bytes()], nombreDe(fin) + ".gif", { type: "image/gif" });
+  }
+  function nombreDe(ms) {                                    // con la hora de Perú
+    const f = new Date(ms - 5 * 3600000).toISOString();
+    return "lluvia-piura-" + f.slice(0, 10) + "-" + f.slice(11, 16).replace(":", "");
+  }
+
+  // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
+  async function crearImagen() {
+    const e = P.estado(), c = e.cuadros[e.indice], alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17);
+    const pos = await prepararMapa(alto, ESCALA_IMAGEN), lienzo = document.createElement("canvas");
+    lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = alto * ESCALA_IMAGEN;
+    const ctx = lienzo.getContext("2d");
+    ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
+    const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
+    if (!r) throw new Error("No cargó la lluvia de este cuadro");      // sin ella parecería que no llueve
+    componer(ctx, c, s, r, pos, e, null);
+    const datos = await new Promise(ok => lienzo.toBlob(ok, "image/jpeg", .93));
+    return new File([datos], nombreDe(Date.parse(c.radar_utc)) + ".jpg", { type: "image/jpeg" });
   }
 
   function ventana(html) {
@@ -472,6 +509,38 @@ window.Mejoras = (function () {
     document.body.appendChild(d);
     d.addEventListener("click", ev => { if (ev.target === d || ev.target.closest("[data-cerrar]")) d.close(); });
     return d;
+  }
+  // Botones Compartir (si el equipo puede) y Descargar de un archivo recién creado
+  function ofrecer(compartir, bajar, f, url) {
+    bajar.hidden = false;
+    bajar.onclick = () => { const a = document.createElement("a"); a.href = url; a.download = f.name; a.click(); };
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      compartir.hidden = false;
+      compartir.onclick = () => navigator.share({ files: [f] }).catch(() => { /* la persona canceló */ });
+    }
+  }
+  function prepararImagen() {
+    const d = ventana('<h2>Exportar imagen</h2><div id="imgCuerpo"></div>' +
+      '<div class="fila"><button id="imgCompartir" class="principal" hidden>Compartir</button>' +
+      '<button id="imgBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
+    const q = s => d.querySelector(s);
+    let url = null, vez = 0;
+    el("btnImagen").onclick = async () => {
+      const mia = ++vez;
+      P.parar(); d.showModal();
+      q("#imgCompartir").hidden = q("#imgBajar").hidden = true;
+      q("#imgCuerpo").innerHTML = "<p>Armando la imagen…</p>";
+      let f;
+      try { f = await crearImagen(); }
+      catch (err) { console.error(err); if (mia === vez) q("#imgCuerpo").innerHTML = "<p>No se pudo armar la imagen. Cierra y vuelve a intentarlo.</p>"; return; }
+      if (mia !== vez) return;
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(f);
+      q("#imgCuerpo").innerHTML = '<img alt="Vista previa de la imagen" src="' + url + '"><p><small>JPG de ' +
+        (f.size / 1024 < 1000 ? Math.round(f.size / 1024) + " KB" : (f.size / 1048576).toFixed(1).replace(".", ",") + " MB") +
+        " · Sale la zona y la hora que tienes en pantalla.</small></p>";
+      ofrecer(q("#imgCompartir"), q("#imgBajar"), f, url);
+    };
   }
   function prepararGif() {
     const d = ventana('<h2>Exportar GIF</h2><div id="gifCuerpo"></div>' +
@@ -492,12 +561,7 @@ window.Mejoras = (function () {
       url = URL.createObjectURL(f);
       q("#gifCuerpo").innerHTML = '<img alt="Vista previa del GIF" src="' + url + '"><p><small>' +
         (f.size / 1048576).toFixed(1).replace(".", ",") + " MB · Sale la zona que tienes en pantalla. Para otra, cierra, acércate en el mapa y vuelve a exportar.</small></p>";
-      q("#gifBajar").hidden = false;
-      q("#gifBajar").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = f.name; a.click(); };
-      if (navigator.canShare && navigator.canShare({ files: [f] })) {
-        q("#gifCompartir").hidden = false;
-        q("#gifCompartir").onclick = () => navigator.share({ files: [f] }).catch(() => { /* la persona canceló */ });
-      }
+      ofrecer(q("#gifCompartir"), q("#gifBajar"), f, url);
     }
     q("#gifHoras").addEventListener("click", ev => { if (ev.target.dataset.h) hacer(+ev.target.dataset.h); });
     d.addEventListener("close", () => { generacion++; });
@@ -576,11 +640,13 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
+    el("btnImagen").innerHTML = ICONO.foto + "Exportar imagen";
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Suave.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
+    prepararImagen();
     prepararGif();
     window.addEventListener("resize", alDibujar);
   }

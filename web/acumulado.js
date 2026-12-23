@@ -205,5 +205,5 @@ window.Acumulado = (function () {
     setInterval(traer, CADA);
     document.addEventListener("visibilitychange", traer);
   }
-  return { iniciar, pintar, enGif };
+  return { iniciar, pintar, enGif, visible: () => ver && !!datos };
 })();
