@@ -24,7 +24,7 @@ HILOS = 24                 # transferencias a la vez
 PREFIJO = "datos/"
 ARCHIVO = "archivo/"
 SUBCARPETAS = ("radar/", "sat/", "paq/")
-INDICES = ("index.js", "extra.js", "rayos.js", "estado.js", "previa.jpg")
+INDICES = ("index.js", "extra.js", "rayos.js", "estado.js", "movimiento.js", "previa.jpg")
 TIPOS = {".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json",
          ".js": "application/javascript; charset=utf-8"}
 

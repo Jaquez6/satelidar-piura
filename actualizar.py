@@ -37,6 +37,7 @@ import procesar_cuadro as pc
 import satelite_extract as sx
 import r2_sync
 import rayos
+import movimiento
 import paquetes
 import vista_previa
 
@@ -273,6 +274,10 @@ def main():
         rayos.actualizar(DATOS, VENTANA, log)
     except Exception as e:                                  # noqa: BLE001
         log(f"No pude actualizar los rayos: {e}")        
+    try:
+        movimiento.actualizar(DATOS, log)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"No pude medir el movimiento: {e}")
     paquetes.actualizar(DATOS, log)
     try:
         vista_previa.actualizar(DATOS, log)

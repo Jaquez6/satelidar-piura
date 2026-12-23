@@ -5,7 +5,9 @@ No es un pronóstico: describe lo que ya pasó en los últimos 30 minutos.
 Trabaja en una malla de unos 2 km por celda. Si el movimiento no es claro, no da dirección.
 """
 import io
+import json
 import math
+from datetime import datetime, timedelta
 
 import numpy as np
 from PIL import Image
@@ -90,3 +92,54 @@ def medir(cuadro, anteriores, mancha):
     kmh = math.hypot(vx, vy)
     clara = calce > MIN_CALCE and math.hypot(*(reciente - antes)) <= MAX_DIFERENCIA and kmh >= MIN_KMH
     return {"vx": vx, "vy": vy, "kmh": kmh, "calce": calce, "clara": bool(clara)}
+
+
+# ------------------------------------------------------------------ Para la página ---
+MAX_PUNTOS = 24                               # puntos de borde que se envían por mancha
+
+
+def borde(cuadro, mancha, m):
+    """Puntos del lado por donde avanza la mancha: hacia adelante no hay más lluvia. -> [x, y, x, y, ...]"""
+    y, x = mancha
+    ux, uy = m["vx"] / m["kmh"], m["vy"] / m["kmh"]
+    libre = np.ones(len(x), bool)
+    for d in (1.5, 2.5, 3.5, 4.5, 5.5):
+        libre &= ~cuadro.lluvia[np.rint(y + uy * d).astype(int), np.rint(x + ux * d).astype(int)]
+    x, y = x[libre] - MARGEN, y[libre] - MARGEN
+    if len(x) > MAX_PUNTOS:                   # repartidos a lo ancho del frente
+        orden = np.argsort(x * -uy + y * ux)[np.linspace(0, len(x) - 1, MAX_PUNTOS).astype(int)]
+        x, y = x[orden], y[orden]
+    return np.stack([x, y], 1).ravel().tolist()
+
+
+def actualizar(datos, log=print):
+    """Agrega a datos/movimiento.js los cuadros que faltan. Usa solo cuadros de radar ya publicados."""
+    import paquetes
+
+    cuadros = {c["radar_utc"]: c["radar"] for c in paquetes._leer_js(datos / "index.js") or []}
+    ruta = datos / "movimiento.js"
+    hechos = {k: v for k, v in (paquetes._leer_js(ruta) or {}).items() if k in cuadros}
+    horas = {datetime.fromisoformat(k): k for k in cuadros}
+
+    def cercano(t):                           # el cuadro a 3 minutos o menos
+        q = min(horas, key=lambda h: abs(h - t))
+        return horas[q] if abs(q - t) <= timedelta(minutes=3) else None
+
+    faltan = {}
+    for t, k in horas.items():
+        previos = {a: cercano(t - timedelta(minutes=a)) for a in ATRASOS}
+        if k not in hechos and all(previos.values()):
+            faltan[k] = previos
+    usados = sorted({cuadros[k] for k in faltan} | {cuadros[p] for q in faltan.values() for p in q.values()})
+    png = paquetes._contenidos(usados, datos) if usados else {}
+    listos = {n: Cuadro(leer(b)) for n, b in png.items()}
+    for k, previos in faltan.items():
+        c, antes = listos[cuadros[k]], {a: listos[cuadros[p]] for a, p in previos.items()}
+        hechos[k] = []
+        for mancha in c.manchas():
+            m = medir(c, antes, mancha)
+            puntos = borde(c, mancha, m) if m["clara"] else []
+            if puntos:
+                hechos[k].append([round(m["vx"]), round(m["vy"]), puntos])
+    ruta.write_text("window.MOVIMIENTO = " + json.dumps(hechos, separators=(",", ":")) + ";\n", encoding="utf-8")
+    log(f"Movimiento: {len(faltan)} cuadros medidos.")

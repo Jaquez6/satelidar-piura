@@ -227,6 +227,7 @@ window.Mejoras = (function () {
     b.innerHTML = animando ? ICONO.pausa : ICONO.play;
     b.title = animando ? "Pausar" : "Reproducir";
     b.setAttribute("aria-label", b.title);
+    Movimiento.reproduciendo(animando);
   }
   function ponerMarcas(cuadros) {
     const n = cuadros.length, ancho = el("marcas").clientWidth;
@@ -271,6 +272,7 @@ window.Mejoras = (function () {
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
     Acumulado.pintar(c, e.lado);
+    Movimiento.pintar(c, e.lado);
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
@@ -721,6 +723,7 @@ window.Mejoras = (function () {
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Lluvia.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
+    Movimiento.iniciar(P);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
     prepararImagen();

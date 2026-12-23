@@ -112,6 +112,7 @@ def actualizar(datos, log=print):
     rayos = _leer_js(datos / "rayos.js")
     if rayos:
         partes["RAYOS"] = rayos
+    partes["MOVIMIENTO"] = _leer_js(datos / "movimiento.js") or {}
     (datos / "estado.js").write_text(
         "".join(f"window.{k}={json.dumps(v, **compacto)};\n" for k, v in partes.items()), encoding="utf-8")
     log(f"Paquetes: {len(vigentes)} vigentes, {len(faltan)} armados en esta ejecución.")
