@@ -208,7 +208,19 @@ def hora_radar(nombre):
 
 def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     ruta_radar = Path(ruta_radar)
-    _, dbz, meta_r = rx.extraer(ruta_radar, MIN_DBZ)
+    _, dbz_todo, meta_r = rx.extraer(ruta_radar, 2.0)
+
+    # --- archivo para calcular mm: los 16 niveles, sin engordar (0 = sin lluvia) ---
+    d_dbz = carpeta_datos / "dbz"
+    d_dbz.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.nan_to_num(dbz_todo, nan=0.0).astype(np.uint8)).save(
+        d_dbz / f"{ruta_radar.stem}_dbz.png")
+
+    # La página sigue igual que antes: solo desde MIN_DBZ
+    visible = np.nan_to_num(dbz_todo, nan=0.0) >= MIN_DBZ
+    dbz = np.where(visible, dbz_todo, np.nan)
+    meta_r["pixeles_lluvia"] = int(visible.sum())
+    meta_r["dbz_max"] = float(dbz_todo[visible].max()) if visible.any() else None
 
     # --- radar ---
     base_r = ruta_radar.stem

@@ -107,6 +107,12 @@ def subir(carpeta_datos: Path):
                 locales[rel] = f
 
     subidos = archivados = 0
+    # 0) Malla de dBZ para calcular mm: va solo al archivo permanente, no a la página.
+    for f in sorted((carpeta_datos / "dbz").glob("*_dbz.png")):
+        m = re.search(r"_(\d{4})(\d{2})(\d{2})-\d{4}_", f.name)
+        if m:
+            _poner(s3, f"{ARCHIVO}dbz/{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f, False)
+            archivados += 1
     # 1) Primero los cuadros nuevos, para que el índice nunca apunte a algo que falta.
     for rel, f in sorted(locales.items()):
         if rel in INDICES or PREFIJO + rel in remoto or f.stat().st_size == 0:
