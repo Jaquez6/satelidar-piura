@@ -2,6 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<script>
+  // Los enlaces anteriores (workers.dev y www) pasan a la dirección oficial
+  if (["satelidar-piura.jaquez6.workers.dev", "www.lluvia.pe"].includes(location.hostname))
+    location.replace("https://lluvia.pe" + location.pathname + location.search + location.hash);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lluvia en Piura · radar y satélite</title>
 <meta name="description" content="Mira dónde llueve en Piura y cómo se mueve la lluvia, con radar y satélite. No es un aviso oficial.">
