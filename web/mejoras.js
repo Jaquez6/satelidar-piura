@@ -268,6 +268,7 @@ window.Mejoras = (function () {
     el("hora").innerHTML = "<small>Radar " + utc(c.radar_utc) + " UTC" + (c.sat_utc ? " · satélite " + utc(c.sat_utc) + " UTC" : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
+    Acumulado.pintar(c, e.lado);
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
@@ -337,6 +338,7 @@ window.Mejoras = (function () {
       ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
       ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
     });
+    Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : []);
     if (verRayos) {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
@@ -378,7 +380,7 @@ window.Mejoras = (function () {
     });
     if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); }
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
-    ctx.fillText("Datos: NOAA GOES-19 y radar de Senamhi · no es un aviso oficial", 16, y + 50);
+    ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
     ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
   }
 
@@ -519,11 +521,12 @@ window.Mejoras = (function () {
 
     const pie = document.createElement("div");
     pie.id = "aviso";
-    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19 y radar de Senamhi · <button>Sobre los datos</button>";
+    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, radar y estaciones de Senamhi · <button>Sobre los datos</button>";
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
-      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en Piura, reconstruida por colores; no es el dato original.</p>" +
+      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en Piura, reconstruida por colores; no es el dato original. " +
+      "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página.</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, sobre todo en la sierra y lejos de Piura. " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
@@ -575,6 +578,7 @@ window.Mejoras = (function () {
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Suave.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
+    Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
     prepararGif();

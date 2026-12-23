@@ -1,9 +1,14 @@
 // Entrega los datos (cuadros e índices) guardados en R2.
 // La página (carpeta web/) la sirve Cloudflare directo como archivos estáticos;
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
-const PERMITIDO = /^datos\/(index\.js|extra\.js|rayos\.js|estado\.js|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+import { actualizar } from "./estaciones.js";
+
+const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
+  async scheduled(evento, env) {               // cada hora: milímetros de las estaciones de Senamhi
+    await actualizar(evento.cron, env);
+  },
   async fetch(request, env) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Método no permitido", { status: 405 });

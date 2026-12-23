@@ -6,6 +6,7 @@
   "assets": {
     "directory": "./web"
   },
+  "triggers": { "crons": ["20 * * * *", "50 * * * *"] },
   "r2_buckets": [
     { "binding": "DATOS", "bucket_name": "satelidar-datos" }
   ]
