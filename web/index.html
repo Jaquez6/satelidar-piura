@@ -198,7 +198,7 @@
   let sincronizando = false;
   function enlazar(o, d) {
     o.map.on("move zoom", function () {
-      if (sincronizando) return;
+      if (sincronizando || !lado) return;
       sincronizando = true;
       d.map.setView(o.map.getCenter(), o.map.getZoom(), { animate: false });
       sincronizando = false;
