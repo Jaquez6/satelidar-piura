@@ -41,17 +41,38 @@ window.Acumulado = (function () {
     return Object.assign(r, { mm: Math.round(total * 10) / 10, inicio: inicio + D, fin: fin + D, faltan,
       antes: !hayAntes, llueve: secasFin < SECAS });
   }
+
+  // Igual que estado(), más el total oficial del día (lectura manual, 7 a. m. a 7 a. m.) si ya salió.
+  // El oficial manda, salvo que la lluvia empiece antes o siga después de ese día: ahí se queda el número en vivo.
+  function situacion(e, h) {
+    const s = estado(e, h), O = datos.oficial || {};
+    s.valor = s.mm;
+    const f = Object.keys(O).map(Number).filter(k => k <= h && h - k <= VER_TERMINADO && O[k][e.c] !== undefined).sort((a, b) => b - a)[0];
+    if (f === undefined) return s;
+    const o = { f, mm: O[f][e.c], auto: 0, faltan: 0 };
+    for (let k = f - 23; k <= f; k++) { const v = e.v[k - datos.desde]; if (v === null || v === undefined) o.faltan++; else o.auto += v; }
+    o.duda = !o.faltan && o.mm >= 5 && o.auto < o.mm / 4;
+    o.manda = o.mm > 0 && (!s.mm || (s.inicio > f - 24 && s.fin <= f));
+    if (o.manda) s.valor = o.mm;
+    s.of = o;
+    return s;
+  }  
+
   const horaDe = c => Math.floor(Date.parse(c.radar_utc) / 3600000);
 
   // ---------------------------------------------------------------- Textos
   const uno = n => (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
-  const corto = s => s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm >= 10 ? String(Math.round(s.mm)) : s.mm ? uno(s.mm) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
+  const corto = s => s.of && s.of.manda ? (s.valor >= 10 ? Math.round(s.valor) : uno(s.valor)) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm >= 10 ? String(Math.round(s.mm)) : s.mm ? uno(s.mm) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
   const reloj = h => new Date(h * 3600000).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "numeric", hour12: true });
   const dia = h => new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "short", day: "numeric" });
   const cuando = (h, ref) => reloj(h) + (dia(h) === dia(ref) ? "" : " (" + dia(h) + ")");
   const horas = n => n + (n === 1 ? " hora" : " horas");
   function texto(e, s, h) {
     const lugar = "Estación " + e.n + (e.n === e.d ? "" : ", " + e.d);
+    const o = s.of, delDia = o && "del " + dia(o.f - 24) + ", de 7 a. m. a 7 a. m.";
+    if (o && o.manda) return "<b>" + uno(o.mm) + " mm ✓</b><br>" + lugar + "<br>Total oficial " + delDia + "<br>(lectura manual de Senamhi)" +
+      "<br>La automática marcó " + uno(o.auto) + " mm" + (o.duda ? ": dato en duda" : o.faltan ? ", con " + horas(o.faltan) + " sin dato" : "") +
+      (s.mm ? "<br>Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
     if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas";
     const l = [];
     if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
@@ -62,7 +83,8 @@ window.Acumulado = (function () {
     }
     l.push("Última hora: " + uno(s.hora) + " mm (" + reloj(s.ultimo - 1) + " a " + reloj(s.ultimo) + ")");
     l.push("Desde las 7 a. m." + (dia(s.siete) === dia(h) ? "" : " (" + dia(s.siete) + ")") + ": " + uno(s.dia) + " mm" + (s.diaFaltan ? ", faltan " + horas(s.diaFaltan) : ""));
-    return l.join("<br>") + "<br>Medido por Senamhi";
+    if (o) l.push("Total oficial " + delDia + ": " + uno(o.mm) + " mm");
+    return l.join("<br>") + "<br>Estación automática de Senamhi";
   }
 
   // ---------------------------------------------------------------- Dibujo
@@ -92,9 +114,9 @@ window.Acumulado = (function () {
   // si puede, los nombres de ciudades.
   function elegir(h, xy, acerc, rayos, ciudades) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
-    datos.estaciones.map(e => ({ e, s: estado(e, h) }))
-      .filter(q => acerc >= TODAS || q.s.mm >= 1)
-      .sort((a, b) => b.s.llueve - a.s.llueve || b.s.mm - a.s.mm)
+    datos.estaciones.map(e => ({ e, s: situacion(e, h) }))
+      .filter(q => acerc >= TODAS || q.s.valor >= 1)
+      .sort((a, b) => b.s.llueve - a.s.llueve || b.s.valor - a.s.valor)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), w = ancho(t) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - 13, p[0] + w, p[1] + dy + 13];
@@ -170,7 +192,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="156" height="60" style="width:78px;height:30px;flex:none"></canvas><span>lluvia acumulada, medida en ese punto</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. ✓ es el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana y va en lugar del automático. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 39, 15, 0, "40 mm", true);
 

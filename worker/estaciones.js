@@ -5,6 +5,7 @@
 // Los códigos y lugares salen de https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/ (23-dic-2026).
 // Van en dos turnos, cada uno con su minuto en wrangler.jsonc: las que publican pronto y las que tardan más.
 // [código, categoría, nombre, distrito, latitud, longitud]
+import { traerOficial } from "./oficial.js";
 const TURNOS = {
   "20 * * * *": [
     ["105134", "EMA", "Piura", "Castilla", -5.19323, -80.62098],
@@ -118,7 +119,8 @@ export async function actualizar(cron, env, ahora = Date.now()) {
     const v = Array.from({ length: HORAS }, (_, i) => nueva.get(desde + i) ?? vieja[desde + i - previo.desde] ?? null);
     return { c, n, d, la, lo, v };
   });
-  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, estaciones }),
+  const oficial = cron.startsWith("50") ? await traerOficial(previo.oficial, Object.values(TURNOS).flat(), ahora, UA) : previo.oficial || {};
+  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, oficial, estaciones }),
     { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "no-cache" } });
   console.log(`Lluvia: ${turno.length - fallos} de ${turno.length} estaciones leídas.`);
 }
