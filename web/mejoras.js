@@ -279,6 +279,7 @@ window.Mejoras = (function () {
   // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
   // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
   const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
+  const SITIO = "lluvia.pe";                                 // lo que se lee en la imagen, el video y el GIF
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
     const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); Paquetes.pedir(url, u => { i.src = u; });
@@ -365,15 +366,25 @@ window.Mejoras = (function () {
 
     // Cabecera: marca y hora
     ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
-    ctx.fillStyle = "#e8edf3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
-    ctx.fillText(document.title, 16, 25);
-    ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(location.host + (pos.zona ? " · " + pos.zona : ""), 16, 47);
+    trazarLogo(ctx, 16, 11, 3);
+    ctx.fillStyle = "#ffe45c"; ctx.textAlign = "left"; ctx.font = "700 28px system-ui, sans-serif";
+    ctx.fillText(SITIO, 42, 25);                             // la dirección es lo que más debe llamar la atención
+    ctx.fillStyle = "#c8d2de"; ctx.font = "13px system-ui, sans-serif";
+    ctx.fillText(pos.zona ? "Lluvia en Piura · " + pos.zona : document.title, 16, 49);
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, c, tramo);
     pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo);
+  }
+
+  // La gota de cuadros, igual que web/icono/logo.svg
+  function trazarLogo(ctx, x, y, celda) {
+    const color = { V: "#8ce63c", A: "#ffe000", N: "#ff8c00" };
+    ["..V..", ".VVV.", "VAAAV", "VANAV", "VAAAV", ".VVV."].forEach((fila, j) => [...fila].forEach((k, i) => {
+      if (color[k]) { ctx.fillStyle = color[k]; ctx.fillRect(x + i * (celda + 1), y + j * (celda + 1), celda, celda); }
+    }));
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
