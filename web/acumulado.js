@@ -52,11 +52,15 @@ window.Acumulado = (function () {
     const o = { f, mm: O[f][e.c], auto: 0, faltan: 0 };
     for (let k = f - 23; k <= f; k++) { const v = e.v[k - datos.desde]; if (v === null || v === undefined) o.faltan++; else o.auto += v; }
     o.duda = !o.faltan && o.mm >= 5 && o.auto < o.mm / 4;
-    o.manda = o.mm > 0 && (!s.mm || (s.inicio > f - 24 && s.fin <= f));
+    let despues = 0;                                         // lluvia desde que cerró el día: con 1 mm ya es otro evento
+    for (let k = f + 1; k <= h; k++) despues += e.v[k - datos.desde] || 0;
+    o.manda = o.mm > 0 && despues < 1 && (!s.mm || s.inicio > f - 24);
     if (o.manda) s.valor = o.mm;
     s.of = o;
     return s;
   }  
+
+  const verde = s => !!(s.of && s.of.manda);
 
   const horaDe = c => Math.floor(Date.parse(c.radar_utc) / 3600000);
 
@@ -72,7 +76,7 @@ window.Acumulado = (function () {
     const o = s.of, delDia = o && "del " + dia(o.f - 24) + ", de 7 a. m. a 7 a. m.";
     if (o && o.manda) return "<b>" + uno(o.mm) + " mm ✓</b><br>" + lugar + "<br>Total oficial " + delDia + "<br>(lectura manual de Senamhi)" +
       "<br>La automática marcó " + uno(o.auto) + " mm" + (o.duda ? ": dato en duda" : o.faltan ? ", con " + horas(o.faltan) + " sin dato" : "") +
-      (s.mm ? "<br>Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
+      (s.mm && s.inicio <= o.f ? "<br>Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
     if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas";
     const l = [];
     if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
@@ -99,14 +103,15 @@ window.Acumulado = (function () {
     ctx.fillStyle = color; ctx.fill();
   }
   function etiqueta(ctx, x, y, dy, t, activo) {
-    const w = ancho(t), a = x - w / 2, b = y + dy - ALTO / 2, r = ALTO / 2, falta = t === "faltan datos";
+    const w = ancho(t), a = x - w / 2, b = y + dy - ALTO / 2, r = ALTO / 2, falta = t === "faltan datos", oficial = t.endsWith("✓");
+    const tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
-    if (dy) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = activo ? "#5fc3ff" : "#8c99a8"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke(); }
+    if (dy) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = oficial ? "#34d399" : activo ? "#5fc3ff" : "#8c99a8"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke(); }
     ctx.beginPath(); ctx.arc(a + r, b + r, r, Math.PI / 2, Math.PI * 1.5); ctx.arc(a + w - r, b + r, r, -Math.PI / 2, Math.PI / 2); ctx.closePath();
-    ctx.fillStyle = activo ? "rgba(9,44,74,.95)" : "rgba(28,34,42,.9)"; ctx.fill();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f"; ctx.stroke();
-    gota(ctx, a + 12, b + r + 1, 4.2, falta ? "#ffb454" : activo ? "#5fc3ff" : "#8c99a8");
-    ctx.font = FUENTE; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = activo ? "#fff" : "#b9c3ce";
+    ctx.fillStyle = oficial ? "rgba(6,58,42,.95)" : activo ? "rgba(9,44,74,.95)" : "rgba(28,34,42,.9)"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = tono; ctx.stroke();
+    gota(ctx, a + 12, b + r + 1, 4.2, tono === "#66727f" ? "#8c99a8" : tono);
+    ctx.font = FUENTE; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = activo || oficial ? "#fff" : "#b9c3ce";
     ctx.fillText(t, a + 20, b + r + 1);
     ctx.restore();
   }
@@ -116,7 +121,7 @@ window.Acumulado = (function () {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     datos.estaciones.map(e => ({ e, s: situacion(e, h) }))
       .filter(q => acerc >= TODAS || q.s.valor >= 1)
-      .sort((a, b) => b.s.llueve - a.s.llueve || b.s.valor - a.s.valor)
+      .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), w = ancho(t) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - 13, p[0] + w, p[1] + dy + 13];
@@ -192,7 +197,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="156" height="60" style="width:78px;height:30px;flex:none"></canvas><span>lluvia acumulada, medida en ese punto</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. ✓ es el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana y va en lugar del automático. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana y se queda hasta la siguiente lluvia o hasta las 7 a. m. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 39, 15, 0, "40 mm", true);
 
