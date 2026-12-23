@@ -1,5 +1,5 @@
 /* Mejoras de la página: mapa limitado a la zona del radar, línea de tiempo con horas,
-   rayos de GOES-19 (GLM), exportar imagen y GIF, y aviso. Se conecta con index.html mediante
+   rayos de GOES-19 (GLM), exportar imagen, video y GIF, y aviso. Se conecta con index.html mediante
    Mejoras.limitarMapa, icono, alDibujar, iniciar y vigilar. Usa mapa.js y paquetes.js. */
 window.Mejoras = (function () {
   "use strict";
@@ -19,6 +19,7 @@ window.Mejoras = (function () {
     despues: svg("M16.500 5H19v14h-2.500zM5 5.800v12.400a.8.8 0 0 0 1.240.670L15 12.670a.8.8 0 0 0 0-1.340L6.240 5.130A.8.8 0 0 0 5 5.800z"),
     rayo: svg("M13.500 1.500 4 14h6.500L9 22.500 20 9.500h-7z"),
     bajar: svg("M10.700 3h2.600v9.200l3.300-3.300 1.900 1.900L12 17.300 5.500 10.800l1.900-1.900 3.300 3.300zM4 19h16v2.500H4z"),
+    video: svg("M4 5h10.500a2 2 0 0 1 2 2v2.800l4-2.600a1 1 0 0 1 1.500.8v8a1 1 0 0 1-1.500.8l-4-2.600V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"),
     foto: svg("M9 4 7.500 6H4a2 2 0 0 0-2 2v10.500a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zM12 8.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")
   };
 
@@ -274,10 +275,10 @@ window.Mejoras = (function () {
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
 
-  // ================================================================ Exportar imagen y GIF
+  // ================================================================ Exportar imagen, video y GIF
   // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
-  // que entra en los 1600 px a los que WhatsApp suele reducir las fotos.
-  const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2;
+  // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
+  const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
   const CLASES = [["Llovizna", "rgb(140,230,60)"], ["Ligera", "rgb(255,224,0)"], ["Moderada", "rgb(255,140,0)"],
     ["Fuerte", "rgb(232,30,40)"], ["Muy fuerte", "rgb(255,50,210)"]];
   const imagen = url => new Promise(ok => {
@@ -324,7 +325,7 @@ window.Mejoras = (function () {
     return pos;
   }
 
-  // tramo = [inicio, fin] del GIF, o null si es una imagen de un solo momento
+  // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
   function componer(ctx, c, sat, lluvia, pos, e, tramo) {
     const W = LADO, H = pos.alturaTotal;
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, H);
@@ -376,7 +377,7 @@ window.Mejoras = (function () {
     pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo);
   }
 
-  // De dónde a dónde va el GIF y en qué momento está
+  // De dónde a dónde va el video o GIF y en qué momento está
   function lineaDeTiempo(ctx, c, tramo) {
     const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, ahora = Date.parse(c.radar_utc), en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
@@ -385,7 +386,7 @@ window.Mejoras = (function () {
     ctx.textAlign = "left"; ctx.fillText(hora(ini), lx - 3, ly + 19);
     ctx.textAlign = "right"; ctx.fillText(hora(fin), lx + lw + 3, ly + 19);
     ctx.textAlign = "center";
-    const cada = fin - ini > 4500000 ? 3600000 : 1800000;    // horas en punto (o medias, si el GIF es corto)
+    const cada = fin - ini > 4500000 ? 3600000 : 1800000;    // horas en punto (o medias, si dura poco)
     for (let f = Math.ceil(ini / cada) * cada; f < fin; f += cada) {
       const x = en(f);
       ctx.fillStyle = "#c8d2de"; ctx.fillRect(x - 1, ly - 3, 2, 6);
@@ -411,21 +412,75 @@ window.Mejoras = (function () {
     ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
   }
 
+  // Los cuadros de las últimas horas, listos para dibujarse uno por uno (los usan el video y el GIF)
   let generacion = 0;
-  async function crearGif(horas, progreso) {
-    const mia = ++generacion, G = window.gifenc, e = P.estado();
+  async function prepararCuadros(horas, escala, opciones) {
+    const e = P.estado();
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) > fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const lienzo = document.createElement("canvas");
-    lienzo.width = LADO; lienzo.height = ARRIBA + LADO + ABAJO;
-    const ctx = lienzo.getContext("2d", { willReadFrequently: true }), pos = await prepararMapa(lienzo.height, 1);
+    const lienzo = document.createElement("canvas"), alto = ARRIBA + LADO + ABAJO;
+    lienzo.width = Math.round(LADO * escala); lienzo.height = Math.round(alto * escala);
+    const ctx = lienzo.getContext("2d", opciones), pos = await prepararMapa(alto, escala);
+    ctx.scale(escala, escala); ctx.imageSmoothingQuality = "high";
     const pintar = async i => {
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
       componer(ctx, c, s, r, pos, e, tramo);
-      return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data;
     };
+    return { lista, lienzo, ctx, pintar, fin, modo: e.modo };
+  }
+
+  // Video MP4 (H.264) con el codificador del propio equipo. Más nítido que el GIF y con todos los colores.
+  const FPS = 15, REPETIR = 3, FINAL = 27;                  // cada cuadro dura 0,2 s y el último 1,8 s
+  async function codecDeVideo() {                            // null = este equipo no puede crear el video
+    if (!window.VideoEncoder || !window.VideoFrame) return null;
+    for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
+      const c = { codec, width: LADO * ESCALA_VIDEO, height: (ARRIBA + LADO + ABAJO) * ESCALA_VIDEO, bitrate: 4e6, framerate: FPS, avc: { format: "avc" } };
+      try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch (e) { /* se prueba el siguiente */ }
+    }
+    return null;
+  }
+  const cargarMuxer = () => window.Mp4Muxer ? Promise.resolve() : new Promise((ok, mal) => {   // solo se baja si alguien exporta
+    const t = document.createElement("script");
+    t.src = "lib/mp4-muxer.js"; t.onload = ok; t.onerror = () => { t.remove(); mal(new Error("No cargó mp4-muxer")); };
+    document.head.appendChild(t);
+  });
+  async function crearVideo(horas, progreso) {
+    const mia = ++generacion, config = await codecDeVideo();
+    if (!config) throw new Error("Este equipo no puede crear video");
+    const [q] = await Promise.all([prepararCuadros(horas, ESCALA_VIDEO), cargarMuxer()]);
+    const { Muxer, ArrayBufferTarget } = window.Mp4Muxer;
+    const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: "in-memory",
+      video: { codec: "avc", width: config.width, height: config.height, frameRate: FPS } });
+    let falla = null, n = 0;
+    const cod = new VideoEncoder({ output: (t, m) => { try { muxer.addVideoChunk(t, m); } catch (e) { falla = e; } }, error: e => { falla = e; } });
+    try {
+      cod.configure(config);
+      for (let i = 0; i < q.lista.length; i++) {
+        await q.pintar(i);
+        for (let k = i === q.lista.length - 1 ? FINAL : REPETIR; k > 0; k--, n++) {
+          if (mia !== generacion) return null;               // se cerró la ventana o se pidió otro
+          if (falla) throw falla;
+          const f = new VideoFrame(q.lienzo, { timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+          cod.encode(f, { keyFrame: n % 30 === 0 }); f.close();
+          while (cod.encodeQueueSize > 6 && !falla) await new Promise(r => setTimeout(r, 5));
+        }
+        progreso((i + 1) / q.lista.length * .95);
+        await respirar();
+      }
+      await cod.flush();
+      if (falla) throw falla;
+    } finally { if (cod.state !== "closed") cod.close(); }
+    if (mia !== generacion) return null;
+    muxer.finalize();
+    return new File([muxer.target.buffer], nombreDe(q.fin) + ".mp4", { type: "video/mp4" });
+  }
+
+  async function crearGif(horas, progreso) {
+    const mia = ++generacion, G = window.gifenc;
+    const { lista, lienzo, ctx, pintar: dibujar, fin, modo } = await prepararCuadros(horas, 1, { willReadFrequently: true });
+    const pintar = async i => { await dibujar(i); return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data; };
     // Una sola paleta para todo el GIF, tomada de tres cuadros: evita parpadeos de color
     const muestras = [...new Set([0, lista.length >> 1, lista.length - 1])], junto = [];
     const hechos = new Map();                                // las muestras no se dibujan dos veces
@@ -434,7 +489,7 @@ window.Mejoras = (function () {
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
     // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
     const RAMPAS = { azul: [[14, 18, 26], [62, 84, 112], [185, 205, 230]], gris: [[16, 17, 19], [78, 80, 84], [205, 207, 212]] };
-    const rampa = RAMPAS[e.modo], paleta = G.quantize(todo, rampa ? 170 : 240);
+    const rampa = RAMPAS[modo], paleta = G.quantize(todo, rampa ? 170 : 240);
     if (rampa) for (let i = 0; i < 70; i++) {
       const u = i / 69 * 2, k = u < 1 ? 0 : 1, f = u - k;
       paleta.push(rampa[k].map((v, j) => Math.round(v + (rampa[k + 1][j] - v) * f)));
@@ -542,30 +597,48 @@ window.Mejoras = (function () {
       ofrecer(q("#imgCompartir"), q("#imgBajar"), f, url);
     };
   }
-  function prepararGif() {
-    const d = ventana('<h2>Exportar GIF</h2><div id="gifCuerpo"></div>' +
-      '<div class="fila" id="gifHoras"><span>Duración:</span><button data-h="1">1 hora</button><button data-h="2">2 horas</button><button data-h="3">3 horas</button></div>' +
-      '<div class="fila"><button id="gifCompartir" class="principal" hidden>Compartir</button>' +
-      '<button id="gifBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
-    let url = null;
+  function prepararVideo() {
+    const d = ventana('<h2>Exportar video</h2><div id="vidCuerpo"></div>' +
+      '<div class="fila" id="vidHoras"><span>Duración:</span><button data-h="1">1 hora</button><button data-h="2">2 horas</button><button data-h="3">3 horas</button></div>' +
+      '<div class="fila" id="vidTipos"><span>Formato:</span><button data-t="mp4">Video</button><button data-t="gif">GIF</button></div>' +
+      '<div class="fila"><button id="vidCompartir" class="principal" hidden>Compartir</button>' +
+      '<button id="vidBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
     const q = s => d.querySelector(s);
-    async function hacer(h) {
-      d.querySelectorAll("[data-h]").forEach(b => b.classList.toggle("activo", +b.dataset.h === h));
-      q("#gifCompartir").hidden = q("#gifBajar").hidden = true;
-      q("#gifCuerpo").innerHTML = '<p>Armando el GIF…</p><progress max="1" value="0"></progress>';
+    let url = null, horas = 2, tipo = null, vez = 0;
+    async function hacer() {
+      const mia = ++vez, gif = tipo === "gif", nombre = gif ? "GIF" : "video";
+      d.querySelectorAll("[data-h]").forEach(b => b.classList.toggle("activo", +b.dataset.h === horas));
+      d.querySelectorAll("[data-t]").forEach(b => b.classList.toggle("activo", b.dataset.t === tipo));
+      q("#vidCompartir").hidden = q("#vidBajar").hidden = true;
+      q("#vidCuerpo").innerHTML = "<p>Armando el " + nombre + '…</p><progress max="1" value="0"></progress>';
       let f;
-      try { f = await crearGif(h, v => { const p = q("progress"); if (p) p.value = v; }); }
-      catch (err) { console.error(err); q("#gifCuerpo").innerHTML = "<p>No se pudo armar el GIF. Prueba con menos horas.</p>"; return; }
-      if (!f) return;
+      try { f = await (gif ? crearGif : crearVideo)(horas, v => { const p = q("progress"); if (p && mia === vez) p.value = v; }); }
+      catch (err) {
+        console.error(err);
+        if (mia === vez) q("#vidCuerpo").innerHTML = "<p>No se pudo armar el " + nombre + ". Prueba con menos horas" + (gif ? "" : " o con el formato GIF") + ".</p>";
+        return;
+      }
+      if (!f || mia !== vez) return;
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(f);
-      q("#gifCuerpo").innerHTML = '<img alt="Vista previa del GIF" src="' + url + '"><p><small>' +
+      q("#vidCuerpo").innerHTML = (gif ? '<img alt="Vista previa del GIF" src="' + url + '">' :
+        '<video src="' + url + '" autoplay loop muted playsinline controls aria-label="Vista previa del video"></video>') + "<p><small>" +
         (f.size / 1048576).toFixed(1).replace(".", ",") + " MB · Sale la zona que tienes en pantalla. Para otra, cierra, acércate en el mapa y vuelve a exportar.</small></p>";
-      ofrecer(q("#gifCompartir"), q("#gifBajar"), f, url);
+      ofrecer(q("#vidCompartir"), q("#vidBajar"), f, url);
     }
-    q("#gifHoras").addEventListener("click", ev => { if (ev.target.dataset.h) hacer(+ev.target.dataset.h); });
-    d.addEventListener("close", () => { generacion++; });
-    el("btnGif").onclick = () => { P.parar(); d.showModal(); hacer(2); };
+    q("#vidHoras").addEventListener("click", ev => { if (ev.target.dataset.h) { horas = +ev.target.dataset.h; hacer(); } });
+    q("#vidTipos").addEventListener("click", ev => { if (ev.target.dataset.t) { tipo = ev.target.dataset.t; hacer(); } });
+    d.addEventListener("close", () => { generacion++; vez++; const v = q("video"); if (v) v.pause(); });
+    el("btnVideo").onclick = async () => {
+      P.parar(); d.showModal();
+      if (!tipo) {                                           // la primera vez: ¿este equipo puede crear video?
+        const puede = await codecDeVideo();
+        tipo = puede ? "mp4" : "gif";
+        if (!puede) { q("#vidTipos").hidden = true; q("h2").textContent = "Exportar GIF"; }
+        if (!d.open) return;
+      }
+      hacer();
+    };
   }
 
   // ================================================================ Aviso y leyenda
@@ -639,7 +712,7 @@ window.Mejoras = (function () {
   function iniciar(compartido) {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
-    el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
+    el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
     el("btnImagen").innerHTML = ICONO.foto + "Exportar imagen";
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Suave.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
@@ -647,7 +720,7 @@ window.Mejoras = (function () {
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
     prepararImagen();
-    prepararGif();
+    prepararVideo();
     window.addEventListener("resize", alDibujar);
   }
 

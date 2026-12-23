@@ -102,11 +102,17 @@ window.Acumulado = (function () {
     ctx.bezierCurveTo(x - r, y - r * .1, x - r * .5, y - r * .5, x, y - r * 1.35);
     ctx.fillStyle = color; ctx.fill();
   }
+  // Lugar exacto de la estación, cuando su etiqueta va corrida. Se dibujan antes que todas las etiquetas para no taparlas
+  function punto(ctx, x, y, t, activo) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = t.endsWith("✓") ? "#34d399" : activo ? "#5fc3ff" : "#8c99a8"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
+    ctx.restore();
+  }
   function etiqueta(ctx, x, y, dy, t, activo) {
     const w = ancho(t), a = x - w / 2, b = y + dy - ALTO / 2, r = ALTO / 2, falta = t === "faltan datos", oficial = t.endsWith("✓");
     const tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
-    if (dy) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = oficial ? "#34d399" : activo ? "#5fc3ff" : "#8c99a8"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke(); }
     ctx.beginPath(); ctx.arc(a + r, b + r, r, Math.PI / 2, Math.PI * 1.5); ctx.arc(a + w - r, b + r, r, -Math.PI / 2, Math.PI / 2); ctx.closePath();
     ctx.fillStyle = oficial ? "rgba(6,58,42,.95)" : activo ? "rgba(9,44,74,.95)" : "rgba(28,34,42,.9)"; ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = tono; ctx.stroke();
@@ -136,7 +142,9 @@ window.Acumulado = (function () {
   const Marca = L.CircleMarker.extend({
     _updatePath() {
       const R = this._renderer, o = this.options;
-      if (R._drawing && !this._empty()) etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve);
+      if (!R._drawing || this._empty()) return;
+      if (o.punto) punto(R._ctx, this._point.x, this._point.y, o.q.t, o.q.s.llueve);
+      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve);
     },
     _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= 14; }
   });
@@ -162,6 +170,7 @@ window.Acumulado = (function () {
       if (firma === firmas[i]) return;               // nada cambió: no se redibuja
       firmas[i] = firma;
       g.clearLayers();
+      lista.filter(q => q.dy).forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: 5, interactive: false, punto: true, q }).addTo(g));
       lista.forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, 42), q })
         .bindTooltip(() => texto(q.e, q.s, h), Object.assign({ className: "rayo", pane: "fichas" },
           map.latLngToContainerPoint([q.e.la, q.e.lo]).y < 170 ? { direction: "bottom", offset: [0, 14 + Math.max(q.dy, 0)] } : { direction: "top", offset: [0, -12 + Math.min(q.dy, 0)] }))
@@ -169,7 +178,10 @@ window.Acumulado = (function () {
     });
   }
   function enGif(ctx, pos, c, rayos) {
-    if (ver && datos) elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas).forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve));
+    if (!ver || !datos) return;
+    const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas);
+    lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
+    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve));
   }
 
   // ---------------------------------------------------------------- Datos e inicio
