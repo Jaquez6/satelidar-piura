@@ -1,0 +1,35 @@
+name: Probar movimiento de la lluvia
+
+on:
+  workflow_dispatch:            # solo a mano, desde la pestaña Actions
+    inputs:
+      dias:
+        description: "Cuántos días del archivo revisar"
+        default: "14"
+
+permissions:
+  contents: read
+
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Medir con los cuadros guardados
+        run: python probar_movimiento.py
+        env:
+          DIAS: ${{ inputs.dias }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: satelidar-datos
