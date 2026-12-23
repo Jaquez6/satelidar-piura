@@ -2,3 +2,7 @@ _site/
 descargas/
 __pycache__/
 *.pyc
+chat_wssp_grupo_18_12.txt
+node_modules/
+.wrangler/
+venv/

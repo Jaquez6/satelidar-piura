@@ -7,21 +7,16 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Una sola publicación a la vez; si una ejecución tarda, la siguiente espera.
 concurrency:
-  group: pages
+  group: actualizar
   cancel-in-progress: false
 
 jobs:
   actualizar:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,12 +34,8 @@ jobs:
           VENTANA_HORAS: "6"
           RELAY_URL: ${{ secrets.RELAY_URL }}
           RELAY_CLAVE: ${{ secrets.RELAY_CLAVE }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: satelidar-datos
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-      - id: deploy
-        uses: actions/deploy-pages@v4

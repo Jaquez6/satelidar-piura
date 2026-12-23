@@ -1,0 +1,12 @@
+{
+  // Worker que publica la página (web/) y entrega los datos desde R2.
+  "name": "satelidar-piura",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./web"
+  },
+  "r2_buckets": [
+    { "binding": "DATOS", "bucket_name": "satelidar-datos" }
+  ]
+}

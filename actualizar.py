@@ -35,6 +35,7 @@ from pathlib import Path
 
 import procesar_cuadro as pc
 import satelite_extract as sx
+import r2_sync
 
 RAIZ = Path(__file__).parent
 SALIDA = Path(os.environ.get("SALIDA", "_site"))
@@ -219,7 +220,11 @@ def main():
     (DATOS / "radar").mkdir(parents=True, exist_ok=True)
     (DATOS / "sat").mkdir(parents=True, exist_ok=True)
 
-    restaurar()
+    n_r2 = r2_sync.bajar(DATOS) if r2_sync.configurado() else 0
+    if n_r2:
+        log(f"Recuperados {n_r2} archivos desde R2.")
+    else:
+        restaurar()
 
     ahora = datetime.now(timezone.utc)
     try:
@@ -261,6 +266,9 @@ def main():
     if not cuadros:
         log("No hay ningún cuadro que publicar.")
         return 1
+    if r2_sync.configurado():
+        s, a, b = r2_sync.subir(DATOS)
+        log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
     return 0
 
 

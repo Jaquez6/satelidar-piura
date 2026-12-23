@@ -1,0 +1,24 @@
+// Entrega los datos (cuadros e índices) guardados en R2.
+// La página (carpeta web/) la sirve Cloudflare directo como archivos estáticos;
+// este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
+const PERMITIDO = /^datos\/(index\.js|extra\.js|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Método no permitido", { status: 405 });
+    }
+    const clave = decodeURIComponent(new URL(request.url).pathname.slice(1));
+    if (!PERMITIDO.test(clave)) {
+      return new Response("No encontrado", { status: 404 });
+    }
+    const objeto = await env.DATOS.get(clave);
+    if (!objeto) {
+      return new Response("No encontrado", { status: 404 });
+    }
+    const cabeceras = new Headers();
+    objeto.writeHttpMetadata(cabeceras);   // tipo de archivo y caché, guardados al subir
+    cabeceras.set("etag", objeto.httpEtag);
+    return new Response(request.method === "HEAD" ? null : objeto.body, { headers: cabeceras });
+  },
+};
