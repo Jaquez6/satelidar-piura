@@ -23,8 +23,8 @@ HILOS = 24                 # transferencias a la vez
 
 PREFIJO = "datos/"
 ARCHIVO = "archivo/"
-SUBCARPETAS = ("radar/", "sat/")
-INDICES = ("index.js", "extra.js", "rayos.js")
+SUBCARPETAS = ("radar/", "sat/", "paq/")
+INDICES = ("index.js", "extra.js", "rayos.js", "estado.js")
 TIPOS = {".png": "image/png", ".json": "application/json",
          ".js": "application/javascript; charset=utf-8"}
 
@@ -82,7 +82,7 @@ def bajar(carpeta_datos: Path):
             continue
         destino = carpeta_datos / rel
         destino.parent.mkdir(parents=True, exist_ok=True)
-        if rel.endswith(".png"):
+        if rel.endswith((".png", ".bin")):
             destino.touch()
         else:
             pequenos.append((clave, destino))

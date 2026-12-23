@@ -137,9 +137,9 @@
 
 <script src="lib/leaflet.js"></script>
 <script src="datos/limites.js"></script>
-<script src="datos/index.js"></script>
-<script src="datos/extra.js"></script>
-<script src="datos/rayos.js"></script>
+<script src="datos/estado.js"></script>
+<script src="paquetes.js"></script>
+<script src="mapa.js"></script>
 <script src="lib/gifenc.js"></script>
 <script src="ciudades.js"></script>
 <script src="mejoras.js"></script>
@@ -224,7 +224,7 @@
   function poner(capa, mapa, url, lim, visible) {
     const enMapa = mapa.hasLayer(capa);
     if (!visible || !url) { if (enMapa) mapa.removeLayer(capa); return; }
-    capa.setUrl(url);
+    Paquetes.poner(capa, url);
     capa.setBounds(L.latLngBounds(limites(lim)));
     if (!enMapa) capa.addTo(mapa);
   }
@@ -300,7 +300,7 @@
   function animar() {
     if (timer) return parar();
     Mejoras.icono(true);
-    timer = setInterval(() => ir(indice + 1), 450);
+    timer = setInterval(() => { if (Paquetes.listo(cuadros[(indice + 1) % cuadros.length])) ir(indice + 1); }, 450);
   }
 
   // ---------- Controles ----------
@@ -337,8 +337,6 @@
     try { await cargarScript("datos/index.js"); } catch (e) { return false; }
     const nuevos = ordenar(window.CUADROS), n = nuevos.length;
     if (!n || (cuadros.length && nuevos[n - 1].radar_utc === cuadros[cuadros.length - 1].radar_utc)) return false;
-    try { await cargarScript("datos/extra.js"); } catch (e) { /* opcional */ }
-    try { await cargarScript("datos/rayos.js"); } catch (e) { /* opcional */ }
     const viendo = indice < cuadros.length - 1 ? cuadros[indice].radar_utc : null;   // null = estaba en el último
     cuadros = nuevos;
     EXTRA = window.EXTRA || {};

@@ -1,6 +1,6 @@
 /* Mejoras de la página: mapa limitado a la zona del radar, línea de tiempo con horas,
    rayos de GOES-19 (GLM), exportar GIF y aviso. Se conecta con index.html mediante
-   Mejoras.limitarMapa, icono, alDibujar, iniciar y vigilar. */
+   Mejoras.limitarMapa, icono, alDibujar, iniciar y vigilar. Usa mapa.js y paquetes.js. */
 window.Mejoras = (function () {
   "use strict";
 
@@ -31,7 +31,7 @@ window.Mejoras = (function () {
     map.options.zoomSnap = 0;
     map.options.zoomDelta = 0.5;
     map.options.maxBoundsViscosity = 1;
-    map.options.maxZoom = 12;
+    map.options.maxZoom = 13;
     map.options.wheelPxPerZoomLevel = 140;                   // rueda del mouse más suave
     map.setMaxBounds(zona);
 
@@ -82,6 +82,7 @@ window.Mejoras = (function () {
         break;
       }
     });
+    salida.cajas = ocupado.flatMap(o => [o.caja, o.punto]);  // para que los nombres del mapa no las pisen
     return salida;
   }
   function crearCapaCiudades(map) {
@@ -89,6 +90,7 @@ window.Mejoras = (function () {
       if (l instanceof L.CircleMarker && l.getTooltip && l.getTooltip() && l.getTooltip().options.className === "ciudad") l.remove();
     });
     const grupo = L.layerGroup().addTo(map);
+    let cajas = [];
     const corrido = { right: [4, 0], left: [-4, 0], bottom: [0, 1], top: [0, -1] };
     let ultimo = null;
     function pintar() {
@@ -96,13 +98,15 @@ window.Mejoras = (function () {
       if (map.getSize().x < 20 || z === ultimo) return;
       ultimo = z;
       grupo.clearLayers();
-      elegirCiudades((a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; }, z - map.getMinZoom(), "600 11px system-ui, sans-serif")
-        .forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
+      const lista = elegirCiudades((a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; }, z - map.getMinZoom(), "600 11px system-ui, sans-serif");
+      cajas = lista.cajas;
+      lista.forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
           fillColor: "#fff", fillOpacity: 1, interactive: false })
           .bindTooltip(c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad" }).addTo(grupo));
     }
     map.on("zoomend resize", pintar);
     pintar();
+    return () => cajas;
   }
 
   // ================================================================ Rayos
@@ -267,28 +271,36 @@ window.Mejoras = (function () {
   }
 
   // ================================================================ Exportar GIF
-  const LADO = 600, ARRIBA = 66, ABAJO = 74;
+  const LADO = 600, ARRIBA = 66, ABAJO = 80;
   const CLASES = [["Llovizna", "rgb(140,230,60)"], ["Ligera", "rgb(255,224,0)"], ["Moderada", "rgb(255,140,0)"],
     ["Fuerte", "rgb(232,30,40)"], ["Muy fuerte", "rgb(255,50,210)"]];
   const imagen = url => new Promise(ok => {
-    const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url;
+    const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); Paquetes.pedir(url, u => { i.src = u; });
   });
   const respirar = () => new Promise(r => setTimeout(r, 0));
 
   // Cuadrado que se está viendo en el mapa (o la zona completa), en coordenadas Mercator
   function encuadre() {
     const e = P.estado(), map = (e.lado ? P.B : P.A).map, crs = L.CRS.EPSG3857;
-    const z = L.latLngBounds(P.VISTA), v = map.getBounds();
-    const a = crs.project(L.latLng(z.getNorth(), z.getWest())), b = crs.project(L.latLng(z.getSouth(), z.getEast()));
+    const zona = L.latLngBounds(P.VISTA), v = map.getBounds();
+    const a = crs.project(L.latLng(zona.getNorth(), zona.getWest())), b = crs.project(L.latLng(zona.getSouth(), zona.getEast()));
     const a2 = crs.project(v.getNorthWest()), b2 = crs.project(v.getSouthEast());
     const total = Math.min(b.x - a.x, a.y - b.y);
-    const lado = Math.min(total, Math.max(b2.x - a2.x, a2.y - b2.y));
+    const lado = Math.min(total, b2.x - a2.x, a2.y - b2.y);    // el cuadrado que entra en lo que se ve
     const cx = Math.min(b.x - lado / 2, Math.max(a.x + lado / 2, (a2.x + b2.x) / 2));
     const cy = Math.min(a.y - lado / 2, Math.max(b.y + lado / 2, (a2.y + b2.y) / 2));
     const x0 = cx - lado / 2, y0 = cy + lado / 2, k = LADO / lado;
     const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
     pos.acerc = Math.log2(total / lado);
     pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif");
+    // Lugar más cercano al centro, para el encabezado
+    const lejos = q => { const p = pos(q[1], q[2]); return Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - LADO / 2); };
+    const z = window.CIUDADES_ZOOM || { cerca: [], masCerca: [] };
+    const c = P.CIUDADES.concat(z.cerca, z.masCerca).sort((p, q) => lejos(p) - lejos(q))[0];
+    pos.zona = pos.acerc < 1 ? "" : (lejos(c) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
+    // Lo mismo en las unidades del mapa propio (0 a 1)
+    const m = 2 * Math.PI * 6378137, t = { k: k * m, x: (-m / 2 - x0) * k, y: ARRIBA + (y0 - m / 2) * k };
+    pos.t = t; pos.vista = [-t.x / t.k, (ARRIBA - t.y) / t.k, (LADO - t.x) / t.k, (ARRIBA + LADO - t.y) / t.k];
     return pos;
   }
 
@@ -303,13 +315,16 @@ window.Mejoras = (function () {
       const q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
       ctx.drawImage(im, p[0], p[1], q[0] - p[0], q[1] - p[1]);
     };
-    pegar(sat, c.sat_limites); pegar(lluvia, c.radar_limites);
+    ctx.globalAlpha = el("opSat").value / 100; pegar(sat, c.sat_limites);
+    ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0);
+    ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); pegar(lluvia, c.radar_limites);
+    ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0);
     const lineas = (l, color, ancho) => {
       ctx.strokeStyle = color; ctx.lineWidth = ancho; ctx.lineJoin = "round"; ctx.beginPath();
       (l || []).forEach(t => t.forEach((q, i) => { const p = pos(q[0], q[1]); ctx[i ? "lineTo" : "moveTo"](p[0], p[1]); }));
       ctx.stroke();
     };
-    if (window.LIMITES) { lineas(window.LIMITES.dep, "rgba(141,153,168,.5)", .8); lineas(window.LIMITES.pais, "rgba(230,237,245,.8)", 1.4); }
+    if (window.LIMITES && !pos.detallado) { lineas(window.LIMITES.dep, "rgba(141,153,168,.5)", .8); lineas(window.LIMITES.pais, "rgba(230,237,245,.8)", 1.4); }
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle";
     pos.ciudades.forEach(q => {
       const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
@@ -327,7 +342,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, ABAJO);
     ctx.fillStyle = "#e8edf3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
     ctx.fillText(document.title, 16, 25);
-    ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(location.host, 16, 47);
+    ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(location.host + (pos.zona ? " · " + pos.zona : ""), 16, 47);
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
@@ -343,7 +358,8 @@ window.Mejoras = (function () {
     });
     if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); }
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
-    ctx.fillText("Datos: NOAA GOES-19 y radar de Senamhi · no es un aviso oficial", 16, y + 54);
+    ctx.fillText("Datos: NOAA GOES-19 y radar de Senamhi · no es un aviso oficial", 16, y + 50);
+    ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
   }
 
   let generacion = 0;
@@ -354,6 +370,13 @@ window.Mejoras = (function () {
     const lienzo = document.createElement("canvas");
     lienzo.width = LADO; lienzo.height = ARRIBA + LADO + ABAJO;
     const ctx = lienzo.getContext("2d", { willReadFrequently: true }), pos = encuadre();
+    // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez
+    await Mapa.cargar(pos.vista, pos.acerc);
+    [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
+      const l = pos[n] = document.createElement("canvas"); l.width = lienzo.width; l.height = lienzo.height;
+      dibujar(l.getContext("2d"), pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
+    });
+    pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
     const pintar = async i => {
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
@@ -439,7 +462,7 @@ window.Mejoras = (function () {
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(f);
       q("#gifCuerpo").innerHTML = '<img alt="Vista previa del GIF" src="' + url + '"><p><small>' +
-        (f.size / 1048576).toFixed(1).replace(".", ",") + " MB</small></p>";
+        (f.size / 1048576).toFixed(1).replace(".", ",") + " MB · Sale la zona que tienes en pantalla. Para otra, cierra, acércate en el mapa y vuelve a exportar.</small></p>";
       q("#gifBajar").hidden = false;
       q("#gifBajar").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = f.name; a.click(); };
       if (navigator.canShare && navigator.canShare({ files: [f] })) {
@@ -471,11 +494,13 @@ window.Mejoras = (function () {
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
       "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en Piura, reconstruida por colores; no es el dato original.</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, sobre todo en la sierra y lejos de Piura. " +
-      "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos.</p>" +
+      "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
+      "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
       '<p><b>En una emergencia</b>, guíate por los avisos de <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">Senamhi</a>, ' +
       '<a href="https://www.gob.pe/indeci" target="_blank" rel="noopener">Indeci</a> y tus autoridades locales.</p>' +
       "<p>Se ofrece tal como está, sin garantía de exactitud ni de disponibilidad.</p>" +
-      "<p><small>Fronteras: Natural Earth. Ciudades: GeoNames (CC BY 4.0) y Wikidata.</small></p>" +
+      "<p><small>Mapa: © OpenMapTiles, © colaboradores de OpenStreetMap (licencia ODbL), vía OpenFreeMap; puede tener errores. " +
+      "Fronteras del mapa completo: Natural Earth. Ciudades: GeoNames (CC BY 4.0) y Wikidata.</small></p>" +
       '<p><a href="https://github.com/Jaquez6/satelidar-piura/issues" target="_blank" rel="noopener">Reportar un error</a></p>' +
       '<div class="fila"><button data-cerrar>Cerrar</button></div>');
     pie.querySelector("button").onclick = () => d.showModal();
@@ -484,7 +509,7 @@ window.Mejoras = (function () {
   // ================================================================ Actualización sola
   // Senamhi publica un cuadro cada 5 min, siempre 3 min 38 s después de su hora (medido el 22-dic-2026).
   // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos.
-  const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 75000;
+  const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 130000;
   function vigilar(recargar, verCuadros) {
     let reloj = null, intentos = 0, ocupado = false;
     function programar() {
@@ -492,7 +517,7 @@ window.Mejoras = (function () {
       if (document.hidden) return;                          // pestaña oculta: no se pide nada
       const l = verCuadros(), ultimo = l.length ? Date.parse(l[l.length - 1].radar_utc) : 0;
       const falta = ultimo + CICLO + DEMORA_SENAMHI + PROCESO - Date.now();
-      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 12 ? 20000 : 120000);
+      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 8 ? 30000 : 120000);
     }
     async function revisar() {
       if (ocupado) return;
@@ -517,7 +542,7 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnGif").innerHTML = ICONO.bajar + "Exportar GIF";
-    crearCapaCiudades(P.A.map); crearCapaCiudades(P.B.map);
+    [P.A.map, P.B.map].forEach(m => Mapa.crear(m, crearCapaCiudades(m)));
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();

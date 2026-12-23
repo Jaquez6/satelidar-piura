@@ -1,7 +1,7 @@
 // Entrega los datos (cuadros e índices) guardados en R2.
 // La página (carpeta web/) la sirve Cloudflare directo como archivos estáticos;
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
-const PERMITIDO = /^datos\/(index\.js|extra\.js|rayos\.js|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+const PERMITIDO = /^datos\/(index\.js|extra\.js|rayos\.js|estado\.js|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async fetch(request, env) {

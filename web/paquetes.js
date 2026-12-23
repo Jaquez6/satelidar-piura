@@ -1,0 +1,70 @@
+/* Trae los cuadros en paquetes por hora (los arma paquetes.py) en lugar de imagen por imagen.
+   Si un paquete falla, usa la imagen suelta. */
+window.Paquetes = (function () {
+  "use strict";
+  const donde = new Map();        // imagen -> paquete que la trae
+  const listas = new Map();       // imagen -> dirección local (blob)
+  const cargas = new Map();       // paquete -> promesa
+  const fallidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
+  let visto = null;
+
+  const horaDe = c => c.radar_utc.replace(/\D/g, "").slice(0, 10);
+  const conTipo = (sat, t) => t === "azul" ? sat : sat.replace("_sat.png", "_sat_" + t + ".png");
+  const tipoDe = u => /_sat_gris\.png$/.test(u) ? "gris" : /_sat_senamhi\.png$/.test(u) ? "senamhi" : "azul";
+
+  function revisar() {            // vuelve a leer la lista cuando llegan datos nuevos
+    if (window.CUADROS === visto) return;
+    const antes = visto && new Set(visto.map(c => c.radar));
+    visto = window.CUADROS || [];
+    const q = window.PAQUETES || {}, nuevos = antes ? visto.filter(c => !antes.has(c.radar)) : [];
+    donde.clear();
+    visto.forEach(c => {
+      const h = horaDe(c), poner = (u, t) => { if (q[t] && q[t][h]) donde.set(u, q[t][h]); };
+      poner(c.radar, "azul");
+      if (c.sat) ["azul", "gris", "senamhi"].forEach(t => poner(conTipo(c.sat, t), t));
+    });
+    // Con la página abierta llega un cuadro cada 5 minutos: pedirlo suelto pesa menos que todo el paquete
+    if (nuevos.length <= 3) nuevos.forEach(c => { sueltas.add(c.radar); if (c.sat) ["azul", "gris", "senamhi"].forEach(t => sueltas.add(conTipo(c.sat, t))); });
+    listas.forEach((dir, u) => { if (!donde.has(u)) { URL.revokeObjectURL(dir); listas.delete(u); } });
+  }
+
+  function cargar(paq) {
+    if (!cargas.has(paq)) cargas.set(paq, (async () => {
+      try {
+        const r = await fetch(paq);
+        if (!r.ok) throw new Error(r.status);
+        const b = await r.arrayBuffer(), n = new DataView(b).getUint32(0, true);
+        JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))).forEach(([u, ini, largo]) => {
+          if (!listas.has(u)) listas.set(u, URL.createObjectURL(new Blob([new Uint8Array(b, 4 + n + ini, largo)], { type: "image/webp" })));
+        });
+      } catch (e) { fallidos.add(paq); }
+    })());
+    return cargas.get(paq);
+  }
+
+  const falta = u => !listas.has(u) && !sueltas.has(u) && donde.has(u) && !fallidos.has(donde.get(u)) ? donde.get(u) : null;
+
+  // Dirección final de una imagen. Si ya está, responde al momento; si no, cuando llegue su paquete.
+  function pedir(url, usar) {
+    revisar();
+    tipos.add(tipoDe(url));
+    const p = falta(url);
+    if (p) cargar(p).then(() => usar(listas.get(url) || url)); else usar(listas.get(url) || url);
+  }
+  function poner(capa, url) {     // para las capas del mapa: ignora lo que llega tarde
+    capa.pedida = url;
+    pedir(url, u => { if (capa.pedida === url && capa._url !== u) capa.setUrl(u); });
+  }
+  // ¿Se puede mostrar este cuadro ya? De paso adelanta todos los demás, para la animación.
+  function listo(c) {
+    revisar();
+    if (!c) return true;
+    const de = x => [x.radar].concat(x.sat ? [...tipos].map(t => conTipo(x.sat, t)) : []);
+    const i = visto.indexOf(c);
+    visto.slice(i).concat(visto.slice(0, i)).forEach(x => de(x).forEach(u => { const p = falta(u); if (p) cargar(p); }));
+    const si = !de(c).some(falta);
+    document.getElementById("btnPlay").classList.toggle("cargando", !si);
+    return si;
+  }
+  return { pedir, poner, listo };
+})();
