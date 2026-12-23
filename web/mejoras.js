@@ -417,7 +417,7 @@ window.Mejoras = (function () {
   async function prepararCuadros(horas, escala, opciones) {
     const e = P.estado();
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
-    const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) > fin - horas * 3600000);
+    const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
     const lienzo = document.createElement("canvas"), alto = ARRIBA + LADO + ABAJO;
     lienzo.width = Math.round(LADO * escala); lienzo.height = Math.round(alto * escala);
@@ -432,7 +432,7 @@ window.Mejoras = (function () {
   }
 
   // Video MP4 (H.264) con el codificador del propio equipo. Más nítido que el GIF y con todos los colores.
-  const FPS = 15, REPETIR = 3, FINAL = 27;                  // cada cuadro dura 0,2 s y el último 1,8 s
+  const FPS = 15, REPETIR = 3, FINAL = 8;                   // cada cuadro dura 0,2 s y el último 0,5 s
   async function codecDeVideo() {                            // null = este equipo no puede crear el video
     if (!window.VideoEncoder || !window.VideoFrame) return null;
     for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
@@ -530,7 +530,7 @@ window.Mejoras = (function () {
       const idx = indexar(hechos.get(i) || await pintar(i)), entero = idx.slice();
       if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
       gif.writeFrame(idx, lienzo.width, lienzo.height, {
-        palette: i ? undefined : paleta, delay: i === lista.length - 1 ? 1800 : 220,
+        palette: i ? undefined : paleta, delay: i === lista.length - 1 ? 600 : 220,
         transparent: i > 0, transparentIndex: vacio, dispose: 1, repeat: 0 });
       previo = entero;
       progreso((i + 1) / lista.length);
