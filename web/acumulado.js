@@ -6,6 +6,7 @@ window.Acumulado = (function () {
   "use strict";
   const SECAS = 6;                 // el evento termina tras 6 horas seguidas reportadas en 0 mm
   const VER_TERMINADO = 24;        // un evento terminado se sigue mostrando (en gris) hasta 24 h después
+  const LIMPIEZA = 18;             // hora UTC (1 p. m.) en que se quita la lluvia anterior, si desde las 7 a. m. cayó menos de 1 mm
   const TODAS = 1.5;               // desde este acercamiento salen todas, también las que están en 0
   const CADA = 600000;             // cada cuánto se buscan datos nuevos con la página abierta
 
@@ -46,6 +47,10 @@ window.Acumulado = (function () {
   // El oficial manda, salvo que la lluvia empiece antes o siga después de ese día: ahí se queda el número en vivo.
   function situacion(e, h) {
     const s = estado(e, h), O = datos.oficial || {};
+    const corte = Math.floor((h - LIMPIEZA) / 24) * 24 + 12;  // se ve la lluvia desde estas 7 a. m.: las de hoy desde la 1 p. m.; antes, las de ayer
+    let nueva = 0;
+    for (let k = corte + 1; k <= h; k++) nueva += e.v[k - datos.desde] || 0;
+    if (s.mm && s.inicio <= corte && nueva < 1) Object.assign(s, { previa: { mm: s.mm, fin: s.fin, faltan: s.faltan }, mm: 0, llueve: false, faltan: 0 });
     s.valor = s.mm;
     const f = Object.keys(O).map(Number).filter(k => k <= h && h - k <= VER_TERMINADO && O[k][e.c] !== undefined).sort((a, b) => b - a)[0];
     if (f === undefined) return s;
@@ -54,7 +59,7 @@ window.Acumulado = (function () {
     o.duda = !o.faltan && o.mm >= 5 && o.auto < o.mm / 4;
     let despues = 0;                                         // lluvia desde que cerró el día: con 1 mm ya es otro evento
     for (let k = f + 1; k <= h; k++) despues += e.v[k - datos.desde] || 0;
-    o.manda = o.mm > 0 && despues < 1 && (!s.mm || s.inicio > f - 24);
+    o.manda = f > corte && o.mm > 0 && despues < 1 && (!s.mm || s.inicio > f - 24);
     if (o.manda) s.valor = o.mm;
     s.of = o;
     return s;
@@ -66,7 +71,7 @@ window.Acumulado = (function () {
 
   // ---------------------------------------------------------------- Textos
   const uno = n => (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
-  const corto = s => s.of && s.of.manda ? (s.valor >= 10 ? Math.round(s.valor) : uno(s.valor)) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm >= 10 ? String(Math.round(s.mm)) : s.mm ? uno(s.mm) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
+  const corto = s => s.of && s.of.manda ? (s.valor >= 10 ? Math.round(s.valor) : uno(s.valor)) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm >= 10 ? String(Math.round(s.mm)) : s.mm ? uno(s.mm) : s.previa && s.dia ? uno(s.dia) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
   const reloj = h => new Date(h * 3600000).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "numeric", hour12: true });
   const dia = h => new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "short", day: "numeric" });
   const cuando = (h, ref) => reloj(h) + (dia(h) === dia(ref) ? "" : " (" + dia(h) + ")");
@@ -77,9 +82,11 @@ window.Acumulado = (function () {
     if (o && o.manda) return "<b>" + uno(o.mm) + " mm ✓</b><br>" + lugar + "<br>Total oficial " + delDia + "<br>(lectura manual de Senamhi)" +
       "<br>La automática marcó " + uno(o.auto) + " mm" + (o.duda ? ": dato en duda" : o.faltan ? ", con " + horas(o.faltan) + " sin dato" : "") +
       (s.mm && s.inicio <= o.f ? "<br>Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
-    if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas";
+    if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas" +
+      (o ? "<br>Total oficial " + delDia + ": " + uno(o.mm) + " mm" : "");
     const l = [];
-    if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
+    if (s.previa) l.push("<b>" + (s.dia ? uno(s.dia) : "0") + " mm</b>", lugar, "Lluvia anterior: " + (s.previa.faltan ? "al menos " : "") + uno(s.previa.mm) + " mm, hasta " + cuando(s.previa.fin, h));
+    else if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
     else {
       l.push(s.faltan ? "<b>Faltan datos</b><br>Pudo llover mucho más que lo reportado:<br>" + uno(s.mm) + " mm" : "<b>" + (s.antes ? "Al menos " : "") + uno(s.mm) + " mm</b>", lugar,
         "Desde " + (s.antes ? "antes de " : "") + cuando(s.inicio - 1, h) + (s.llueve ? "" : " hasta " + cuando(s.fin, h) + " · terminó"));
@@ -209,7 +216,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="156" height="60" style="width:78px;height:30px;flex:none"></canvas><span>lluvia acumulada, medida en ese punto</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana y se queda hasta la siguiente lluvia o hasta las 7 a. m. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 39, 15, 0, "40 mm", true);
 
