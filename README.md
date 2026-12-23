@@ -1,4 +1,4 @@
-# Nubes y lluvia · Piura
+# lluvia.pe · Piura
 
 Mapa que junta el **satélite GOES-19** (nubes) con el **radar de Senamhi en Piura** (lluvia), para ver dónde llueve de verdad.
 Se actualiza solo cada 10 minutos con GitHub Actions y se publica con GitHub Pages.

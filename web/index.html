@@ -3,7 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nubes y lluvia · Piura</title>
+<title>Lluvia en Piura · radar y satélite</title>
+<meta name="description" content="Mira dónde llueve en Piura y cómo se mueve la lluvia, con radar y satélite. No es un aviso oficial.">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="icono/pestana.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono/celular.png">
+<meta name="theme-color" content="#1a212b">
+<!-- Vista previa al compartir. La imagen la arma vista_previa.py; la dirección debe ir completa. -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_PE">
+<meta property="og:site_name" content="lluvia.pe">
+<meta property="og:title" content="Lluvia en Piura · radar y satélite">
+<meta property="og:description" content="Mira dónde llueve en Piura y cómo se mueve la lluvia. La imagen es de la hora que indica.">
+<meta property="og:image" content="https://satelidar-piura.jaquez6.workers.dev/datos/previa.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="mejoras.css">
 <style>
@@ -15,7 +31,9 @@
 
   header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; padding: 10px 16px;
     background: var(--panel); border-bottom: 1px solid var(--borde); }
-  header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  header h1 { font-size: 19px; line-height: 1.2; margin: 0; font-weight: 700; }
+  header h1 img { width: 28px; height: 28px; margin-right: 5px; vertical-align: -7px; }
+  header h1 small { margin-left: 7px; color: var(--suave); font-size: 14px; font-weight: 400; }
   #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
   #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
   #estado { color: #ffb454; font-size: 12px; }
@@ -73,7 +91,7 @@
 <body>
 <div id="app">
   <header>
-    <h1>Nubes y lluvia · Piura</h1>
+    <h1><img src="icono/logo.svg" alt="">lluvia.pe<small>Piura</small></h1>
     <div id="hora">—</div>
     <div id="estado"></div>
   </header>

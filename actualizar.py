@@ -38,6 +38,7 @@ import satelite_extract as sx
 import r2_sync
 import rayos
 import paquetes
+import vista_previa
 
 RAIZ = Path(__file__).parent
 SALIDA = Path(os.environ.get("SALIDA", "_site"))
@@ -273,6 +274,10 @@ def main():
     except Exception as e:                                  # noqa: BLE001
         log(f"No pude actualizar los rayos: {e}")        
     paquetes.actualizar(DATOS, log)
+    try:
+        vista_previa.actualizar(DATOS, log)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"No pude armar la vista previa: {e}")
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")

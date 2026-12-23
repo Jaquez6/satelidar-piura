@@ -3,7 +3,7 @@
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
 import { actualizar } from "./estaciones.js";
 
-const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async scheduled(evento, env) {               // cada hora: milímetros de las estaciones de Senamhi
