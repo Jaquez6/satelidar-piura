@@ -13,7 +13,7 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Método no permitido", { status: 405 });
     }
-    const clave = decodeURIComponent(new URL(request.url).pathname.slice(1));
+    const clave = new URL(request.url).pathname.slice(1);
     if (!PERMITIDO.test(clave)) {
       return new Response("No encontrado", { status: 404 });
     }
@@ -24,6 +24,7 @@ export default {
     const cabeceras = new Headers();
     objeto.writeHttpMetadata(cabeceras);   // tipo de archivo y caché, guardados al subir
     cabeceras.set("etag", objeto.httpEtag);
+    cabeceras.set("X-Content-Type-Options", "nosniff");
     return new Response(request.method === "HEAD" ? null : objeto.body, { headers: cabeceras });
   },
 };

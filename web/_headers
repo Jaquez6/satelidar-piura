@@ -1,0 +1,6 @@
+# Cabeceras de seguridad de la página: nadie puede meterla dentro de otra web haciéndola pasar por suya
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+  Referrer-Policy: strict-origin-when-cross-origin
