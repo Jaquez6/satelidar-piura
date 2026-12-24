@@ -352,6 +352,7 @@ window.Mejoras = (function () {
       ctx.stroke();
     };
     if (window.LIMITES && !pos.detallado) { lineas(window.LIMITES.dep, "rgba(141,153,168,.5)", .8); lineas(window.LIMITES.pais, "rgba(230,237,245,.8)", 1.4); }
+    if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle";
     pos.ciudades.forEach(q => {
       const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
@@ -380,7 +381,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, c, tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo);
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length);
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
@@ -402,7 +403,7 @@ window.Mejoras = (function () {
   }
 
   // Leyenda y fuentes. "explicar" agrega qué son los mm: en una foto suelta nadie puede tocar el número
-  function pie(ctx, y, explicar) {
+  function pie(ctx, y, explicar, conEstelas) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -413,6 +414,9 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
     if (explicar && Acumulado.visible()) {
       ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
+    }
+    if (conEstelas) {
+      ctx.fillText("Estelas: hacia dónde se movió la lluvia en los últimos 30 min (más larga = más rápida)", 16, y + 50); y += 17;
     }
     ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
     ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
@@ -552,9 +556,11 @@ window.Mejoras = (function () {
 
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
   async function crearImagen() {
-    const e = P.estado(), c = e.cuadros[e.indice], alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17);
+    const e = P.estado(), c = e.cuadros[e.indice], estelas = Movimiento.paraImagen(c, encuadre(), [0, ARRIBA, LADO, ARRIBA + LADO]);
+    const alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17) + (estelas.length ? 17 : 0);
     const pos = await prepararMapa(alto, ESCALA_IMAGEN), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = alto * ESCALA_IMAGEN;
+    pos.estelas = estelas;
     const ctx = lienzo.getContext("2d");
     ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
     const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);

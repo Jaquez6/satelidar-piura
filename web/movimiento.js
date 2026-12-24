@@ -61,6 +61,27 @@ window.Movimiento = (function () {
     s.lat = q[0] + r() * (s.l.norte - s.l.sur); s.lon = q[1] + r() * (s.l.este - s.l.oeste);
   }
 
+  // Para la imagen exportada: estelas quietas, una por punto de borde que entra en el recuadro [x0, y0, x1, y1].
+  // Vacío si el botón está apagado. pos(lat, lon) da píxeles.
+  function paraImagen(c, pos, caja) {
+    const l = c.radar_limites, salida = [];
+    if (!ver || !l || +document.getElementById("opRad").value === 0) return salida;
+    const f = Math.min(6, 2 ** pos.acerc);
+    for (const [vx, vy, p] of (window.MOVIMIENTO || {})[c.radar_utc] || []) {
+      const v = Math.hypot(vx, vy), t = tramo(v), ux = vx / v, uy = vy / v;
+      for (let i = 0; i < p.length; i += 2) {
+        const q = pos(l.norte - (p[i + 1] + .5 + uy) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux) / MALLA * (l.este - l.oeste));
+        if (q[0] < caja[0] || q[1] < caja[1] || q[0] > caja[2] || q[1] > caja[3]) continue;
+        const a = t[1] * f * (1 + (i / 2 * .618) % 1 * .9);      // escalonadas, para que no formen una fila
+        salida.push([q[0] + ux * a, q[1] + uy * a, ux, uy, t[1] * f]);
+      }
+    }
+    return salida;
+  }
+  function dibujarEnImagen(ctx, lista, acerc) {
+    lista.forEach(s => trazar(ctx, s[0], s[1], s[2], s[3], s[4], 1, Math.min(2.8, 1.5 + .6 * acerc), 1));
+  }
+
   function limpiar(k) { k.ctx.setTransform(1, 0, 0, 1, 0, 0); k.ctx.clearRect(0, 0, k.lienzo.width, k.lienzo.height); }
   function pintarCuadro(ahora) {
     const k = lienzos[activo];
@@ -121,5 +142,5 @@ window.Movimiento = (function () {
     document.getElementById("clases").after(l);
     l.querySelectorAll("canvas").forEach((q, i) => { const x = q.getContext("2d"); x.scale(2, 2); trazar(x, 18 + TRAMOS[i][1] / 2, 10, 1, 0, TRAMOS[i][1], 1); });
   }
-  return { iniciar, pintar, reproduciendo };
+  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen };
 })();
