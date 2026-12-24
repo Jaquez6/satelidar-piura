@@ -273,6 +273,7 @@ window.Mejoras = (function () {
     pintarRayos(c, e.lado);
     Acumulado.pintar(c, e.lado);
     Movimiento.pintar(c, e.lado);
+    Cabecera.revisar();
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
@@ -675,7 +676,7 @@ window.Mejoras = (function () {
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
       "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en Piura, reconstruida por colores; no es el dato original. " +
-      "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página.</p>" +
+      "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas.</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, sobre todo en la sierra y lejos de Piura. " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
@@ -744,6 +745,7 @@ window.Mejoras = (function () {
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     Movimiento.iniciar(P);
+    Cabecera.iniciar(P);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
     prepararImagen();

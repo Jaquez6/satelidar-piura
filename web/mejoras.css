@@ -1,26 +1,26 @@
 /* Línea de tiempo, rayos, exportar imagen, video y GIF, y aviso. Lo demás sigue en index.html */
 #linea { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
 #linea button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
-#linea #btnPlay { width: 48px; height: 48px; background: var(--acento); border-color: var(--acento); color: #04101f; }
+#linea #btnPlay { width: 48px; height: 48px; background: var(--acento); border-color: var(--acento); color: var(--sobre); }
 #linea #btnPlay:hover { filter: brightness(1.12); }
 #linea svg, #btnImagen svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 #linea #btnPlay svg { width: 24px; height: 24px; }
 
 #pista { position: relative; flex: 1; min-width: 0; margin-left: 8px; padding-top: 50px; }
 #pista #cuadro { display: block; width: 100%; height: 18px; margin: 0; }
-#burbuja { position: absolute; top: 0; left: 0; padding: 3px 12px 4px; border-radius: 9px; background: var(--texto);
-  color: #10151c; text-align: center; white-space: nowrap; line-height: 1.15; pointer-events: none; }
+#burbuja { position: absolute; top: 0; left: 0; padding: 3px 12px 4px; border-radius: 9px; background: var(--bur);
+  color: var(--bur-texto); text-align: center; white-space: nowrap; line-height: 1.15; pointer-events: none; }
 #burbuja b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-#burbuja small { font-size: 11px; color: #46525f; }
+#burbuja small { font-size: 11px; color: var(--bur-suave); }
 #marcas { position: relative; height: 24px; margin: 0 8px; }
 #marcas span { position: absolute; top: 7px; transform: translateX(-50%); color: var(--suave); font-size: 12px;
   white-space: nowrap; font-variant-numeric: tabular-nums; }
 #marcas span::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 6px; background: var(--suave); }
-#marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: #ffe45c; }
+#marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: var(--rayo); }
 
 #btnImagen, #btnVideo, #btnRayos, #btnMovimiento { display: inline-flex; align-items: center; gap: 6px; }
 #btnImagen svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
-.controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 
 #aviso { padding: 5px 14px 7px; background: var(--panel); color: var(--suave); font-size: 11px; line-height: 1.4; }
 #aviso button { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; font-size: inherit; }
@@ -37,7 +37,7 @@
 .ventana p { margin: 0 0 10px; }
 .ventana a { color: var(--acento); }
 .ventana .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.ventana .principal { background: var(--acento); border-color: var(--acento); color: #04101f; font-weight: 600; }
+.ventana .principal { background: var(--acento); border-color: var(--acento); color: var(--sobre); font-weight: 600; }
 .ventana img, .ventana video { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto 10px; border-radius: 8px; }
 .ventana [hidden] { display: none; }
 .ventana progress { width: 100%; accent-color: var(--acento); }

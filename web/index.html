@@ -6,6 +6,7 @@
   // Los enlaces anteriores (workers.dev y www) pasan a la dirección oficial
   if (["satelidar-piura.jaquez6.workers.dev", "www.lluvia.pe"].includes(location.hostname))
     location.replace("https://lluvia.pe" + location.pathname + location.search + location.hash);
+  try { if (localStorage.getItem("tema") === "claro") document.documentElement.dataset.tema = "claro"; } catch (e) { /* oscuro */ }
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lluvia en Piura · radar y satélite</title>
@@ -30,7 +31,12 @@
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="mejoras.css">
 <style>
-  :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff; }
+  :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff;
+    --sobre:#04101f; --boton:#263243; --boton2:#2f3d52; --alerta:#ffb454; --rayo:#ffe45c; --caja:#141b24;
+    --bur:#e8edf3; --bur-texto:#10151c; --bur-suave:#46525f; --foco:#fff; color-scheme: dark; }
+  :root[data-tema="claro"] { --fondo:#eef2f6; --panel:#ffffff; --borde:#d3dbe4; --texto:#1b2530; --suave:#566474; --acento:#1c6fd0;
+    --sobre:#ffffff; --boton:#edf1f5; --boton2:#dfe6ed; --alerta:#9a5200; --rayo:#c99700; --caja:#f4f7fa;
+    --bur:#223040; --bur-texto:#ffffff; --bur-suave:#c3cedb; --foco:#1b2530; color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -43,13 +49,24 @@
   header h1 small { margin-left: 7px; color: var(--suave); font-size: 14px; font-weight: 400; }
   #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
   #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
-  #estado { color: #ffb454; font-size: 12px; }
+  #estado { color: var(--alerta); font-size: 12px; }
+  #cab { display: flex; align-items: center; gap: 16px; margin-left: auto; align-self: center; }
+  #clima, #reloj { display: flex; align-items: baseline; gap: 7px; color: var(--suave); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #clima[hidden] { display: none; }
+  #clima, #clima:hover { padding: 4px 0; border: 0; background: none; }
+  #cab { position: relative; }
+  #detalle { position: absolute; z-index: 1200; top: calc(100% + 8px); right: 0; width: 250px; padding: 9px 12px; border: 1px solid var(--borde);
+    border-radius: 8px; background: var(--panel); color: var(--texto); font-size: 12px; box-shadow: 0 3px 12px #0005; }
+  #clima b, #reloj b { color: var(--texto); font-size: 14px; font-weight: 600; }
+  #clima small, #reloj small { font-size: 12px; }
+  #btnTema { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; color: var(--suave); }
+  #btnTema svg { width: 16px; height: 16px; fill: currentColor; }
 
   #cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
   #izq { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   #mapas { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
   #mapas.lado { grid-template-columns: 1fr 1fr; }
-  .mapa { position: relative; min-height: 0; background: #0b0f14; }
+  .mapa { position: relative; min-height: 0; background: #0b0f14; color: #e8edf3; }   /* el mapa es oscuro en los dos temas */
   #mapaB { display: none; }
   #mapas.lado #mapaB { display: block; }
   .titulo { position: absolute; z-index: 800; top: 10px; left: 50px; padding: 4px 10px; border-radius: 6px;
@@ -59,10 +76,10 @@
     background: var(--panel); border-top: 1px solid var(--borde); }
   .grupo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .grupo > label { color: var(--suave); font-size: 12px; }
-  button { background: #263243; color: var(--texto); border: 1px solid var(--borde); border-radius: 6px;
+  button { background: var(--boton); color: var(--texto); border: 1px solid var(--borde); border-radius: 6px;
     padding: 6px 12px; cursor: pointer; font: inherit; }
-  button:hover { background: #2f3d52; }
-  button.activo { background: var(--acento); border-color: var(--acento); color: #04101f; }
+  button:hover { background: var(--boton2); }
+  button.activo { background: var(--acento); border-color: var(--acento); color: var(--sobre); }
   button:disabled { opacity: .45; cursor: default; }
   input[type=range] { accent-color: var(--acento); }
   #cuadro { width: min(36vw, 340px); }
@@ -76,13 +93,18 @@
   .clase i { display: block; width: 36px; height: 20px; border-radius: 4px; border: 2px solid #050508; flex: none; }
   .clase b { font-size: 14px; }
   .clase span { margin-left: auto; color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; }
-  #dato { margin-top: 16px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: 10px; background: #141b24; }
+  #dato { margin-top: 16px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: 10px; background: var(--caja); }
   #dato small { display: block; color: var(--suave); font-size: 11px; margin-top: 6px; line-height: 1.35; }
   #dato .grande { font-size: 15px; font-weight: 700; line-height: 1.35; }
   .nota { color: var(--suave); font-size: 11px; line-height: 1.4; margin-top: 14px; }
   .nota a { color: var(--suave); }
 
+  :root[data-tema="claro"] #panel .clase canvas { background: #10151c; border-radius: 4px; }   /* las estelas son claras */
+  @media (max-width: 1250px) { #clima small { display: none; } }
   @media (max-width: 900px) {
+    header { gap: 4px 14px; align-items: center; }
+    #cab { gap: 10px; } #reloj { display: none; }        /* el celular ya muestra la hora */
+    #hora, #estado { order: 1; } #hora { flex-basis: 100%; } #hora small { margin-left: 0; }
     #cuerpo { grid-template-columns: 1fr; grid-template-rows: minmax(55vh, 1fr) auto; }
     #panel { border-left: 0; border-top: 1px solid var(--borde); max-height: 45vh; }
     #mapas.lado { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
@@ -101,6 +123,7 @@
     <h1><img src="icono/logo.svg" alt="">lluvia.pe<small>Piura</small></h1>
     <div id="hora">—</div>
     <div id="estado"></div>
+    <div id="cab"><button id="clima" aria-expanded="false" hidden></button><div id="detalle" role="status" hidden></div><div id="reloj"></div><button id="btnTema"></button></div>
   </header>
 
   <div id="cuerpo">
@@ -169,6 +192,7 @@
 <script src="ciudades.js"></script>
 <script src="acumulado.js"></script>
 <script src="movimiento.js"></script>
+<script src="cabecera.js"></script>
 <script src="mejoras.js"></script>
 <script>
 (function () {

@@ -1,6 +1,7 @@
 // Lluvia medida (mm por hora) por las estaciones automáticas de Senamhi que están al alcance del radar.
 // Lee el gráfico público de cada estación una vez por hora y guarda las últimas 96 horas en
 // datos/lluvia.json (R2). La página suma esas horas: aquí no se calcula ni se corrige ningún valor.
+// De la misma página sale la última temperatura; no cuesta consultas extra.
 //
 // Los códigos y lugares salen de https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/ (23-dic-2026).
 // Van en dos turnos, cada uno con su minuto en wrangler.jsonc: las que publican pronto y las que tardan más.
@@ -93,12 +94,34 @@ export function leer(html, ahora) {
   return horas;
 }
 
+// Última temperatura de la estación -> [°C, minuto (desde 1970, UTC), mínima y máxima medidas ese día] o null.
+// Mínima y máxima van en null si ese día hay menos de 3 horas de lecturas: todavía no dicen nada.
+export function leerTemperatura(html, ahora) {
+  const corte = html.indexOf("categories:");
+  if (corte < 0) return null;
+  const serie = html.slice(corte).search(/name:\s*['"]Temperatura/);
+  if (serie < 0) return null;
+  const etiquetas = lista(html, "categories:", 0), lecturas = [];
+  lista(html, "data:", corte + serie).forEach((v, i) => {
+    const texto = v.trim(), m = /(\d\d)\/(\d\d) (\d\d):(\d\d)/.exec(etiquetas[i] || ""), t = Number(texto);
+    if (!m || texto === "" || !(t > -10 && t < 50)) return;        // null y NaN tampoco pasan
+    const anio = new Date(ahora - 5 * 3600000).getUTCFullYear(), en = a => Date.UTC(a, m[2] - 1, +m[1], +m[3] + 5, +m[4]);
+    const ms = en(anio) > ahora + 86400000 ? en(anio - 1) : en(anio);
+    if (ms <= ahora + 600000) lecturas.push([ms, t]);
+  });
+  if (!lecturas.length) return null;
+  const [ms, t] = lecturas.reduce((a, b) => b[0] > a[0] ? b : a), dia = x => Math.floor((x - 5 * 3600000) / 86400000);
+  const hoy = lecturas.filter(q => dia(q[0]) === dia(ms)), dura = ms - Math.min(...hoy.map(q => q[0])), valores = hoy.map(q => q[1]);
+  return [t, ms / 60000, ...(dura >= 3 * 3600000 ? [Math.min(...valores), Math.max(...valores)] : [null, null])];
+}
+
 export async function actualizar(cron, env, ahora = Date.now()) {
   const turno = TURNOS[cron];
   if (!turno) throw new Error("No hay estaciones para el turno " + cron);
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : { desde: 0, estaciones: [] };
   const hasta = Math.floor(ahora / 3600000), desde = hasta - HORAS + 1;
   const viejas = new Map(previo.estaciones.map(e => [e.c, e.v]));
+  const temperaturas = new Map(previo.estaciones.map(e => [e.c, e.t || null]));
 
   const nuevas = new Map();
   let fallos = 0;
@@ -108,7 +131,9 @@ export async function actualizar(cron, env, ahora = Date.now()) {
         const r = await fetch(`${PAGINA}?cod=${codigo}&estado=AUTOMATICA&tipo_esta=M&cate=${categoria}&cod_old=`,
           { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
         if (!r.ok) throw new Error("HTTP " + r.status);
-        nuevas.set(codigo, leer(await r.text(), ahora));
+        const html = await r.text(), t = leerTemperatura(html, ahora);
+        nuevas.set(codigo, leer(html, ahora));
+        if (t) temperaturas.set(codigo, t);
       } catch (e) { fallos++; console.log(`Sin respuesta de ${codigo}: ${e.message}`); }
     }));
   }
@@ -117,7 +142,7 @@ export async function actualizar(cron, env, ahora = Date.now()) {
   const estaciones = Object.values(TURNOS).flat().map(([c, , n, d, la, lo]) => {
     const vieja = viejas.get(c) || [], nueva = nuevas.get(c) || new Map();
     const v = Array.from({ length: HORAS }, (_, i) => nueva.get(desde + i) ?? vieja[desde + i - previo.desde] ?? null);
-    return { c, n, d, la, lo, v };
+    return { c, n, d, la, lo, v, t: temperaturas.get(c) || null };
   });
   const oficial = cron.startsWith("50") ? await traerOficial(previo.oficial, Object.values(TURNOS).flat(), ahora, UA) : previo.oficial || {};
   await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, oficial, estaciones }),
