@@ -56,7 +56,7 @@ RAMPAS_SAT = {
 RANGO_SAT, CURVA_SAT = 77.0, 0.92      # de 10 °C a -67 °C; una curva menor que 1 carga más las nubes
 
 # Aspecto de los cuadros. Cada imagen lleva su número; paquetes.py repinta las que tengan uno anterior.
-ESTILO = "2"
+ESTILO = "3"
 MARCA = PngInfo()
 MARCA.add_text("estilo", ESTILO)
 _RAMPAS_1 = {                          # estilo 1 (hasta el 24-dic-2026): solo para repintar lo ya publicado
@@ -102,7 +102,7 @@ def maximo_3x3(a):
 
 # ------------------------------------------------------------------- Radar ---
 def capa_lluvia(dbz):
-    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, sin borde y con esquinas redondeadas."""
+    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, con borde fino y esquinas redondeadas."""
     d = np.nan_to_num(dbz, nan=0.0)
     d = maximo_3x3(np.where(d >= MIN_DBZ, d, 0.0))      # celdas más gruesas
     clase = np.zeros(d.shape, np.uint8)
@@ -111,8 +111,11 @@ def capa_lluvia(dbz):
     return suavizar_lluvia(clase)
 
 
-def suavizar_lluvia(clase):
-    """Clase por píxel (0 = seco) -> RGBA. Redondea las esquinas, casi sin cambiar la forma.
+BORDE = (5, 5, 8, 230)                                  # borde oscuro de la lluvia
+
+
+def suavizar_lluvia(clase, radio=2):
+    """Clase por píxel (0 = seco) -> RGBA. Redondea las esquinas, casi sin cambiar la forma, y pone un borde fino.
 
     Se calcula al doble y se reduce al tamaño de siempre: publicar una imagen más grande
     hacía dar tirones a la animación en celulares lentos (medido el 24-dic-2026).
@@ -124,21 +127,39 @@ def suavizar_lluvia(clase):
         if not m.any():
             break
         im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho * 2, alto * 2), Image.Resampling.NEAREST)
-        rgba[np.asarray(im.filter(ImageFilter.GaussianBlur(2))) >= (115 if i == 1 else 128)] = (*color, 255)
+        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(radio))) >= (115 if i == 1 else 128)
+        if i == 1:                                       # medio píxel de borde: la mitad que antes
+            rgba[np.asarray(Image.fromarray(dentro.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3))) > 0] = BORDE
+        rgba[dentro] = (*color, 255)
     grande = Image.fromarray(rgba, "RGBA").convert("RGBa")
     return np.asarray(grande.resize((ancho, alto), Image.Resampling.BOX).convert("RGBA"))
 
 
+def clases_de(rgba):
+    """Imagen de lluvia ya pintada (cualquier estilo) -> clase por píxel, 0 = seco o borde."""
+    a = np.asarray(rgba).astype(np.float32)
+    brillo = a[..., :3].max(-1)
+    clase = np.zeros(brillo.shape, np.uint8)
+    y, x = np.nonzero((a[..., 3] >= 128) & (brillo > 110))
+    # Los bordes suavizados mezclan colores: se toma el tono más parecido, sin contar cuánto negro tenga
+    colores = np.array([c for _, c, _ in CLASES_LLUVIA], np.float32)
+    colores /= colores.max(-1, keepdims=True)
+    tono = a[y, x, :3] / brillo[y, x, None]
+    clase[y, x] = 1 + ((tono[:, None] - colores) ** 2).sum(-1).argmin(-1)
+    return clase
+
+
 def repintar(im, modo):
     """Pasa una imagen ya publicada al estilo actual. modo: 'lluvia', 'azul', 'gris' o 'senamhi' (no cambia)."""
-    if modo == "senamhi" or im.info.get("estilo") == ESTILO:
+    estilo = im.info.get("estilo", "1")
+    if modo == "senamhi" or estilo == ESTILO:
         return im
     a = np.asarray(im.convert("RGBA"))
     if modo == "lluvia":
-        clase = np.zeros(a.shape[:2], np.uint8)
-        for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
-            clase[(a[..., :3] == color).all(-1) & (a[..., 3] == 255)] = i
-        return Image.fromarray(suavizar_lluvia(clase), "RGBA")
+        radio = 2 if estilo == "1" else 1                # el estilo 2 ya venía redondeado
+        return Image.fromarray(suavizar_lluvia(clases_de(a), radio), "RGBA")
+    if estilo != "1":                                    # las nubes no cambian desde el estilo 2
+        return im
     nivel = np.linspace(0, 1, 1500)                      # color -> nivel -> temperatura
     pos = [p[0] for p in _RAMPAS_1[modo]]
     suma = sum(np.interp(nivel, pos, [p[1][i] for p in _RAMPAS_1[modo]]) for i in range(3))
