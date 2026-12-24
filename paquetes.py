@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
+import procesar_cuadro as pc
 import r2_sync
 
 TIPOS = {"azul": "_sat.png", "gris": "_sat_gris.png", "senamhi": "_sat_senamhi.png"}
@@ -34,13 +35,19 @@ def _leer_js(ruta):
     return json.loads(texto[texto.index("=") + 1:].strip().rstrip(";"))
 
 
-def _webp(contenido, sin_perdida):
+def _modo(nombre):
+    if nombre.startswith("datos/radar/"):
+        return "lluvia"
+    return "gris" if nombre.endswith("_sat_gris.png") else "senamhi" if nombre.endswith("_sat_senamhi.png") else "azul"
+
+
+def _webp(contenido, modo):
     salida = io.BytesIO()
-    im = Image.open(io.BytesIO(contenido))
-    if sin_perdida:
+    im = pc.repintar(Image.open(io.BytesIO(contenido)), modo)      # lo publicado con un aspecto anterior
+    if modo == "lluvia":
         im.save(salida, "WEBP", lossless=True, quality=60, method=4)
     else:
-        im.save(salida, "WEBP", quality=88, method=4)
+        im.save(salida, "WEBP", quality=80, method=4)
     return salida.getvalue()
 
 
@@ -56,7 +63,7 @@ def _contenidos(archivos, datos):
             crudo = s3.get_object(Bucket=r2_sync._bucket(), Key=nombre)["Body"].read()
         else:
             raise FileNotFoundError(nombre)
-        return _webp(crudo, nombre.startswith("datos/radar/"))
+        return _webp(crudo, _modo(nombre))
 
     with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
         return dict(zip(archivos, hilos.map(leer, archivos)))
@@ -84,10 +91,10 @@ def actualizar(datos, log=print):
     for (tipo, hora), lista in contenido.items():
         if not lista:
             continue
-        huella = hashlib.md5("\n".join(lista).encode()).hexdigest()[:8]
+        huella = f"e{pc.ESTILO}" + hashlib.md5("\n".join(lista).encode()).hexdigest()[:8]   # si cambia el aspecto, se rearma
         nombre = f"{tipo}-{hora}-{huella}.bin"
         if hora == primera:                                      # la hora más vieja solo pierde cuadros:
-            previo = [e for e in existentes if e.startswith(f"{tipo}-{hora}-")]
+            previo = [e for e in existentes if e.startswith(f"{tipo}-{hora}-e{pc.ESTILO}")]
             nombre = previo[0] if previo else nombre             # sirve el paquete que ya estaba
         indice[tipo][hora] = "datos/paq/" + nombre
         if nombre not in existentes:

@@ -31,10 +31,12 @@ VELOCIDADES = np.array([(x, y) for x in _v for y in _v if x * x + y * y <= 3600]
 
 def leer(png):
     """PNG de lluvia de la página -> intensidad media por celda (0 = seco, 5 = muy fuerte)."""
-    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))[:N * PASO, :N * PASO]
+    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))[:N * PASO, :N * PASO].astype(np.int32)
+    colores = np.array([c for _, c, _ in CLASES_LLUVIA], np.int32)
     nivel = np.zeros(a.shape[:2], np.float32)
-    for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
-        nivel[(a[..., :3] == color).all(-1) & (a[..., 3] == 255)] = i
+    y, x = np.nonzero((a[..., 3] >= 128) & (a[..., :3].max(-1) > 60))     # sin el borde negro de los cuadros viejos
+    # Los bordes suavizados mezclan colores: cada píxel cuenta como la clase de color más parecido
+    nivel[y, x] = 1 + ((a[y, x, None, :3] - colores) ** 2).sum(-1).argmin(-1)
     return nivel.reshape(N, PASO, N, PASO).mean((1, 3))
 
 

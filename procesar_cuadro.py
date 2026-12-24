@@ -29,7 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
+from PIL.PngImagePlugin import PngInfo
 from netCDF4 import Dataset
 
 import radar_extract as rx
@@ -49,6 +50,16 @@ CLASES_LLUVIA = [
 
 # Rampas de un solo tono para el satélite: posición 0 = cálido/bajo, 1 = frío/alto
 RAMPAS_SAT = {
+    "azul": [(0.0, (14, 18, 26)), (0.45, (88, 107, 131)), (1.0, (226, 234, 243))],
+    "gris": [(0.0, (16, 17, 19)), (0.45, (104, 106, 111)), (1.0, (232, 233, 236))],
+}
+RANGO_SAT, CURVA_SAT = 77.0, 0.92      # de 10 °C a -67 °C; una curva menor que 1 carga más las nubes
+
+# Aspecto de los cuadros. Cada imagen lleva su número; paquetes.py repinta las que tengan uno anterior.
+ESTILO = "2"
+MARCA = PngInfo()
+MARCA.add_text("estilo", ESTILO)
+_RAMPAS_1 = {                          # estilo 1 (hasta el 24-dic-2026): solo para repintar lo ya publicado
     "azul": [(0.0, (14, 18, 26)), (0.5, (62, 84, 112)), (1.0, (185, 205, 230))],
     "gris": [(0.0, (16, 17, 19)), (0.5, (78, 80, 84)), (1.0, (205, 207, 212))],
 }
@@ -89,31 +100,52 @@ def maximo_3x3(a):
     return res
 
 
-def dilatar(mask, veces=1):
-    m = mask.copy()
-    for _ in range(veces):
-        r = m.copy()
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                r |= _desplazar(m, dy, dx, False)
-        m = r
-    return m
-
-
 # ------------------------------------------------------------------- Radar ---
 def capa_lluvia(dbz):
-    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA con el estilo nuevo."""
+    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, sin borde y con esquinas redondeadas."""
     d = np.nan_to_num(dbz, nan=0.0)
     d = maximo_3x3(np.where(d >= MIN_DBZ, d, 0.0))      # celdas más gruesas
-    mask = d >= MIN_DBZ
-    colores = np.zeros(d.shape + (3,), np.uint8)
-    for lim, col, _ in CLASES_LLUVIA:
-        colores[d >= lim] = col
-    rgba = np.zeros(d.shape + (4,), np.uint8)
-    rgba[dilatar(mask, 1)] = (5, 5, 8, 230)             # borde oscuro fino
-    rgba[mask, :3] = colores[mask]
-    rgba[mask, 3] = 255
-    return rgba
+    clase = np.zeros(d.shape, np.uint8)
+    for i, (lim, _, _) in enumerate(CLASES_LLUVIA, 1):
+        clase[d >= lim] = i
+    return suavizar_lluvia(clase)
+
+
+def suavizar_lluvia(clase):
+    """Clase por píxel (0 = seco) -> RGBA. Redondea las esquinas, casi sin cambiar la forma.
+
+    Se calcula al doble y se reduce al tamaño de siempre: publicar una imagen más grande
+    hacía dar tirones a la animación en celulares lentos (medido el 24-dic-2026).
+    """
+    alto, ancho = clase.shape
+    rgba = np.zeros((alto * 2, ancho * 2, 4), np.uint8)
+    for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
+        m = clase >= i
+        if not m.any():
+            break
+        im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho * 2, alto * 2), Image.Resampling.NEAREST)
+        rgba[np.asarray(im.filter(ImageFilter.GaussianBlur(2))) >= (115 if i == 1 else 128)] = (*color, 255)
+    grande = Image.fromarray(rgba, "RGBA").convert("RGBa")
+    return np.asarray(grande.resize((ancho, alto), Image.Resampling.BOX).convert("RGBA"))
+
+
+def repintar(im, modo):
+    """Pasa una imagen ya publicada al estilo actual. modo: 'lluvia', 'azul', 'gris' o 'senamhi' (no cambia)."""
+    if modo == "senamhi" or im.info.get("estilo") == ESTILO:
+        return im
+    a = np.asarray(im.convert("RGBA"))
+    if modo == "lluvia":
+        clase = np.zeros(a.shape[:2], np.uint8)
+        for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
+            clase[(a[..., :3] == color).all(-1) & (a[..., 3] == 255)] = i
+        return Image.fromarray(suavizar_lluvia(clase), "RGBA")
+    nivel = np.linspace(0, 1, 1500)                      # color -> nivel -> temperatura
+    pos = [p[0] for p in _RAMPAS_1[modo]]
+    suma = sum(np.interp(nivel, pos, [p[1][i] for p in _RAMPAS_1[modo]]) for i in range(3))
+    temp = 10.0 - 85.0 * np.interp(a[..., :3].sum(-1), suma, nivel) ** (1 / 1.15)
+    salida = pintar_satelite(temp, modo)
+    salida[..., 3] = a[..., 3]
+    return Image.fromarray(salida, "RGBA")
 
 
 # ---------------------------------------------------------------- Satélite ---
@@ -153,7 +185,7 @@ def pintar_satelite(temp_c, modo):
         rg = np.array([p[1] for p in SENAMHI_SUAVE], dtype=np.float32)
         rgb = np.stack([np.interp(t, tk, rg[:, i]) for i in range(3)], -1)
     else:
-        nivel = np.clip((10.0 - t) / 85.0, 0, 1) ** 1.15      # más frío = más claro
+        nivel = np.clip((10.0 - t) / RANGO_SAT, 0, 1) ** CURVA_SAT      # más frío = más claro
         pos = [p[0] for p in RAMPAS_SAT[modo]]
         cs = np.array([p[1] for p in RAMPAS_SAT[modo]], dtype=np.float32)
         rgb = np.stack([np.interp(nivel, pos, cs[:, i]) for i in range(3)], -1)
@@ -227,7 +259,7 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     d_radar = carpeta_datos / "radar"
     d_radar.mkdir(parents=True, exist_ok=True)
     nombre_png_r = f"{base_r}_lluvia.png"
-    Image.fromarray(capa_lluvia(dbz), "RGBA").save(d_radar / nombre_png_r)
+    Image.fromarray(capa_lluvia(dbz), "RGBA").save(d_radar / nombre_png_r, pnginfo=MARCA)
     meta_r["hora_utc"] = hora_radar(ruta_radar.name).isoformat()
     meta_r["archivo_origen"] = ruta_radar.name
     meta_r["min_dbz"] = MIN_DBZ
@@ -239,7 +271,8 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     d_sat = carpeta_datos / "sat"
     d_sat.mkdir(parents=True, exist_ok=True)
     for modo, sufijo in (("azul", "_sat"), ("gris", "_sat_gris"), ("senamhi", "_sat_senamhi")):
-        Image.fromarray(pintar_satelite(temp_c, modo), "RGBA").save(d_sat / f"{base_s}{sufijo}.png")
+        Image.fromarray(pintar_satelite(temp_c, modo), "RGBA").save(
+            d_sat / f"{base_s}{sufijo}.png", pnginfo=MARCA)
     meta_s = {
         "satelite": "GOES-19",
         "banda": "C13 (10.33 µm, infrarrojo limpio)",

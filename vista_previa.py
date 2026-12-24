@@ -63,12 +63,14 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     im = Image.new("RGBA", (ANCHO, ALTO), (14, 18, 26, 255))
     if sat:
         im.alpha_composite(_recorte(sat, sat_lim, Image.Resampling.BICUBIC))
-    im.alpha_composite(_recorte(radar, radar_lim, Image.Resampling.NEAREST))   # cuadros nítidos
+    im.alpha_composite(_recorte(radar, radar_lim, Image.Resampling.BICUBIC))
 
     d = ImageDraw.Draw(im)
     texto = (RAIZ / "web" / "datos" / "limites.js").read_text(encoding="utf-8")
     limites = json.loads(texto[texto.index("=") + 1:].strip().rstrip(";"))
-    for tipo, color, grosor in (("dep", (141, 153, 168), 1), ("pais", (230, 237, 245), 2)):
+    for tipo, color, grosor in (("dep", (195, 204, 216), 1), ("pais", (255, 255, 255), 2)):
+        for linea in limites[tipo]:                    # filo oscuro: así se lee también sobre nubes blancas
+            d.line([_punto(*p) for p in linea], fill=(11, 15, 20), width=grosor + 3)
         for linea in limites[tipo]:
             d.line([_punto(*p) for p in linea], fill=color, width=grosor)
 

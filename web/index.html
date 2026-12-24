@@ -219,8 +219,8 @@
 
   // ---------- Leyenda de satélite según el modo ----------
   const LEYENDAS = {
-    azul:  { fondo: "linear-gradient(to right,#0e121a,#3e5470 50%,#b9cde6)", etiquetas: ["más baja / cálida", "más alta / fría"] },
-    gris:  { fondo: "linear-gradient(to right,#101113,#4e5054 50%,#cdcfd4)", etiquetas: ["más baja / cálida", "más alta / fría"] },
+    azul:  { fondo: "linear-gradient(to right,#0e121a,#586b83 45%,#e2eaf3)", etiquetas: ["más baja / cálida", "más alta / fría"] },
+    gris:  { fondo: "linear-gradient(to right,#101113,#686a6f 45%,#e8e9ec)", etiquetas: ["más baja / cálida", "más alta / fría"] },
     senamhi: { fondo: "linear-gradient(to right,#7122bb 0%,#d944f2 6%,#e43432 10%,#fe7c7a 14%,#0135dc 18%,#00bdff 25%,#04d306 29%,#aafe2d 33%,#a4a401 39%,#fdb01b 43%,#b25c14 50%,#422303 57%,#787878 60%,#000 100%)",
                etiquetas: ["-85 °C", "-55", "-30", "-5", "50 °C"] }
   };
@@ -232,10 +232,11 @@
     map.createPane("sat").style.zIndex = 350;
     map.createPane("radar").style.zIndex = 360;
     map.createPane("lineas").style.zIndex = 650;
-    (window.LIMITES ? window.LIMITES.dep : []).forEach(l => L.polyline(l,
-      { pane: "lineas", color: "#8d99a8", weight: .8, opacity: .5, interactive: false }).addTo(map));
-    (window.LIMITES ? window.LIMITES.pais : []).forEach(l => L.polyline(l,
-      { pane: "lineas", color: "#e6edf5", weight: 1.4, opacity: .8, interactive: false }).addTo(map));
+    // Cada límite lleva debajo un filo oscuro, para que se lea también sobre nubes blancas
+    const limite = (tipo, color, weight, opacity) => (window.LIMITES ? window.LIMITES[tipo] : []).forEach(l => L.polyline(l,
+      { pane: "lineas", color, weight, opacity, interactive: false }).addTo(map));
+    limite("dep", "#0b0f14", 2.6, .55); limite("dep", "#c3ccd8", 1, .8);
+    limite("pais", "#0b0f14", 4, .7); limite("pais", "#ffffff", 1.6, 1);
     CIUDADES.forEach(c => L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14",
       weight: 1, fillColor: "#fff", fillOpacity: 1, interactive: false })
       .bindTooltip(c[0], { permanent: true, direction: "right", offset: [4, 0], className: "ciudad" }).addTo(map));

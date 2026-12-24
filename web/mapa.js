@@ -1,6 +1,6 @@
 /* Mapa propio: ríos, vías, calles, drenes y límites, dibujados sobre las nubes.
    Los datos están en web/mapa/ y los crea generar_mapa.mjs a partir de OpenStreetMap.
-   También dibuja la zona que el radar no ve bien y, al final, la lluvia con cuadros nítidos (Lluvia).
+   También dibuja la zona que el radar no ve bien y, al final, la lluvia (Lluvia).
    Lo usan el mapa de la página y el GIF. "acerc" = niveles de zoom desde el mapa completo. */
 window.Mapa = (function () {
   "use strict";
@@ -96,13 +96,25 @@ window.Mapa = (function () {
     ctx.save();
     ctx.beginPath();
     formasSombra().forEach(p => { p.forEach((q, i) => ctx[i ? "lineTo" : "moveTo"](q[0] * t.k + t.x, q[1] * t.k + t.y)); ctx.closePath(); });
-    ctx.fillStyle = "rgba(150,150,157,.27)"; ctx.fill("evenodd");
+    ctx.fillStyle = "rgba(150,150,157,.09)"; ctx.fill("evenodd");
     ctx.clip("evenodd");
     ctx.beginPath();                               // rayado fijo al mapa, para que no baile al moverlo
     const paso = 8, base = (((t.x + t.y) % paso) + paso) % paso, h = y1 - y0;
     for (let s = Math.floor((x0 + y0) / paso) * paso + base; s < x1 + y1 + paso; s += paso) { ctx.moveTo(s - y0, y0); ctx.lineTo(s - y0 - h, y1); }
-    ctx.strokeStyle = "rgba(214,217,225,.3)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = "rgba(214,217,225,.2)"; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
+    ctx.save();                                    // hasta dónde llega el radar
+    ctx.beginPath(); formasSombra()[TAPADO.length + 1].forEach((q, i) => ctx[i ? "lineTo" : "moveTo"](q[0] * t.k + t.x, q[1] * t.k + t.y)); ctx.closePath();
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(214,217,225,.65)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+  function hayTapado(vista) {                      // ¿se ve algo de esa zona? (para la leyenda de lo que se exporta)
+    const p = new Path2D(), x = document.createElement("canvas").getContext("2d"), k = 1e6, n = 24;
+    formasSombra().forEach(f => { f.forEach((q, i) => p[i ? "lineTo" : "moveTo"](q[0] * k, q[1] * k)); p.closePath(); });
+    let hay = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+      if (x.isPointInPath(p, (vista[0] + (vista[2] - vista[0]) * (i + .5) / n) * k, (vista[1] + (vista[3] - vista[1]) * (j + .5) / n) * k, "evenodd")) hay++;
+    return hay >= 4;
   }
 
   // ---------------------------------------------------------------- Dibujo
@@ -145,15 +157,16 @@ window.Mapa = (function () {
     const trazo = (clases, ...estilo) => { if (camino(ctx, piezas, clases, t, vista)) linea(ctx, ...estilo); };
     preparar(ctx);
     if (completo) {
-      trazo(["B"], "#c7b9ff", 1.1, .45, 0, [5, 4]);
-      trazo(["D"], "#8d99a8", 1, .7);
+      trazo(["B"], "#0b0f14", 2.4, .35, 0, [5, 4]);          // los filos oscuros dejan leer el mapa sobre nubes blancas
+      trazo(["B"], "#c7b9ff", 1.1, .6, 0, [5, 4]);
+      trazo(["D"], "#c3ccd8", 1.2, .85, 1.8);
       trazo(["R"], "#8cc4ec", 1 + 1.1 * f, .7);
       if (acerc >= CERCA) trazo(["K", "Q"], "#5fd0ff", .6 + 1.3 * entre(acerc, CERCA, 5), .3 + .65 * entre(acerc, CERCA, 4.6), 1.4);
       if (acerc >= 2) trazo(["C"], "#dfe5ec", .5 + .8 * f, .2 + .35 * entre(acerc, 2, 4.5));
       trazo(["S"], "#f2f4f7", .7 + 1.4 * f, .4 + .4 * f, acerc > 3 ? 1.2 : 0);
       trazo(["P"], "#f0e2c4", .9 + 1.7 * f, .8, 1.2);
       trazo(["T"], "#f0e2c4", 1.3 + 1.9 * f, .8, 1.3);
-      trazo(["N", "O"], "#e6edf5", 1.4, .8);
+      trazo(["N", "O"], "#ffffff", 1.7, .95, 2.4);
     } else {
       trazo(["R"], "#8cc4ec", .7, .3);
       trazo(["P"], "#f0e2c4", .8, .3);
@@ -223,17 +236,18 @@ window.Mapa = (function () {
   }
   const opacidadLluvia = acerc => 1 - .32 * entre(acerc, 1.5, 4);     // de cerca, la lluvia deja ver el mapa
   function muestraSombra(ctx, w, h) {              // cuadrito para la leyenda
-    ctx.fillStyle = "#0e121a"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "rgba(140,140,146,.3)"; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#0e121a"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "rgba(140,140,146,.2)"; ctx.fillRect(0, 0, w, h);
     ctx.beginPath(); for (let s = 0; s < w + h; s += 7) { ctx.moveTo(s, 0); ctx.lineTo(s - h, h); }
     ctx.strokeStyle = "rgba(215,218,226,.5)"; ctx.lineWidth = 1; ctx.stroke();
   }
   const cargar = (vista, acerc) => inicio.then(() => Promise.all(necesarios(vista, acerc).map(traer)));
-  return { Capa, muestraSombra, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
+  return { Capa, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
-/* Lluvia tal como llega del radar: un cuadro por cada dato (medio kilómetro), sin suavizar.
+/* Lluvia del radar. Las esquinas ya vienen redondeadas desde procesar_cuadro.py: aquí no se calcula nada.
    También es el único lugar donde se eligen los colores de la lluvia en la página: la leyenda, la imagen,
-   el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py. */
+   el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py.
+   Ojo: si cambian, hay que cambiarlos en los dos sitios, porque los bordes suavizados mezclan colores. */
 window.Lluvia = (function () {
   "use strict";
   const ORIGEN = [[140, 230, 60], [255, 224, 0], [255, 140, 0], [232, 30, 40], [255, 50, 210]];
@@ -261,10 +275,10 @@ window.Lluvia = (function () {
     ultima = im; pintada = l;
     return l;
   }
-  // Dibuja la imagen del radar en (x, y, w, h) de ctx, con cuadros nítidos al acercarse
+  // Dibuja la imagen del radar en (x, y, w, h) de ctx
   function dibujar(ctx, im, x, y, w, h) {
     ctx.save();
-    ctx.imageSmoothingEnabled = w * ctx.getTransform().a < im.naturalWidth;   // de lejos no cabe un cuadro por píxel: se promedia
+    ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(colorear(im), x, y, w, h);
     ctx.restore();
@@ -292,8 +306,10 @@ window.Lluvia = (function () {
     capa.setUrl = u => {
       capa._url = u;
       const im = new Image();
-      im.onload = () => { if (capa._url === u) { e.im = im; redibujar(); } };
+      const lista = () => { if (capa._url === u && e.im !== im) { e.im = im; redibujar(); } };
       im.src = u;
+      // decode() la abre fuera del hilo principal: así la animación no da tirones en celulares lentos
+      im.decode().then(lista, () => { if (im.complete && im.naturalWidth) lista(); });
       return capa;
     };
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };

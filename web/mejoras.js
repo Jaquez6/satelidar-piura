@@ -323,6 +323,7 @@ window.Mejoras = (function () {
       dibujar(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
     });
     pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
+    pos.tapado = Mapa.hayTapado(pos.vista);
     pos.alturaTotal = alto; pos.escala = escala;
     return pos;
   }
@@ -351,7 +352,10 @@ window.Mejoras = (function () {
       (l || []).forEach(t => t.forEach((q, i) => { const p = pos(q[0], q[1]); ctx[i ? "lineTo" : "moveTo"](p[0], p[1]); }));
       ctx.stroke();
     };
-    if (window.LIMITES && !pos.detallado) { lineas(window.LIMITES.dep, "rgba(141,153,168,.5)", .8); lineas(window.LIMITES.pais, "rgba(230,237,245,.8)", 1.4); }
+    if (window.LIMITES && !pos.detallado) { 
+      lineas(window.LIMITES.dep, "rgba(11,15,20,.55)", 2.6); lineas(window.LIMITES.dep, "rgba(195,204,216,.8)", 1);
+      lineas(window.LIMITES.pais, "rgba(11,15,20,.7)", 4); lineas(window.LIMITES.pais, "#fff", 1.6);
+    }
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle";
     pos.ciudades.forEach(q => {
@@ -381,7 +385,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length && Movimiento.textoImagen(pos.estelas));
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length && Movimiento.textoImagen(pos.estelas), pos.tapado);
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
@@ -403,14 +407,19 @@ window.Mejoras = (function () {
   }
 
   // Leyenda y fuentes. "explicar" agrega qué son los mm: en una foto suelta nadie puede tocar el número
-  function pie(ctx, y, explicar, conEstelas) {
+  function pie(ctx, y, explicar, conEstelas, tapado) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
       ctx.fillStyle = k[1]; ctx.fillRect(x, y + 17, 16, 12);
       ctx.fillStyle = "#e8edf3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
     });
-    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); }
+    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); x += 17 + ctx.measureText("Rayos").width + 14; }
+    if (tapado) {                                            // si no entra el nombre completo, va el corto
+      const t = x + 21 + ctx.measureText("Radar tapado").width <= LADO - 8 ? "Radar tapado" : "Tapado";
+      ctx.save(); ctx.translate(x, y + 17); ctx.beginPath(); ctx.rect(0, 0, 16, 12); ctx.clip(); Mapa.muestraSombra(ctx, 16, 12); ctx.restore();
+      ctx.fillStyle = "#e8edf3"; ctx.fillText(t, x + 21, y + 24);
+    }
     ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
     if (explicar && Acumulado.visible()) {
       ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
@@ -520,7 +529,7 @@ window.Mejoras = (function () {
     const todo = new Uint8Array(junto.reduce((a, d) => a + d.length, 0));
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
     // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
-    const RAMPAS = { azul: [[14, 18, 26], [62, 84, 112], [185, 205, 230]], gris: [[16, 17, 19], [78, 80, 84], [205, 207, 212]] };
+    const RAMPAS = { azul: [[14, 18, 26], [88, 107, 131], [226, 234, 243]], gris: [[16, 17, 19], [104, 106, 111], [232, 233, 236]] };
     const rampa = RAMPAS[modo], paleta = G.quantize(todo, rampa ? 170 : 240);
     if (rampa) for (let i = 0; i < 70; i++) {
       const u = i / 69 * 2, k = u < 1 ? 0 : 1, f = u - k;
