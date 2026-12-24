@@ -20,7 +20,6 @@ window.Mejoras = (function () {
     rayo: svg("M13.500 1.500 4 14h6.500L9 22.500 20 9.500h-7z"),
     bajar: svg("M10.700 3h2.600v9.200l3.300-3.300 1.900 1.900L12 17.300 5.500 10.800l1.900-1.900 3.300 3.300zM4 19h16v2.500H4z"),
     video: svg("M4 5h10.500a2 2 0 0 1 2 2v2.800l4-2.600a1 1 0 0 1 1.500.8v8a1 1 0 0 1-1.500.8l-4-2.600V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"),
-    foto: svg("M9 4 7.500 6H4a2 2 0 0 0-2 2v10.500a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zM12 8.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")
   };
 
   let P = null;              // lo que index.html comparte con este archivo
@@ -741,7 +740,10 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
-    el("btnImagen").innerHTML = ICONO.foto + "Compartir";
+    // El ícono de compartir que cada equipo usa: flecha que sale del cuadro (Apple) o tres puntos unidos
+    el("btnImagen").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (/iPhone|iPad|Mac/.test(navigator.userAgent)
+      ? "M8 9H5v12h14V9h-3M12 15V2.500M8 6.500l4-4 4 4" : "M8.300 10.700l7.400-4.400M8.300 13.300l7.400 4.400M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") + '"/></svg>';
+    L.DomEvent.disableClickPropagation(el("btnImagen"));     // que no cuente como toque en el mapa
     el("tira").innerHTML = CLASES.map(k => '<span><i style="background:' + k[1] + '"></i>' + k[0] + "</span>").join("");
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Lluvia.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));

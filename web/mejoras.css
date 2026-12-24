@@ -3,7 +3,7 @@
 #linea button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 #linea #btnPlay { width: 48px; height: 48px; background: var(--acento); border-color: var(--acento); color: var(--sobre); }
 #linea #btnPlay:hover { filter: brightness(1.12); }
-#linea svg, #btnImagen svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
+#linea svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 #linea #btnPlay svg { width: 24px; height: 24px; }
 
 #pista { position: relative; flex: 1; min-width: 0; margin-left: 8px; padding-top: 50px; }
@@ -18,8 +18,9 @@
 #marcas span::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 6px; background: var(--suave); }
 #marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: var(--rayo); }
 
-#btnImagen, #btnVideo, #btnRayos, #btnMovimiento { display: inline-flex; align-items: center; gap: 6px; }
-#btnImagen svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
+#btnVideo, #btnRayos, #btnMovimiento { display: inline-flex; align-items: center; gap: 6px; }
+#btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
+#btnImagen:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 
 #aviso { padding: 5px 14px 7px; background: var(--panel); color: var(--suave); font-size: 11px; line-height: 1.4; }
@@ -47,6 +48,10 @@
 .sello { position: absolute; z-index: 800; bottom: 10px; left: 10px; padding: 5px 11px 6px; border-radius: 9px; background: rgba(16,21,28,.86);
   color: #e8edf3; line-height: 1.2; pointer-events: none; font-variant-numeric: tabular-nums; }
 .sello:empty { display: none; }
+#btnImagen { position: absolute; z-index: 800; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+  border: 1px solid #3a4655; border-radius: 9px; background: rgba(16,21,28,.86); color: #e8edf3; }
+#btnImagen:hover { background: #2f3d52; }
+#btnImagen svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sello em { display: block; font-style: normal; font-weight: 700; font-size: 13px; color: #ffe100; }
 .sello b { display: block; font-size: 18px; }
 .sello small { font-size: 11px; color: #b9c6d5; }
@@ -56,7 +61,7 @@
   #tira { display: flex; justify-content: space-between; padding: 7px 12px; background: var(--panel); font-size: min(12px, 2.9vw); white-space: nowrap; }
   #tira span { display: flex; align-items: center; gap: 4px; }
   #tira i { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px #0005; }
-  /* Las opciones van en filas que se deslizan, con Compartir primero */
+  /* Las opciones van en filas que se deslizan */
   #app .controles { gap: 10px; padding: 8px 14px 10px; }
   #linea { order: -2; }
   #acciones { order: -1; }
@@ -66,7 +71,6 @@
   #tonos button { padding: 6px 10px; }
   #acciones button { padding: 6px 8px; }
   #acciones { gap: 5px; padding-right: 44px; -webkit-mask-image: linear-gradient(to left, transparent, #000 36px); mask-image: linear-gradient(to left, transparent, #000 36px); }   /* se nota que sigue */
-  #acciones #btnImagen { order: -1; border-color: var(--acento); }
   /* En el celular el mapa va cuadrado y a todo el ancho: así entra la zona completa */
   #app #cuerpo { display: block; }
   #app #mapas { flex: none; display: block; }
