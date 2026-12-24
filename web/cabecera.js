@@ -27,12 +27,17 @@ window.Cabecera = (function () {
     const vivas = datos.estaciones.filter(e => e.t && Date.now() / 60000 - e.t[1] < MAX_HORAS * 60);
     const c = lugar(), lejos = e => km(c[1], c[2], e.la, e.lo);
     const s = vivas.reduce((a, b) => !a || lejos(b) < lejos(a) ? b : a, null);
-    // Sin estación cerca o sin dato reciente queda en blanco, y se completa solo cuando llega el dato
-    if (!s || lejos(s) > MAX_KM) { texto = ""; el("clima").hidden = true; detalle(false); return; }
-    const [t, min, baja, alta] = s.t, g = n => n.toFixed(1);
-    el("clima").title = el("detalle").textContent = "Medida a las " + hora(min * 60000) + " en la estación " + s.n + " (" + s.d + ") de Senamhi." +
-      (baja === null ? "" : " Hoy: mínima " + g(baja) + " °C y máxima " + g(alta) + " °C.");
-    const html = "<b>" + g(t) + " °C</b><span>" + c[0] + "</span>" + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>");
+    // Sin estación cerca o sin dato reciente sale solo el nombre, y se completa cuando llega el dato
+    let html = "<span>" + c[0] + "</span>", dato = "";
+    if (s && lejos(s) <= MAX_KM) {
+      const [t, min, baja, alta] = s.t, g = n => n.toFixed(1);
+      html = "<b>" + g(t) + " °C</b>" + html + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>");
+      dato = "Medida a las " + hora(min * 60000) + " en la estación " + s.n + " (" + s.d + ") de Senamhi." +
+        (baja === null ? "" : " Hoy: mínima " + g(baja) + " °C y máxima " + g(alta) + " °C.");
+    }
+    el("clima").title = el("detalle").textContent = dato;
+    el("clima").disabled = !dato;
+    if (!dato) detalle(false);
     if (html === texto) return;
     texto = html;
     el("clima").hidden = false; el("clima").innerHTML = html;
