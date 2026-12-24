@@ -43,7 +43,30 @@
 .ventana progress { width: 100%; accent-color: var(--acento); }
 .ventana small { color: var(--suave); }
 
+/* Para que una captura de pantalla se entienda sola: dirección, hora y fecha dentro del mapa, y los colores debajo */
+.sello { position: absolute; z-index: 800; bottom: 10px; left: 10px; padding: 5px 11px 6px; border-radius: 9px; background: rgba(16,21,28,.86);
+  color: #e8edf3; line-height: 1.2; pointer-events: none; font-variant-numeric: tabular-nums; }
+.sello:empty { display: none; }
+.sello em { display: block; font-style: normal; font-weight: 700; font-size: 13px; color: #ffe100; }
+.sello b { display: block; font-size: 18px; }
+.sello small { font-size: 11px; color: #b9c6d5; }
+#tira { display: none; }
+
 @media (max-width: 900px) {
+  #tira { display: flex; justify-content: space-between; padding: 7px 12px; background: var(--panel); font-size: min(12px, 2.9vw); white-space: nowrap; }
+  #tira span { display: flex; align-items: center; gap: 4px; }
+  #tira i { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px #0005; }
+  /* Las opciones van en filas que se deslizan, con Compartir primero */
+  #app .controles { gap: 10px; padding: 8px 14px 10px; }
+  #linea { order: -2; }
+  #acciones { order: -1; }
+  #acciones, #tonos { flex: 0 0 calc(100% + 28px); margin: 0 -14px; padding: 2px 14px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #acciones::-webkit-scrollbar, #tonos::-webkit-scrollbar { display: none; }
+  #acciones button, #tonos button, #tonos label { flex: none; white-space: nowrap; }
+  #tonos button { padding: 6px 10px; }
+  #acciones button { padding: 6px 8px; }
+  #acciones { gap: 5px; padding-right: 44px; -webkit-mask-image: linear-gradient(to left, transparent, #000 36px); mask-image: linear-gradient(to left, transparent, #000 36px); }   /* se nota que sigue */
+  #acciones #btnImagen { order: -1; border-color: var(--acento); }
   /* En el celular el mapa va cuadrado y a todo el ancho: así entra la zona completa */
   #app #cuerpo { display: block; }
   #app #mapas { flex: none; display: block; }

@@ -5,7 +5,7 @@
 window.Cabecera = (function () {
   "use strict";
   const DE_CERCA = 1, CERCA = 1.3, MAS_CERCA = 2.6;  // desde qué acercamiento cambia de lugar y qué ciudades considera
-  const MAX_KM = 20, MAX_HORAS = 3;                 // estación más lejos o lectura más vieja: no representa al lugar
+  const MAX_KM = 20, MAX_HORAS = 4;                 // estación más lejos o lectura más vieja: no representa al lugar
   const PERU = "America/Lima", el = id => document.getElementById(id);
   const hora = f => new Date(f).toLocaleTimeString("es-PE", { timeZone: PERU, hour: "numeric", minute: "2-digit", hour12: true });
   const km = (a, b, c, d) => Math.hypot(a - c, (b - d) * Math.cos(a * Math.PI / 180)) * 111.2;

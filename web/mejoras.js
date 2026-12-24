@@ -267,6 +267,7 @@ window.Mejoras = (function () {
     if (!P) return;
     const e = P.estado(), c = e.cuadros[e.indice];
     if (!c) return;
+    el("sello").innerHTML = "<em>" + SITIO + "</em><b>" + hora(c.radar_utc) + "</b><small>" + dia(c.radar_utc) + "</small>";
     el("hora").innerHTML = "<small>Radar " + Cabecera.hora(c.radar_utc) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
@@ -587,7 +588,7 @@ window.Mejoras = (function () {
     }
   }
   function prepararImagen() {
-    const d = ventana('<h2>Exportar imagen</h2><div id="imgCuerpo"></div>' +
+    const d = ventana('<h2>Compartir imagen</h2><div id="imgCuerpo"></div>' +
       '<div class="fila"><button id="imgCompartir" class="principal" hidden>Compartir</button>' +
       '<button id="imgBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
     const q = s => d.querySelector(s);
@@ -607,6 +608,8 @@ window.Mejoras = (function () {
         (f.size / 1024 < 1000 ? Math.round(f.size / 1024) + " KB" : (f.size / 1048576).toFixed(1).replace(".", ",") + " MB") +
         " · Sale la zona y la hora que tienes en pantalla.</small></p>";
       ofrecer(q("#imgCompartir"), q("#imgBajar"), f, url);
+      // En el celular abre de frente la lista de WhatsApp y demás; si el navegador no lo permite, queda el botón
+      if (d.open && matchMedia("(pointer: coarse)").matches && !q("#imgCompartir").hidden) q("#imgCompartir").click();
     };
   }
   function prepararVideo() {
@@ -728,8 +731,7 @@ window.Mejoras = (function () {
       const e = P && P.estado(), n = e ? e.cuadros.length : 0;
       if (!n || document.hidden || e.indice !== n - 1) return;
       ponerBurbuja(e.cuadros[n - 1], n - 1, n);
-      const min = Math.max(0, Math.round((Date.now() - Date.parse(e.cuadros[n - 1].radar_utc)) / 60000));
-      el("estado").textContent = el("estado").textContent.replace(/hace \d+ min/, "hace " + min + " min");
+      P.avisar();
     }, 20000);
     programar();
   }
@@ -739,7 +741,8 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
-    el("btnImagen").innerHTML = ICONO.foto + "Exportar imagen";
+    el("btnImagen").innerHTML = ICONO.foto + "Compartir";
+    el("tira").innerHTML = CLASES.map(k => '<span><i style="background:' + k[1] + '"></i>' + k[0] + "</span>").join("");
     [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Lluvia.reemplazar(m.map, m.radar); });
     capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
