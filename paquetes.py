@@ -41,14 +41,24 @@ def _modo(nombre):
     return "gris" if nombre.endswith("_sat_gris.png") else "senamhi" if nombre.endswith("_sat_senamhi.png") else "azul"
 
 
-def _webp(contenido, modo):
+def _webp(contenido, modo, dbz=None):
     salida = io.BytesIO()
-    im = pc.repintar(Image.open(io.BytesIO(contenido)), modo)      # lo publicado con un aspecto anterior
+    im = pc.repintar(Image.open(io.BytesIO(contenido)), modo, dbz)      # lo publicado con un aspecto anterior
     if modo == "lluvia":
         im.save(salida, "WEBP", lossless=True, quality=60, method=4)
     else:
         im.save(salida, "WEBP", quality=80, method=4)
     return salida.getvalue()
+
+
+def _niveles(s3, nombre):
+    """Los niveles del radar de un cuadro ya publicado, guardados en archivo/dbz (None si no están)."""
+    m = re.search(r"([^/]*_(\d{4})(\d{2})(\d{2})-\d{4}_[^/]*)_lluvia\.png$", nombre)
+    try:
+        clave = f"{r2_sync.ARCHIVO}dbz/{m[2]}-{m[3]}-{m[4]}/{m[1]}_dbz.png"
+        return io.BytesIO(s3.get_object(Bucket=r2_sync._bucket(), Key=clave)["Body"].read())
+    except Exception:                                       # noqa: BLE001
+        return None
 
 
 def _contenidos(archivos, datos):
@@ -63,7 +73,10 @@ def _contenidos(archivos, datos):
             crudo = s3.get_object(Bucket=r2_sync._bucket(), Key=nombre)["Body"].read()
         else:
             raise FileNotFoundError(nombre)
-        return _webp(crudo, _modo(nombre))
+        dbz = None
+        if s3 and _modo(nombre) == "lluvia" and Image.open(io.BytesIO(crudo)).info.get("estilo") != pc.ESTILO:
+            dbz = _niveles(s3, nombre)
+        return _webp(crudo, _modo(nombre), dbz)
 
     with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
         return dict(zip(archivos, hilos.map(leer, archivos)))

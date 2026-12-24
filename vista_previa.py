@@ -12,7 +12,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 import paquetes
-import procesar_cuadro as pc
 
 RAIZ = Path(__file__).parent
 ANCHO, ALTO = 1200, 630                       # medida que usan WhatsApp y Facebook
@@ -64,9 +63,7 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     im = Image.new("RGBA", (ANCHO, ALTO), (14, 18, 26, 255))
     if sat:
         im.alpha_composite(_recorte(sat, sat_lim, Image.Resampling.BICUBIC))
-    lluvia = io.BytesIO()
-    pc.lluvia_grande(pc.clases_de(Image.open(io.BytesIO(radar)).convert("RGBA"))).save(lluvia, "PNG", compress_level=1)
-    im.alpha_composite(_recorte(lluvia.getvalue(), radar_lim, Image.Resampling.BICUBIC))
+    im.alpha_composite(_recorte(radar, radar_lim, Image.Resampling.NEAREST))   # puntos nítidos
 
     d = ImageDraw.Draw(im)
     texto = (RAIZ / "web" / "datos" / "limites.js").read_text(encoding="utf-8")

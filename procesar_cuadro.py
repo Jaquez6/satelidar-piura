@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 from netCDF4 import Dataset
 
@@ -56,7 +56,7 @@ RAMPAS_SAT = {
 RANGO_SAT, CURVA_SAT = 77.0, 0.92      # de 10 °C a -67 °C; una curva menor que 1 carga más las nubes
 
 # Aspecto de los cuadros. Cada imagen lleva su número; paquetes.py repinta las que tengan uno anterior.
-ESTILO = "4"
+ESTILO = "5"
 MARCA = PngInfo()
 MARCA.add_text("estilo", ESTILO)
 _RAMPAS_1 = {                          # estilo 1 (hasta el 24-dic-2026): solo para repintar lo ya publicado
@@ -101,45 +101,47 @@ def maximo_3x3(a):
 
 
 # ------------------------------------------------------------------- Radar ---
+# Un tono por cada nivel del radar de Senamhi, dentro de los colores de CLASES_LLUVIA
+TONOS = {12: (92, 178, 58), 18: (140, 230, 60), 21: (238, 238, 80), 23: (255, 224, 0), 28: (255, 196, 0),
+         34: (255, 165, 20), 37: (255, 140, 0), 39: (245, 110, 0), 44: (232, 30, 40), 50: (255, 80, 190),
+         53: (255, 50, 210), 55: (235, 30, 215), 60: (210, 20, 220), 66: (180, 20, 230)}
+
+
 def capa_lluvia(dbz):
-    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, un color por clase."""
-    d = np.nan_to_num(dbz, nan=0.0)
-    d = maximo_3x3(np.where(d >= MIN_DBZ, d, 0.0))      # celdas más gruesas
-    clase = np.zeros(d.shape, np.uint8)
-    for i, (lim, _, _) in enumerate(CLASES_LLUVIA, 1):
-        clase[d >= lim] = i
-    return pintar_lluvia(clase)
+    """dbz (964x964, un nivel de Senamhi por punto) -> RGBA. Los puntos van tal cual, sin engordar."""
+    d = np.nan_to_num(dbz, nan=0.0).astype(np.uint8)
+    tabla = np.zeros((256, 4), np.uint8)
+    for nivel, color in TONOS.items():
+        tabla[nivel] = (*color, 255)
+    return tabla[d]
 
 
 def pintar_lluvia(clase):
-    """Clase por píxel (0 = seco) -> RGBA con un color exacto por clase.
-
-    El borde y las esquinas redondeadas los pone web/mapa.js al dibujar: así se ven nítidos con cualquier acercamiento.
-    """
+    """Clase por punto (0 = seco) -> RGBA con el color de su clase. Solo si no hay niveles guardados."""
     tabla = np.array([(0, 0, 0, 0)] + [(*c, 255) for _, c, _ in CLASES_LLUVIA], np.uint8)
     return tabla[clase]
 
 
-def lluvia_grande(clase, veces=4):
-    """Lluvia con las esquinas apenas redondeadas y borde fino, varias veces más grande: para la vista previa de WhatsApp."""
-    alto, ancho = clase.shape[0] * veces, clase.shape[1] * veces
-    rgba = np.zeros((alto, ancho, 4), np.uint8)
-    for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
-        m = clase >= i
-        if not m.any():
-            break
-        im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho, alto), Image.Resampling.NEAREST)
-        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(0.4 * veces))) >= 128
-        if i == 1:
-            ancha = Image.fromarray(dentro.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))
-            rgba[np.asarray(ancha) > 0] = (5, 5, 8, 230)
-        rgba[dentro] = (*color, 255)
-    return Image.fromarray(rgba, "RGBA")
+def capa_de_archivo(png_dbz):
+    """La misma capa, a partir de los niveles guardados en archivo/dbz (ahí faltan los puntos bajo las líneas)."""
+    d = np.asarray(Image.open(png_dbz)).astype(np.uint8)
+    d = np.where(d >= MIN_DBZ, d, 0).astype(np.uint8)
+    g, hueco = np.pad(d, 2), d == 0
+    n, m = d.shape
+    corrida = lambda a, b: g[2 + a:2 + a + n, 2 + b:2 + b + m]
+    lleno = d.copy()
+    for a, b in ((1, 0), (0, 1), (1, 1), (1, -1)):       # huecos de 1 a 3 puntos con lluvia a ambos lados
+        for p, q in ((1, 1), (1, 2), (2, 1), (2, 2)):
+            x, y = corrida(-a * p, -b * p), corrida(a * q, b * q)
+            lleno = np.where(hueco & (x > 0) & (y > 0), np.maximum(lleno, np.minimum(x, y)), lleno)
+    return capa_lluvia(lleno)
 
 
 def clases_de(rgba):
     """Imagen de lluvia ya pintada (cualquier estilo) -> clase por píxel, 0 = seco o borde."""
-    a = np.asarray(rgba).astype(np.float32)
+    a = np.asarray(rgba)
+    junto = (a[..., 0].astype(np.int32) << 16) | (a[..., 1].astype(np.int32) << 8) | a[..., 2]
+    a = a.astype(np.float32)
     brillo = a[..., :3].max(-1)
     clase = np.zeros(brillo.shape, np.uint8)
     y, x = np.nonzero((a[..., 3] >= 128) & (brillo > 110))
@@ -148,17 +150,20 @@ def clases_de(rgba):
     colores /= colores.max(-1, keepdims=True)
     tono = a[y, x, :3] / brillo[y, x, None]
     clase[y, x] = 1 + ((tono[:, None] - colores) ** 2).sum(-1).argmin(-1)
+    for nivel, (r, g, b) in TONOS.items():               # estilo 5: el tono exacto de cada nivel
+        clase[(junto == (r << 16 | g << 8 | b)) & (a[..., 3] == 255)] = sum(nivel >= lim for lim, _, _ in CLASES_LLUVIA)
     return clase
 
 
-def repintar(im, modo):
-    """Pasa una imagen ya publicada al estilo actual. modo: 'lluvia', 'azul', 'gris' o 'senamhi' (no cambia)."""
+def repintar(im, modo, png_dbz=None):
+    """Pasa una imagen ya publicada al estilo actual. modo: 'lluvia', 'azul', 'gris' o 'senamhi' (no cambia).
+    png_dbz: archivo con los niveles del radar, si se tiene."""
     estilo = im.info.get("estilo", "1")
     if modo == "senamhi" or estilo == ESTILO:
         return im
     a = np.asarray(im.convert("RGBA"))
     if modo == "lluvia":
-        return Image.fromarray(pintar_lluvia(clases_de(a)), "RGBA")
+        return Image.fromarray(capa_de_archivo(png_dbz) if png_dbz else pintar_lluvia(clases_de(a)), "RGBA")
     if estilo != "1":                                    # las nubes no cambian desde el estilo 2
         return im
     nivel = np.linspace(0, 1, 1500)                      # color -> nivel -> temperatura
@@ -281,7 +286,8 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     d_radar = carpeta_datos / "radar"
     d_radar.mkdir(parents=True, exist_ok=True)
     nombre_png_r = f"{base_r}_lluvia.png"
-    Image.fromarray(capa_lluvia(dbz), "RGBA").save(d_radar / nombre_png_r, pnginfo=MARCA)
+    completo = rx.completar(ruta_radar, dbz_todo, MIN_DBZ)      # para la página; los demás datos van sin completar
+    Image.fromarray(capa_lluvia(np.where(completo >= MIN_DBZ, completo, 0)), "RGBA").save(d_radar / nombre_png_r, pnginfo=MARCA)
     meta_r["hora_utc"] = hora_radar(ruta_radar.name).isoformat()
     meta_r["archivo_origen"] = ruta_radar.name
     meta_r["min_dbz"] = MIN_DBZ

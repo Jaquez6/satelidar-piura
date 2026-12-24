@@ -122,6 +122,50 @@ def extraer(ruta_png, min_dbz=2.0):
     return rgba, dbz_c, meta
 
 
+def completar(ruta_png, dbz, min_dbz=12.0):
+    """Devuelve dbz con lo que Senamhi tapa al dibujar líneas y nombres encima de la lluvia.
+
+    1. Las líneas y los bordes de las letras son semitransparentes: debajo se ve el color de la lluvia,
+       solo que más oscuro. De ahí se recupera el dato.
+    2. Las letras negras y los límites blancos sí lo tapan: ahí se usa el nivel de los puntos vecinos.
+    No toca ningún punto donde la imagen muestra tierra, mar o zona tapada.
+    """
+    x0, y0, lado = int(CX - R_PX), int(CY - R_PX), int(2 * R_PX)
+    rgb = np.asarray(Image.open(ruta_png).convert("RGB")).astype(np.float32)
+    rgb = rgb[y0:y0 + lado, x0:x0 + lado]
+    todo = np.nan_to_num(dbz, nan=0.0).astype(np.float32)
+    dentro = np.ones(todo.shape, bool)
+    for a0, b0, a1, b1 in EXCLUIR:
+        dentro[max(b0 - y0, 0):max(b1 - y0, 0), max(a0 - x0, 0):max(a1 - x0, 0)] = False
+    yy, xx = np.mgrid[0:lado, 0:lado]
+    dentro &= (xx - R_PX) ** 2 + (yy - R_PX) ** 2 <= R_PX ** 2
+    mayor, menor = rgb.max(-1), rgb.min(-1)
+    viveza = (mayor - menor) / np.maximum(mayor, 1)       # la lluvia es de color vivo; tierra, mar y letras no
+    libre = dentro & (todo == 0)
+
+    y, x = np.nonzero(libre & (viveza > 0.75) & (mayor > 70))
+    if len(y):
+        tonos = np.array([c for _, c in PALETA], np.float32)
+        tonos /= tonos.max(-1, keepdims=True)
+        dif = ((rgb[y, x, None] / mayor[y, x, None, None] - tonos) ** 2).sum(-1)
+        nivel = np.array([d for d, _ in PALETA], np.float32)[dif.argmin(-1)]
+        # 7 y 12 dBZ tienen casi el mismo tono: se distinguen por el brillo (las líneas dejan un 81 %)
+        nivel = np.where((nivel == 7) | (nivel == 12), np.where(mayor[y, x] > 150, 7, 12), nivel)
+        ok = dif.min(-1) < 0.02
+        todo[y[ok], x[ok]] = nivel[ok]
+
+    mar = (rgb[..., 2] >= mayor) & (viveza < 0.4)
+    letra = dentro & (todo == 0) & ((mayor < 70) | (menor > 235) | ((viveza > 0.36) & ~mar))
+    for _ in range(3):
+        g = np.pad(todo, 1)
+        v = np.stack([g[1 + a:lado + 1 + a, 1 + b:lado + 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b])
+        k = (v >= min_dbz).sum(0)
+        orden = np.sort(np.where(v >= min_dbz, v, -1), 0)[::-1]
+        medio = np.take_along_axis(orden, (k // 2).clip(0, 7)[None], 0)[0]
+        todo = np.where(letra & (todo == 0) & (k >= 4), medio, todo)
+    return todo
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("imagen", type=Path)

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import numpy as np
 from PIL import Image
 
-from procesar_cuadro import clases_de
+from procesar_cuadro import clases_de, maximo_3x3
 
 LADO_PNG, PASO = 964, 4
 N = LADO_PNG // PASO                          # malla de 241 x 241
@@ -31,8 +31,11 @@ VELOCIDADES = np.array([(x, y) for x in _v for y in _v if x * x + y * y <= 3600]
 
 def leer(png):
     """PNG de lluvia de la página -> intensidad media por celda (0 = seco, 5 = muy fuerte)."""
-    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))[:N * PASO, :N * PASO]
-    nivel = clases_de(a).astype(np.float32)
+    im = Image.open(io.BytesIO(png))
+    nivel = clases_de(im.convert("RGBA")).astype(np.float32)
+    if int(im.info.get("estilo", 1)) >= 5:              # antes los puntos venían engordados: la regla se midió así
+        nivel = maximo_3x3(nivel)
+    nivel = nivel[:N * PASO, :N * PASO]
     return nivel.reshape(N, PASO, N, PASO).mean((1, 3))
 
 
