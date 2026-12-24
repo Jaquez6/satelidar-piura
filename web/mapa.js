@@ -244,10 +244,11 @@ window.Mapa = (function () {
   return { Capa, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
-/* Lluvia del radar. Las esquinas ya vienen redondeadas desde procesar_cuadro.py: aquí no se calcula nada.
+/* Lluvia del radar, dibujada como formas (igual que las vías), no como imagen: se ve nítida con cualquier
+   acercamiento y el borde mide siempre lo mismo. Las formas salen de la imagen del radar, que trae un color por
+   intensidad; se calculan una vez por cuadro y se guardan. Solo se redondean las esquinas de los cuadritos.
    También es el único lugar donde se eligen los colores de la lluvia en la página: la leyenda, la imagen,
-   el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py.
-   Ojo: si cambian, hay que cambiarlos en los dos sitios, porque los bordes suavizados mezclan colores. */
+   el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py. */
 window.Lluvia = (function () {
   "use strict";
   const ORIGEN = [[140, 230, 60], [255, 224, 0], [255, 140, 0], [232, 30, 40], [255, 50, 210]];
@@ -258,29 +259,137 @@ window.Lluvia = (function () {
     { nombre: "Fuerte", rango: "40–50 dBZ", color: [232, 30, 40] },
     { nombre: "Muy fuerte", rango: "más de 50 dBZ", color: [255, 50, 210] }
   ];
+  const BORDE = "rgba(5,5,8,.9)";
   const css = k => "rgb(" + k.color.join(",") + ")";
 
-  let ultima = null, pintada = null;               // la última imagen ya con los colores de CLASES
-  function colorear(im) {
-    const cambios = new Map();
-    const entero = c => (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
-    ORIGEN.forEach((c, i) => { if (entero(c) !== entero(CLASES[i].color)) cambios.set(entero(c), entero(CLASES[i].color)); });
-    if (!cambios.size) return im;
-    if (ultima === im) return pintada;
-    const l = document.createElement("canvas"), x = l.getContext("2d", { willReadFrequently: true });
-    l.width = im.naturalWidth; l.height = im.naturalHeight; x.drawImage(im, 0, 0);
-    const d = x.getImageData(0, 0, l.width, l.height), px = new Uint32Array(d.data.buffer);
-    for (let i = 0; i < px.length; i++) if (px[i]) { const n = cambios.get(px[i]); if (n !== undefined) px[i] = n; }
-    x.putImageData(d, 0, 0);
-    ultima = im; pintada = l;
-    return l;
+  // ---------------------------------------------------------------- De la imagen a las formas
+  const conocidos = new Map();                     // color de un píxel -> clase (0 = seco)
+  function claseDe(c) {
+    let k = conocidos.get(c);
+    if (k !== undefined) return k;
+    const p = [c & 255, c >> 8 & 255, c >> 16 & 255], b = Math.max(...p);
+    k = 0;
+    if ((c >>> 24) >= 128 && b > 110) {            // el tono más parecido: sirve también con imágenes de bordes mezclados
+      let m = Infinity;
+      ORIGEN.forEach((o, i) => { const t = Math.max(...o), d = o.reduce((a, v, j) => a + (v / t - p[j] / b) ** 2, 0); if (d < m) { m = d; k = i + 1; } });
+    }
+    if (conocidos.size > 5000) conocidos.clear();
+    conocidos.set(c, k);
+    return k;
   }
-  // Dibuja la imagen del radar en (x, y, w, h) de ctx
+  const FRANJA = 64;                               // filas que se leen por vez
+  let hoja = null;
+  // Va por partes: cada "yield" es un punto donde se puede soltar la pantalla y seguir después
+  function* trazar(im) {                           // -> { n, al, capas: un Path2D por intensidad }
+    const n = im.naturalWidth, al = im.naturalHeight, A = n + 2, z = new Uint8Array(A * (al + 2));
+    if (!hoja) hoja = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    let x0 = n, x1 = -1, y0 = al, y1 = -1, tope = 0, antes = 0, k = 0;
+    for (let base = 0; base < al; base += FRANJA) {
+      if (hoja.canvas.width !== n) { hoja.canvas.width = n; hoja.canvas.height = FRANJA; }
+      hoja.clearRect(0, 0, n, FRANJA); hoja.drawImage(im, 0, -base);
+      const px = new Uint32Array(hoja.getImageData(0, 0, n, FRANJA).data.buffer), filas = Math.min(FRANJA, al - base);
+      for (let y = base, q = 0; y < base + filas; y++) for (let x = 0; x < n; x++, q++) {
+        const c = px[q];
+        if (!c) continue;
+        if (c !== antes) { antes = c; k = claseDe(c); }
+        if (!k) continue;
+        z[(y + 1) * A + x + 1] = k;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (k > tope) tope = k;
+      }
+      yield;
+    }
+    const capas = [];
+    for (let v = 1; v <= tope; v++) capas.push(yield* contorno(z, A, v, x0 + 1, y0 + 1, x1 + 1, y1 + 1));
+    return { n, al, capas };
+  }
+  // Recorre el borde de todo lo que tenga intensidad v o más. Cada esquina guarda por dónde sigue el borde:
+  // 1 derecha, 2 abajo, 4 izquierda, 8 arriba (la lluvia queda siempre a la derecha).
+  function* contorno(z, A, v, x0, y0, x1, y1) {
+    const sale = new Uint8Array(z.length), forma = new Path2D(), paso = [1, A, -1, -A];
+    for (let y = y0; y <= y1; y++) {
+      for (let q = y * A + x0, f = y * A + x1; q <= f; q++) {
+        if (z[q] < v) continue;
+        if (z[q - A] < v) sale[q] |= 1;
+        if (z[q + 1] < v) sale[q + 1] |= 2;
+        if (z[q + A] < v) sale[q + A + 1] |= 4;
+        if (z[q - 1] < v) sale[q + A] |= 8;
+      }
+      if (y % 32 === 0) yield;
+    }
+    for (let y = y0; y <= y1 + 1; y++) for (let s = y * A + x0, f = y * A + x1 + 1; s <= f; s++) while (sale[s]) {
+      const xs = [], ys = [];
+      let q = s, d = 0;
+      while (!(sale[q] >> d & 1)) d++;
+      do {
+        sale[q] &= ~(1 << d); xs.push(q % A - 1); ys.push((q / A | 0) - 1); q += paso[d];
+        for (const g of [1, 0, 3, 2]) if (sale[q] >> ((d + g) & 3) & 1) { d = (d + g) & 3; break; }
+      } while (q !== s || (sale[s] >> d & 1));
+      redondear(forma, Float32Array.from(xs), Float32Array.from(ys));
+      if (xs.length > 60) yield;
+    }
+    return forma;
+  }
+  // Suaviza el borde sin encogerlo (un paso hacia adentro y otro hacia afuera) y lo pasa a curvas
+  function redondear(forma, xs, ys) {
+    const n = xs.length;
+    for (let i = 0; i < VUELTAS * 2; i++) {
+      const f = i % 2 ? -.265 : .25;
+      for (const a of [xs, ys]) {
+        const primero = a[0];
+        let antes = a[n - 1];
+        for (let j = 0; j < n; j++) { const v = a[j], sig = j + 1 < n ? a[j + 1] : primero; a[j] = v + f * (antes + sig - 2 * v); antes = v; }
+      }
+    }
+    const s = n < 20 ? 1 : 2, m = Math.floor(n / s), X = j => xs[j % m * s], Y = j => ys[j % m * s];
+    forma.moveTo((X(m - 1) + X(0)) / 2, (Y(m - 1) + Y(0)) / 2);
+    for (let j = 0; j < m; j++) forma.quadraticCurveTo(X(j), Y(j), (X(j) + X(j + 1)) / 2, (Y(j) + Y(j + 1)) / 2);
+    forma.closePath();
+  }
+  const VUELTAS = 12;
+  const listas = new Map();                        // dirección de la imagen -> formas
+  function guardar(im, f) {
+    if (listas.size >= 120) listas.delete(listas.keys().next().value);
+    listas.set(im.src, f);
+    return f;
+  }
+  function formas(im) {                            // de una vez: para lo que se exporta
+    const f = listas.get(im.src);
+    if (f) return f;
+    const g = trazar(im);
+    let p; do p = g.next(); while (!p.done);
+    return guardar(im, p.value);
+  }
+  async function formasDeAPocos(im) {              // en la página: cada 4 ms suelta la pantalla
+    const g = trazar(im);
+    for (;;) {
+      const fin = performance.now() + 4;
+      let p; do p = g.next(); while (!p.done && performance.now() < fin);
+      if (p.done) return guardar(im, p.value);
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+
+  // ---------------------------------------------------------------- Dibujo
+  let aparte = null;
+  // Dibuja la lluvia (imagen o formas ya listas) en el rectángulo (x, y, w, h) de ctx
   function dibujar(ctx, im, x, y, w, h) {
+    const f = im.capas ? im : formas(im), alfa = ctx.globalAlpha;
+    if (!f.capas.length) return;
+    if (alfa < 1) {                                // transparente: se arma aparte, para que no se sumen los colores
+      if (!aparte) aparte = document.createElement("canvas").getContext("2d");
+      const c = ctx.canvas;
+      aparte.canvas.width = c.width; aparte.canvas.height = c.height;
+      aparte.setTransform(ctx.getTransform());
+      dibujar(aparte, f, x, y, w, h);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(aparte.canvas, 0, 0); ctx.restore();
+      return;
+    }
+    const e = w / f.n;                             // píxeles de pantalla por píxel del radar
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(colorear(im), x, y, w, h);
+    ctx.translate(x, y); ctx.scale(e, h / f.al);
+    f.capas.forEach((c, i) => { ctx.fillStyle = css(CLASES[i]); ctx.fill(c); });
+    ctx.lineJoin = "round"; ctx.strokeStyle = BORDE; ctx.lineWidth = Math.min(1, .45 + .2 * e) / e;
+    ctx.stroke(f.capas[0]);
     ctx.restore();
   }
 
@@ -289,12 +398,12 @@ window.Lluvia = (function () {
   function conectar(map) {
     map.createPane("lluvia").style.zIndex = 361;
     map.getPane("radar").style.display = "none";       // la capa original queda solo como fuente de la imagen
-    const e = { im: null, capa: null };
+    const e = { f: null, capa: null };
     e.lienzo = new Mapa.Capa(R => {
-      if (!e.im || !e.capa || !map.hasLayer(e.capa)) return;
+      if (!e.f || !e.capa || !map.hasLayer(e.capa)) return;
       const b = e.capa.getBounds(), p = map.latLngToLayerPoint(b.getNorthWest()), q = map.latLngToLayerPoint(b.getSouthEast());
       R._ctx.globalAlpha = e.capa.options.opacity;
-      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y);
+      dibujar(R._ctx, e.f, p.x, p.y, q.x - p.x, q.y - p.y);
       R._ctx.globalAlpha = 1;
     }, { pane: "lluvia", renderer: L.canvas({ pane: "lluvia", padding: .1 }), interactive: false }).addTo(map);
     mapas.set(map, e);
@@ -305,11 +414,12 @@ window.Lluvia = (function () {
     const redibujar = () => { if (map.getSize().x > 20) e.lienzo.redraw(); };
     capa.setUrl = u => {
       capa._url = u;
+      const listo = f => { if (capa._url === u) { e.f = f; redibujar(); } };
+      const src = new URL(u, location.href).href;
+      if (listas.has(src)) { listo(listas.get(src)); return capa; }      // ya calculada: no se vuelve a abrir la imagen
       const im = new Image();
-      const lista = () => { if (capa._url === u && e.im !== im) { e.im = im; redibujar(); } };
       im.src = u;
-      // decode() la abre fuera del hilo principal: así la animación no da tirones en celulares lentos
-      im.decode().then(lista, () => { if (im.complete && im.naturalWidth) lista(); });
+      im.decode().then(() => { if (capa._url === u) return formasDeAPocos(im).then(listo); }).catch(() => { /* no llegó: queda la anterior */ });
       return capa;
     };
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };

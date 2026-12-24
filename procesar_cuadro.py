@@ -56,7 +56,7 @@ RAMPAS_SAT = {
 RANGO_SAT, CURVA_SAT = 77.0, 0.92      # de 10 °C a -67 °C; una curva menor que 1 carga más las nubes
 
 # Aspecto de los cuadros. Cada imagen lleva su número; paquetes.py repinta las que tengan uno anterior.
-ESTILO = "3"
+ESTILO = "4"
 MARCA = PngInfo()
 MARCA.add_text("estilo", ESTILO)
 _RAMPAS_1 = {                          # estilo 1 (hasta el 24-dic-2026): solo para repintar lo ya publicado
@@ -102,37 +102,39 @@ def maximo_3x3(a):
 
 # ------------------------------------------------------------------- Radar ---
 def capa_lluvia(dbz):
-    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, con borde fino y esquinas redondeadas."""
+    """dbz (964x964 con NaN donde no hay lluvia) -> RGBA del mismo tamaño, un color por clase."""
     d = np.nan_to_num(dbz, nan=0.0)
     d = maximo_3x3(np.where(d >= MIN_DBZ, d, 0.0))      # celdas más gruesas
     clase = np.zeros(d.shape, np.uint8)
     for i, (lim, _, _) in enumerate(CLASES_LLUVIA, 1):
         clase[d >= lim] = i
-    return suavizar_lluvia(clase)
+    return pintar_lluvia(clase)
 
 
-BORDE = (5, 5, 8, 230)                                  # borde oscuro de la lluvia
+def pintar_lluvia(clase):
+    """Clase por píxel (0 = seco) -> RGBA con un color exacto por clase.
 
-
-def suavizar_lluvia(clase, radio=2):
-    """Clase por píxel (0 = seco) -> RGBA. Redondea las esquinas, casi sin cambiar la forma, y pone un borde fino.
-
-    Se calcula al doble y se reduce al tamaño de siempre: publicar una imagen más grande
-    hacía dar tirones a la animación en celulares lentos (medido el 24-dic-2026).
+    El suavizado y el borde los pone web/mapa.js al dibujar: así se ven nítidos con cualquier acercamiento.
     """
-    alto, ancho = clase.shape
-    rgba = np.zeros((alto * 2, ancho * 2, 4), np.uint8)
+    tabla = np.array([(0, 0, 0, 0)] + [(*c, 255) for _, c, _ in CLASES_LLUVIA], np.uint8)
+    return tabla[clase]
+
+
+def lluvia_grande(clase, veces=4):
+    """Lluvia redondeada y con borde fino, varias veces más grande: para la vista previa de WhatsApp."""
+    alto, ancho = clase.shape[0] * veces, clase.shape[1] * veces
+    rgba = np.zeros((alto, ancho, 4), np.uint8)
     for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
         m = clase >= i
         if not m.any():
             break
-        im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho * 2, alto * 2), Image.Resampling.NEAREST)
-        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(radio))) >= (115 if i == 1 else 128)
-        if i == 1:                                       # medio píxel de borde: la mitad que antes
-            rgba[np.asarray(Image.fromarray(dentro.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3))) > 0] = BORDE
+        im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho, alto), Image.Resampling.NEAREST)
+        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(1.3 * veces))) >= (105 if i == 1 else 128)
+        if i == 1:
+            ancha = Image.fromarray(dentro.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))
+            rgba[np.asarray(ancha) > 0] = (5, 5, 8, 230)
         rgba[dentro] = (*color, 255)
-    grande = Image.fromarray(rgba, "RGBA").convert("RGBa")
-    return np.asarray(grande.resize((ancho, alto), Image.Resampling.BOX).convert("RGBA"))
+    return Image.fromarray(rgba, "RGBA")
 
 
 def clases_de(rgba):
@@ -141,7 +143,7 @@ def clases_de(rgba):
     brillo = a[..., :3].max(-1)
     clase = np.zeros(brillo.shape, np.uint8)
     y, x = np.nonzero((a[..., 3] >= 128) & (brillo > 110))
-    # Los bordes suavizados mezclan colores: se toma el tono más parecido, sin contar cuánto negro tenga
+    # Los estilos 2 y 3 mezclaban colores en los bordes: se toma el tono más parecido, sin contar cuánto negro tenga
     colores = np.array([c for _, c, _ in CLASES_LLUVIA], np.float32)
     colores /= colores.max(-1, keepdims=True)
     tono = a[y, x, :3] / brillo[y, x, None]
@@ -156,8 +158,7 @@ def repintar(im, modo):
         return im
     a = np.asarray(im.convert("RGBA"))
     if modo == "lluvia":
-        radio = 2 if estilo == "1" else 1                # el estilo 2 ya venía redondeado
-        return Image.fromarray(suavizar_lluvia(clases_de(a), radio), "RGBA")
+        return Image.fromarray(pintar_lluvia(clases_de(a)), "RGBA")
     if estilo != "1":                                    # las nubes no cambian desde el estilo 2
         return im
     nivel = np.linspace(0, 1, 1500)                      # color -> nivel -> temperatura
