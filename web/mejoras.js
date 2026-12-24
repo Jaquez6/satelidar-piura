@@ -670,7 +670,7 @@ window.Mejoras = (function () {
 
     const pie = document.createElement("div");
     pie.id = "aviso";
-    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, radar y estaciones de Senamhi · <button>Sobre los datos</button>";
+    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, radar y estaciones de Senamhi · <button>Sobre los datos</button> · <button>Contacto</button>";
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
@@ -684,9 +684,23 @@ window.Mejoras = (function () {
       "<p>Se ofrece tal como está, sin garantía de exactitud ni de disponibilidad.</p>" +
       "<p><small>Mapa: © OpenMapTiles, © colaboradores de OpenStreetMap (licencia ODbL), vía OpenFreeMap; puede tener errores. " +
       "Fronteras del mapa completo: Natural Earth. Ciudades: GeoNames (CC BY 4.0) y Wikidata.</small></p>" +
-      '<p><a href="https://github.com/Jaquez6/satelidar-piura/issues" target="_blank" rel="noopener">Reportar un error</a></p>' +
       '<div class="fila"><button data-cerrar>Cerrar</button></div>');
-    pie.querySelector("button").onclick = () => d.showModal();
+    const [bDatos, bContacto] = pie.querySelectorAll("button");
+    bDatos.onclick = () => d.showModal();
+
+    const correo = ["contacto", SITIO].join("@");             // armado aquí para que no lo recojan tan fácil los programas de spam
+    const k = ventana("<h2>Contacto</h2>" +
+      '<p>¿Viste un error o tienes una sugerencia? Escribe a <a href="mailto:' + correo + '"><b>' + correo + "</b></a>.</p>" +
+      "<p>Es un proyecto personal, así que la respuesta puede tardar.</p>" +
+      '<p><b>No es un canal de emergencias.</b> Para avisos oficiales, consulta a <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">Senamhi</a> ' +
+      'e <a href="https://www.gob.pe/indeci" target="_blank" rel="noopener">Indeci</a>.</p>' +
+      '<div class="fila"><button class="principal" id="copiarCorreo">Copiar correo</button><button data-cerrar>Cerrar</button></div>');
+    const copiar = k.querySelector("#copiarCorreo");
+    copiar.onclick = async () => {
+      try { await navigator.clipboard.writeText(correo); copiar.textContent = "Copiado"; } catch (e) { copiar.textContent = "Cópialo de arriba"; }
+      setTimeout(() => { copiar.textContent = "Copiar correo"; }, 2000);
+    };
+    bContacto.onclick = () => k.showModal();
   }
 
   // ================================================================ Actualización sola
