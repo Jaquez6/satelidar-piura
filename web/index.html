@@ -32,10 +32,10 @@
 <link rel="stylesheet" href="mejoras.css">
 <style>
   :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff;
-    --sobre:#04101f; --boton:#263243; --boton2:#2f3d52; --alerta:#ffb454; --rayo:#ffe45c; --caja:#141b24;
+    --sobre:#04101f; --boton:#263243; --boton2:#2f3d52; --alerta:#ffb454; --rayo:#ffe45c; --caja:#141b24; --frio:#7cc0ff; --calor:#ff9d6b;
     --bur:#e8edf3; --bur-texto:#10151c; --bur-suave:#46525f; --foco:#fff; color-scheme: dark; }
   :root[data-tema="claro"] { --fondo:#eef2f6; --panel:#ffffff; --borde:#d3dbe4; --texto:#1b2530; --suave:#566474; --acento:#1c6fd0;
-    --sobre:#ffffff; --boton:#edf1f5; --boton2:#dfe6ed; --alerta:#9a5200; --rayo:#c99700; --caja:#f4f7fa;
+    --sobre:#ffffff; --boton:#edf1f5; --boton2:#dfe6ed; --alerta:#9a5200; --rayo:#c99700; --caja:#f4f7fa; --frio:#1766b8; --calor:#c2410c;
     --bur:#223040; --bur-texto:#ffffff; --bur-suave:#c3cedb; --foco:#1b2530; color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto);
@@ -59,6 +59,7 @@
     border-radius: 8px; background: var(--panel); color: var(--texto); font-size: 12px; box-shadow: 0 3px 12px #0005; }
   #clima b, #reloj b { color: var(--texto); font-size: 14px; font-weight: 600; }
   #clima small, #reloj small { font-size: 12px; }
+  #clima i { font-style: normal; } #clima .min { color: var(--frio); } #clima .max { color: var(--calor); margin-left: 3px; }
   #btnTema { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; color: var(--suave); }
   #btnTema svg { width: 16px; height: 16px; fill: currentColor; }
 

@@ -267,8 +267,7 @@ window.Mejoras = (function () {
     if (!P) return;
     const e = P.estado(), c = e.cuadros[e.indice];
     if (!c) return;
-    const utc = f => new Date(f).toLocaleTimeString("es-PE", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: false });
-    el("hora").innerHTML = "<small>Radar " + utc(c.radar_utc) + " UTC" + (c.sat_utc ? " · satélite " + utc(c.sat_utc) + " UTC" : "") + "</small>";
+    el("hora").innerHTML = "<small>Radar " + Cabecera.hora(c.radar_utc) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
     Acumulado.pintar(c, e.lado);

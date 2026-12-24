@@ -29,7 +29,7 @@ window.Cabecera = (function () {
     const c = lugar(), lejos = e => km(c[1], c[2], e.la, e.lo);
     const s = vivas.reduce((a, b) => lejos(b) < lejos(a) ? b : a), hay = lejos(s) <= MAX_KM;
     const [t, min, baja, alta] = s.t, g = n => n.toFixed(1);
-    const html = hay ? "<b>" + g(t) + " °C</b><span>" + c[0] + "</span>" + (baja === null ? "" : '<small>↓ ' + g(baja) + "° ↑ " + g(alta) + "°</small>")
+    const html = hay ? "<b>" + g(t) + " °C</b><span>" + c[0] + "</span>" + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>")
       : "<span>" + c[0] + "</span><small>sin temperatura cerca</small>";
     if (html === texto) return;
     texto = html;
@@ -71,5 +71,5 @@ window.Cabecera = (function () {
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
   function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }
-  return { iniciar, revisar };
+  return { iniciar, revisar, hora };
 })();
