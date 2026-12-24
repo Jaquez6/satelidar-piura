@@ -5,7 +5,7 @@
 window.Cabecera = (function () {
   "use strict";
   const DE_CERCA = 1, CERCA = 1.3, MAS_CERCA = 2.6;  // desde qué acercamiento cambia de lugar y qué ciudades considera
-  const MAX_KM = 20, MAX_HORAS = 3;                 // estación más lejos o lectura más vieja: no representa al lugar
+  const MAX_KM = 20, MAX_HORAS = 4;                 // más lejos, se nombra el sitio de la estación; más vieja, no se usa
   const PERU = "America/Lima", el = id => document.getElementById(id);
   const hora = f => new Date(f).toLocaleTimeString("es-PE", { timeZone: PERU, hour: "numeric", minute: "2-digit", hour12: true });
   const km = (a, b, c, d) => Math.hypot(a - c, (b - d) * Math.cos(a * Math.PI / 180)) * 111.2;
@@ -26,16 +26,17 @@ window.Cabecera = (function () {
     if (!P || !datos) return;
     const vivas = datos.estaciones.filter(e => e.t && Date.now() / 60000 - e.t[1] < MAX_HORAS * 60);
     if (!vivas.length) { el("clima").hidden = true; detalle(false); return; }
-    const c = lugar(), lejos = e => km(c[1], c[2], e.la, e.lo);
-    const s = vivas.reduce((a, b) => lejos(b) < lejos(a) ? b : a), hay = lejos(s) <= MAX_KM;
+    const c = lugar(), s = vivas.reduce((a, b) => km(c[1], c[2], b.la, b.lo) < km(c[1], c[2], a.la, a.lo) ? b : a);
+    // Si la estación queda lejos del lugar que se ve, se nombra el sitio donde se midió
+    const deS = x => km(x[1], x[2], s.la, s.lo), otra = P.CIUDADES.reduce((a, b) => deS(b) < deS(a) ? b : a);
+    const nombre = deS(c) <= MAX_KM ? c[0] : deS(otra) <= MAX_KM ? otra[0] : s.d;
     const [t, min, baja, alta] = s.t, g = n => n.toFixed(1);
-    const html = hay ? "<b>" + g(t) + " °C</b><span>" + c[0] + "</span>" + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>")
-      : "<span>" + c[0] + "</span><small>sin temperatura cerca</small>";
+    const html = "<b>" + g(t) + " °C</b><span>" + nombre + "</span>" + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>");
+    const dato = "Medida a las " + hora(min * 60000) + " en la estación " + s.n + " (" + s.d + ") de Senamhi." + (baja === null ? "" : " Hoy: mínima " + g(baja) + " °C y máxima " + g(alta) + " °C.");
+    el("clima").title = el("detalle").textContent = dato;
     if (html === texto) return;
     texto = html;
     el("clima").hidden = false; el("clima").innerHTML = html;
-    el("clima").title = el("detalle").textContent = hay ? "Medida a las " + hora(min * 60000) + " en la estación " + s.n + " (" + s.d + ") de Senamhi." + (baja === null ? "" : " Hoy: mínima " + g(baja) + " °C y máxima " + g(alta) + " °C.")
-      : "No hay una estación de Senamhi con temperatura reciente a menos de " + MAX_KM + " km.";
   }
 
   // Al tocar la temperatura: de qué estación es y a qué hora se midió
