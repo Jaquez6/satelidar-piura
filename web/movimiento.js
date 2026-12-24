@@ -15,11 +15,17 @@ window.Movimiento = (function () {
   const tramo = v => TRAMOS.filter(t => v >= t[0]).pop();
 
   // x, y: punta de la estela. ux, uy: hacia dónde va. e: de 0 (nace) a 1 (se apaga)
-  function trazar(ctx, x, y, ux, uy, largo, alfa, grosor) {
-    const g = ctx.createLinearGradient(x - ux * largo, y - uy * largo, x, y);
-    g.addColorStop(0, "rgba(199,235,255,0)"); g.addColorStop(1, "rgba(225,244,255," + alfa + ")");
-    ctx.strokeStyle = g; ctx.lineWidth = grosor || 1.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(x - ux * largo, y - uy * largo); ctx.lineTo(x, y); ctx.stroke();
+  // borde: de 0 a 1, sombra oscura para que se distinga sobre caminos y nombres al acercar el mapa
+  function trazar(ctx, x, y, ux, uy, largo, alfa, grosor, borde) {
+    const linea = (color, a, ancho) => {
+      const g = ctx.createLinearGradient(x - ux * largo, y - uy * largo, x, y);
+      g.addColorStop(0, "rgba(" + color + ",0)"); g.addColorStop(1, "rgba(" + color + "," + a + ")");
+      ctx.strokeStyle = g; ctx.lineWidth = ancho; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x - ux * largo, y - uy * largo); ctx.lineTo(x, y); ctx.stroke();
+    };
+    grosor = grosor || 1.2;
+    if (borde) linea("8,12,18", alfa * borde * .75, grosor + 2.4);
+    linea("225,244,255", alfa, grosor);
   }
 
   function crear(map) {
@@ -38,13 +44,21 @@ window.Movimiento = (function () {
       const v = Math.hypot(vx, vy), t = tramo(v), n = Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)));
       if (!v || !p.length) continue;
       for (let i = 0; i < n && estelas.length < MAX_TOTAL; i++)
-        estelas.push({ p, l, ux: vx / v, uy: vy / v, largo: t[1], avance: t[2], fase: Math.random(), vuelta: -1, lat: 0, lon: 0 });
+        estelas.push({ p, l, ux: vx / v, uy: vy / v, largo: t[1], avance: t[2], fase: Math.random(), vuelta: -1, orden: i, hay: false, lat: 0, lon: 0 });
     }
   }
-  function nacer(s) {                               // justo delante de un punto del borde al azar
-    const i = 2 * Math.floor(Math.random() * s.p.length / 2), r = u => .5 + u + (Math.random() - .5);
-    s.lon = s.l.oeste + (s.p[i] + r(s.ux)) / MALLA * (s.l.este - s.l.oeste);
-    s.lat = s.l.norte - (s.p[i + 1] + r(s.uy)) / MALLA * (s.l.norte - s.l.sur);
+  // Nace justo delante de un punto del borde, al azar entre los que se están viendo
+  function nacer(s, map, z, corrido) {
+    const donde = i => [s.l.norte - (s.p[i + 1] + .5 + s.uy) / MALLA * (s.l.norte - s.l.sur), s.l.oeste + (s.p[i] + .5 + s.ux) / MALLA * (s.l.este - s.l.oeste)];
+    const vistos = [];
+    for (let i = 0; i < s.p.length; i += 2) {
+      const q = donde(i), c = map.latLngToContainerPoint(q);
+      if (c.x > -20 && c.y > -20 && c.x < z.x + 20 && c.y < z.y + 20) vistos.push(q);
+    }
+    s.hay = s.orden < vistos.length * 3;            // si se ve poco borde, no se amontonan
+    if (!s.hay) return;
+    const q = vistos[Math.floor(Math.random() * vistos.length)], r = () => (Math.random() - .5) * corrido / MALLA;
+    s.lat = q[0] + r() * (s.l.norte - s.l.sur); s.lon = q[1] + r() * (s.l.este - s.l.oeste);
   }
 
   function limpiar(k) { k.ctx.setTransform(1, 0, 0, 1, 0, 0); k.ctx.clearRect(0, 0, k.lienzo.width, k.lienzo.height); }
@@ -57,13 +71,17 @@ window.Movimiento = (function () {
     }
     L.DomUtil.setPosition(k.lienzo, k.map.containerPointToLayerPoint([0, 0]));
     limpiar(k); k.ctx.scale(d, d);
-    const f = 1 + .6 * Math.max(0, k.map.getZoom() - k.map.getMinZoom());        // al acercar el mapa crecen un poco
+    const acerc = Math.max(0, k.map.getZoom() - k.map.getMinZoom());
+    const f = Math.min(6, 2 ** acerc), grosor = Math.min(2.8, 1.2 + .7 * acerc), borde = Math.min(1, acerc);   // crecen con el mapa
+    const vista = k.map.getCenter() + "/" + acerc, otra = vista !== k.vista && !k.map._animatingZoom;
+    if (otra) k.vista = vista;
     for (const s of estelas) {
       const u = ahora / VIDA + s.fase, vuelta = Math.floor(u), e = quieto.matches ? .55 : u - vuelta;
-      if (s.vuelta < 0 || (vuelta !== s.vuelta && !quieto.matches)) { s.vuelta = vuelta; nacer(s); }
+      if (s.vuelta < 0 || (vuelta !== s.vuelta && !quieto.matches) || (otra && !s.hay)) { s.vuelta = vuelta; nacer(s, k.map, z, 1 + Math.min(1, acerc / 2)); }
+      if (!s.hay) continue;
       const q = k.map.latLngToContainerPoint([s.lat, s.lon]), a = s.avance * f * e * VIDA / 1000;
-      if (q.x < -120 || q.y < -120 || q.x > z.x + 120 || q.y > z.y + 120) continue;
-      trazar(k.ctx, q.x + s.ux * a, q.y + s.uy * a, s.ux, s.uy, Math.min(s.largo * f, a), Math.sin(Math.PI * e), Math.min(2, 1.05 + .15 * f));
+      if (q.x < -120 || q.y < -120 || q.x > z.x + 120 || q.y > z.y + 120) { s.vuelta = -1; continue; }   // quedó fuera: nace en lo que se ve
+      trazar(k.ctx, q.x + s.ux * a, q.y + s.uy * a, s.ux, s.uy, Math.min(s.largo * f, a), Math.min(1, Math.sin(Math.PI * e) * (1 + borde)), grosor, borde);
     }
   }
   function seguir(ahora) {
