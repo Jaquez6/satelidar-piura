@@ -101,10 +101,13 @@
   .nota a { color: var(--suave); }
 
   :root[data-tema="claro"] #panel .clase canvas { background: #10151c; border-radius: 4px; }   /* las estelas son claras */
-  @media (max-width: 1250px) { #clima small { display: none; } }
+  @media (min-width: 901px) and (max-width: 1250px) { #clima small { display: none; } }
   @media (max-width: 900px) {
     header { gap: 4px 14px; align-items: center; padding: 8px 14px; }
     #cab { gap: 10px; } #reloj { display: none; }        /* el celular ya muestra la hora */
+    #clima, #clima:hover { padding: 0; }
+    #clima { display: grid; grid-template-columns: auto auto; justify-content: end; gap: 0 6px; line-height: 1.25; }   /* mínima y máxima debajo */
+    #clima small { grid-column: 1 / -1; text-align: right; }
     #estado { order: 1; } #hora, #estado:empty { display: none; } #estado { flex-basis: 100%; }
     #cuerpo { grid-template-columns: 1fr; grid-template-rows: minmax(55vh, 1fr) auto; }
     #panel { border-left: 0; border-top: 1px solid var(--borde); max-height: 45vh; }
@@ -130,7 +133,7 @@
   <div id="cuerpo">
     <div id="izq">
       <div id="mapas">
-        <div class="mapa" id="mapaA"><div class="titulo" id="tituloA" hidden>Satélite como lo muestra Senamhi</div><div class="sello" id="sello"></div>
+        <div class="mapa" id="mapaA"><div class="titulo" id="tituloA" hidden>Satélite como lo muestra Senamhi</div>
           <button id="btnImagen" title="Compartir imagen" aria-label="Compartir imagen"></button></div>
         <div class="mapa" id="mapaB"><div class="titulo">Nubes + lluvia</div></div>
       </div>

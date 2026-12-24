@@ -44,17 +44,11 @@
 .ventana progress { width: 100%; accent-color: var(--acento); }
 .ventana small { color: var(--suave); }
 
-/* Para que una captura de pantalla se entienda sola: dirección, hora y fecha dentro del mapa, y los colores debajo */
-.sello { position: absolute; z-index: 800; bottom: 10px; left: 10px; padding: 5px 11px 6px; border-radius: 9px; background: rgba(16,21,28,.86);
-  color: #e8edf3; line-height: 1.2; pointer-events: none; font-variant-numeric: tabular-nums; }
-.sello:empty { display: none; }
+/* Compartir, sobre el mapa. En el celular van los colores debajo, para que una captura se entienda sola */
 #btnImagen { position: absolute; z-index: 800; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
   border: 1px solid #3a4655; border-radius: 9px; background: rgba(16,21,28,.86); color: #e8edf3; }
 #btnImagen:hover { background: #2f3d52; }
 #btnImagen svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sello em { display: block; font-style: normal; font-weight: 700; font-size: 13px; color: #ffe100; }
-.sello b { display: block; font-size: 18px; }
-.sello small { font-size: 11px; color: #b9c6d5; }
 #tira { display: none; }
 
 @media (max-width: 900px) {

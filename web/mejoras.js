@@ -266,7 +266,6 @@ window.Mejoras = (function () {
     if (!P) return;
     const e = P.estado(), c = e.cuadros[e.indice];
     if (!c) return;
-    el("sello").innerHTML = "<em>" + SITIO + "</em><b>" + hora(c.radar_utc) + "</b><small>" + dia(c.radar_utc) + "</small>";
     el("hora").innerHTML = "<small>Radar " + Cabecera.hora(c.radar_utc) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
