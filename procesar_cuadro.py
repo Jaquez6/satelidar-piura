@@ -114,14 +114,14 @@ def capa_lluvia(dbz):
 def pintar_lluvia(clase):
     """Clase por píxel (0 = seco) -> RGBA con un color exacto por clase.
 
-    El suavizado y el borde los pone web/mapa.js al dibujar: así se ven nítidos con cualquier acercamiento.
+    El borde y las esquinas redondeadas los pone web/mapa.js al dibujar: así se ven nítidos con cualquier acercamiento.
     """
     tabla = np.array([(0, 0, 0, 0)] + [(*c, 255) for _, c, _ in CLASES_LLUVIA], np.uint8)
     return tabla[clase]
 
 
 def lluvia_grande(clase, veces=4):
-    """Lluvia redondeada y con borde fino, varias veces más grande: para la vista previa de WhatsApp."""
+    """Lluvia con las esquinas apenas redondeadas y borde fino, varias veces más grande: para la vista previa de WhatsApp."""
     alto, ancho = clase.shape[0] * veces, clase.shape[1] * veces
     rgba = np.zeros((alto, ancho, 4), np.uint8)
     for i, (_, color, _) in enumerate(CLASES_LLUVIA, 1):
@@ -129,7 +129,7 @@ def lluvia_grande(clase, veces=4):
         if not m.any():
             break
         im = Image.fromarray(m.astype(np.uint8) * 255).resize((ancho, alto), Image.Resampling.NEAREST)
-        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(1.3 * veces))) >= (105 if i == 1 else 128)
+        dentro = np.asarray(im.filter(ImageFilter.GaussianBlur(0.4 * veces))) >= 128
         if i == 1:
             ancha = Image.fromarray(dentro.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))
             rgba[np.asarray(ancha) > 0] = (5, 5, 8, 230)

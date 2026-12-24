@@ -246,7 +246,7 @@ window.Mapa = (function () {
 
 /* Lluvia del radar, dibujada como formas (igual que las vías), no como imagen: se ve nítida con cualquier
    acercamiento y el borde mide siempre lo mismo. Las formas salen de la imagen del radar, que trae un color por
-   intensidad; se calculan una vez por cuadro y se guardan. Solo se redondean las esquinas de los cuadritos.
+   intensidad; se calculan una vez por cuadro y se guardan. Se ven los cuadritos del radar, con las esquinas apenas redondeadas.
    También es el único lugar donde se eligen los colores de la lluvia en la página: la leyenda, la imagen,
    el video y el GIF los toman de CLASES. ORIGEN son los colores con que pinta procesar_cuadro.py. */
 window.Lluvia = (function () {
@@ -324,28 +324,29 @@ window.Lluvia = (function () {
         sale[q] &= ~(1 << d); xs.push(q % A - 1); ys.push((q / A | 0) - 1); q += paso[d];
         for (const g of [1, 0, 3, 2]) if (sale[q] >> ((d + g) & 3) & 1) { d = (d + g) & 3; break; }
       } while (q !== s || (sale[s] >> d & 1));
-      redondear(forma, Float32Array.from(xs), Float32Array.from(ys));
+      redondear(forma, xs, ys);
       if (xs.length > 60) yield;
     }
     return forma;
   }
-  // Suaviza el borde sin encogerlo (un paso hacia adentro y otro hacia afuera) y lo pasa a curvas
+  // Deja los cuadritos del radar tal cual y solo les redondea un poco las esquinas
+  const ESQUINA = .7;                              // radio, en píxeles del radar (un cuadrito mide unos 3)
   function redondear(forma, xs, ys) {
-    const n = xs.length;
-    for (let i = 0; i < VUELTAS * 2; i++) {
-      const f = i % 2 ? -.265 : .25;
-      for (const a of [xs, ys]) {
-        const primero = a[0];
-        let antes = a[n - 1];
-        for (let j = 0; j < n; j++) { const v = a[j], sig = j + 1 < n ? a[j + 1] : primero; a[j] = v + f * (antes + sig - 2 * v); antes = v; }
-      }
+    const n = xs.length, ex = [], ey = [];
+    for (let j = 0; j < n; j++) {                  // solo las esquinas: los tramos rectos no cuentan
+      const a = j ? j - 1 : n - 1, b = j + 1 < n ? j + 1 : 0;
+      if (xs[b] - xs[j] !== xs[j] - xs[a] || ys[b] - ys[j] !== ys[j] - ys[a]) { ex.push(xs[j]); ey.push(ys[j]); }
     }
-    const s = n < 20 ? 1 : 2, m = Math.floor(n / s), X = j => xs[j % m * s], Y = j => ys[j % m * s];
-    forma.moveTo((X(m - 1) + X(0)) / 2, (Y(m - 1) + Y(0)) / 2);
-    for (let j = 0; j < m; j++) forma.quadraticCurveTo(X(j), Y(j), (X(j) + X(j + 1)) / 2, (Y(j) + Y(j + 1)) / 2);
+    const m = ex.length;
+    for (let j = 0; j < m; j++) {
+      const a = j ? j - 1 : m - 1, b = j + 1 < m ? j + 1 : 0;
+      const da = Math.abs(ex[a] - ex[j]) + Math.abs(ey[a] - ey[j]), db = Math.abs(ex[b] - ex[j]) + Math.abs(ey[b] - ey[j]);
+      const r = Math.min(ESQUINA, da / 2, db / 2);
+      forma[j ? "lineTo" : "moveTo"](ex[j] + (ex[a] - ex[j]) / da * r, ey[j] + (ey[a] - ey[j]) / da * r);
+      forma.quadraticCurveTo(ex[j], ey[j], ex[j] + (ex[b] - ex[j]) / db * r, ey[j] + (ey[b] - ey[j]) / db * r);
+    }
     forma.closePath();
   }
-  const VUELTAS = 12;
   const listas = new Map();                        // dirección de la imagen -> formas
   function guardar(im, f) {
     if (listas.size >= 120) listas.delete(listas.keys().next().value);
