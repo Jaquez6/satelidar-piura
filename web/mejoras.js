@@ -19,6 +19,7 @@ window.Mejoras = (function () {
     despues: svg("M16.500 5H19v14h-2.500zM5 5.800v12.400a.8.8 0 0 0 1.240.670L15 12.670a.8.8 0 0 0 0-1.340L6.240 5.130A.8.8 0 0 0 5 5.800z"),
     rayo: svg("M13.500 1.500 4 14h6.500L9 22.500 20 9.500h-7z"),
     bajar: svg("M10.700 3h2.600v9.200l3.300-3.300 1.900 1.900L12 17.300 5.500 10.800l1.900-1.900 3.300 3.300zM4 19h16v2.500H4z"),
+    foto: svg("M9 4 7.500 6H4a2 2 0 0 0-2 2v10.500a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zM12 8.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"),
     video: svg("M4 5h10.500a2 2 0 0 1 2 2v2.800l4-2.600a1 1 0 0 1 1.500.8v8a1 1 0 0 1-1.500.8l-4-2.600V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"),
   };
 
@@ -586,12 +587,12 @@ window.Mejoras = (function () {
     }
   }
   function prepararImagen() {
-    const d = ventana('<h2>Compartir imagen</h2><div id="imgCuerpo"></div>' +
+    const d = ventana('<h2>Exportar imagen</h2><div id="imgCuerpo"></div>' +
       '<div class="fila"><button id="imgCompartir" class="principal" hidden>Compartir</button>' +
       '<button id="imgBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
     const q = s => d.querySelector(s);
     let url = null, vez = 0;
-    el("btnImagen").onclick = async () => {
+    const abrir = async directo => {
       const mia = ++vez;
       P.parar(); d.showModal();
       q("#imgCompartir").hidden = q("#imgBajar").hidden = true;
@@ -607,8 +608,10 @@ window.Mejoras = (function () {
         " · Sale la zona y la hora que tienes en pantalla.</small></p>";
       ofrecer(q("#imgCompartir"), q("#imgBajar"), f, url);
       // En el celular abre de frente la lista de WhatsApp y demás; si el navegador no lo permite, queda el botón
-      if (d.open && matchMedia("(pointer: coarse)").matches && !q("#imgCompartir").hidden) q("#imgCompartir").click();
+      if (directo && d.open && matchMedia("(pointer: coarse)").matches && !q("#imgCompartir").hidden) q("#imgCompartir").click();
     };
+    el("btnImagen").onclick = () => abrir(true);             // ícono sobre el mapa: directo a compartir
+    el("btnExportar").onclick = () => abrir(false);          // botón: ventana con Compartir y Descargar
   }
   function prepararVideo() {
     const d = ventana('<h2>Exportar video</h2><div id="vidCuerpo"></div>' +
@@ -739,6 +742,7 @@ window.Mejoras = (function () {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
     el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
+    el("btnExportar").innerHTML = ICONO.foto + "Exportar imagen";
     // El ícono de compartir que cada equipo usa: flecha que sale del cuadro (Apple) o tres puntos unidos
     el("btnImagen").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (/iPhone|iPad|Mac/.test(navigator.userAgent)
       ? "M8 9H5v12h14V9h-3M12 15V2.500M8 6.500l4-4 4 4" : "M8.300 10.700l7.400-4.400M8.300 13.300l7.400 4.400M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") + '"/></svg>';

@@ -3,7 +3,7 @@
 #linea button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 #linea #btnPlay { width: 48px; height: 48px; background: var(--acento); border-color: var(--acento); color: var(--sobre); }
 #linea #btnPlay:hover { filter: brightness(1.12); }
-#linea svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
+#linea svg, #btnExportar svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 #linea #btnPlay svg { width: 24px; height: 24px; }
 
 #pista { position: relative; flex: 1; min-width: 0; margin-left: 8px; padding-top: 50px; }
@@ -18,8 +18,8 @@
 #marcas span::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 6px; background: var(--suave); }
 #marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: var(--rayo); }
 
-#btnVideo, #btnRayos, #btnMovimiento { display: inline-flex; align-items: center; gap: 6px; }
-#btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
+#btnExportar, #btnVideo, #btnRayos, #btnMovimiento { display: inline-flex; align-items: center; gap: 6px; }
+#btnExportar svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
 #btnImagen:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 
