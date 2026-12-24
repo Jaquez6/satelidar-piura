@@ -135,8 +135,7 @@
         </div>
         <div class="grupo">
           <button id="btnLado" hidden title="A la izquierda el satélite como lo muestra Senamhi; a la derecha nubes + lluvia">Lado a lado</button>
-          <button id="btnAro" class="activo" title="Círculo de 250 km: hasta dónde alcanza el radar">Alcance del radar</button>
-          <button id="btnRayos" class="activo" title="Rayos detectados por el satélite GOES-19"></button>
+          <button id="btnRayos" title="Rayos detectados por el satélite GOES-19"></button>
           <button id="btnImagen" title="Crear una imagen de este momento para compartir"></button>
           <button id="btnVideo" title="Crear un video o un GIF de las últimas horas para compartir"></button>
         </div>
@@ -155,7 +154,7 @@
         La lluvia sale de la imagen del radar de <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">SENAMHI</a>
         (reconstruida, no es el dato crudo; se oculta lo menor a 12 dBZ). Las nubes son del satélite NOAA GOES-19, canal 13
         (infrarrojo): más fría = más alta, pero no siempre llueve debajo. Donde el radar no ve (cerros) puede haber lluvia sin dibujar.
-        La línea punteada marca el alcance del radar (250 km). Fronteras: Natural Earth.
+        El radar alcanza 250 km. Fronteras: Natural Earth.
       </p>
     </aside>
   </div>
@@ -178,7 +177,6 @@
   const ordenar = l => (l || []).slice().sort((a, b) => a.radar_utc.localeCompare(b.radar_utc));
   let cuadros = ordenar(window.CUADROS);
   let EXTRA = window.EXTRA || {};
-  const RADAR = { lat: -5.1671, lon: -80.6892, alcance_m: 250000 };
   const VISTA = [[-7.4152, -82.9373], [-2.9190, -78.4411]];
   const CIUDADES = [["Tumbes",-3.5669,-80.4515],["Máncora",-4.1031,-81.0453],["Talara",-4.5772,-81.2719],
     ["Paita",-5.0892,-81.1144],["Sullana",-4.9039,-80.6853],["Piura",-5.1945,-80.6328],["Sechura",-5.5569,-80.8222],
@@ -213,9 +211,7 @@
       .bindTooltip(c[0], { permanent: true, direction: "right", offset: [4, 0], className: "ciudad" }).addTo(map));
     const sat = L.imageOverlay("", VISTA, { pane: "sat" });
     const radar = L.imageOverlay("", VISTA, { pane: "radar" });
-    const aro = L.circle([RADAR.lat, RADAR.lon], { radius: RADAR.alcance_m, color: "#fff", weight: 1,
-      opacity: .45, dashArray: "6 6", fill: false, interactive: false, pane: "lineas" }).addTo(map);
-    return { map, sat, radar, aro };
+    return { map, sat, radar };
   }
   const A = crearMapa("mapaA");
   const B = crearMapa("mapaB");
@@ -233,7 +229,7 @@
 
   // ---------- Estado ----------
   let indice = Math.max(cuadros.length - 1, 0);
-  let modo = "azul", lado = false, verAro = true, timer = null;
+  let modo = "azul", lado = false, timer = null;
   const el = id => document.getElementById(id);
   const fmt = (iso, zona) => new Date(iso).toLocaleString("es-PE",
     { timeZone: zona, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -335,11 +331,6 @@
   el("btnSiguiente").onclick = () => { parar(); ir(indice + 1); };
   el("btnPlay").onclick = animar;
   el("btnLado").onclick = () => { lado = !lado; aplicarModoVista(); };
-  el("btnAro").onclick = () => {
-    verAro = !verAro;
-    [A, B].forEach(m => { if (verAro) m.aro.addTo(m.map); else m.map.removeLayer(m.aro); });
-    el("btnAro").classList.toggle("activo", verAro);
-  };
   document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
     modo = this.dataset.modo;
     document.querySelectorAll("button.modo").forEach(x => x.classList.toggle("activo", x === this));

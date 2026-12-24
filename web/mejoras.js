@@ -24,7 +24,7 @@ window.Mejoras = (function () {
   };
 
   let P = null;              // lo que index.html comparte con este archivo
-  let verRayos = true;
+  let verRayos = false;
   const capas = [];          // una capa de rayos por mapa
 
   // ================================================================ Mapa limitado

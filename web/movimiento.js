@@ -10,7 +10,7 @@ window.Movimiento = (function () {
   const TRAMOS = [[0, 7, 5.5, "Lenta", "menos de 15 km/h"], [15, 14, 9.5, "Media", "15 a 30 km/h"], [30, 22, 14.5, "Rápida", "más de 30 km/h"]];
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   const lienzos = [];
-  let P = null, ver = false, animando = false, estelas = [], activo = -1, reloj = 0, antes = 0;
+  let P = null, ver = true, animando = false, estelas = [], activo = -1, reloj = 0, antes = 0;
 
   const tramo = v => TRAMOS.filter(t => v >= t[0]).pop();
 
@@ -129,10 +129,10 @@ window.Movimiento = (function () {
     P = compartido;
     lienzos.push(crear(P.A.map), crear(P.B.map));
     const b = document.createElement("button");
-    b.id = "btnMovimiento"; b.title = "Hacia dónde se movió la lluvia en los últimos 30 minutos";
+    b.id = "btnMovimiento"; b.className = "activo"; b.title = "Hacia dónde se movió la lluvia en los últimos 30 minutos";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.800h10v1.900H3zM7 11h13v2H7zM3 15.300h8v1.900H3z"/><circle cx="14.500" cy="7.750" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12.500" cy="16.250" r="2"/></svg>Movimiento';
     b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); repintar(); };
-    document.getElementById("btnRayos").after(b);
+    document.getElementById("btnMm").before(b);           // la primera de las opciones
     document.getElementById("opRad").addEventListener("change", repintar);
 
     const l = document.createElement("div");

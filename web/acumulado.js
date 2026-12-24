@@ -10,7 +10,7 @@ window.Acumulado = (function () {
   const TODAS = 1.5;               // desde este acercamiento salen todas, también las que están en 0
   const CADA = 600000;             // cada cuánto se buscan datos nuevos con la página abierta
 
-  let datos = null, pedido = 0, ver = true, P = null, renderers = [], avisar = null;
+  let datos = null, pedido = 0, ver = false, P = null, renderers = [], avisar = null;
   const grupos = [], firmas = [];
 
   // ---------------------------------------------------------------- Cálculo
@@ -206,7 +206,7 @@ window.Acumulado = (function () {
     P = compartido; renderers = lienzos; avisar = alCambiar;
     [P.A, P.B].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); });
     const b = document.createElement("button");
-    b.id = "btnMm"; b.className = "activo"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
+    b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
     b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
     b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); avisar(); };
