@@ -380,13 +380,13 @@ window.Mejoras = (function () {
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
-    if (tramo) lineaDeTiempo(ctx, c, tramo);
+    if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
     pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length && Movimiento.textoImagen(pos.estelas));
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
-  function lineaDeTiempo(ctx, c, tramo) {
-    const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, ahora = Date.parse(c.radar_utc), en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
+  function lineaDeTiempo(ctx, ahora, tramo) {
+    const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
     barra(lx + lw, "#364252"); barra(en(ahora), "#4fa3ff");
     ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#9aa7b6";
@@ -429,20 +429,40 @@ window.Mejoras = (function () {
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const lienzo = document.createElement("canvas"), alto = ARRIBA + LADO + ABAJO;
-    lienzo.width = Math.round(LADO * escala); lienzo.height = Math.round(alto * escala);
-    const ctx = lienzo.getContext("2d", opciones), pos = await prepararMapa(alto, escala);
-    ctx.scale(escala, escala); ctx.imageSmoothingQuality = "high";
-    const pintar = async i => {
+    const alto = ARRIBA + LADO + ABAJO, hoja = () => {
+      const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
+      l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
+      x.scale(escala, escala); x.imageSmoothingQuality = "high";
+      return x;
+    };
+    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(alto, escala);
+    let antes = hoja(), ahora = hoja(), iAntes = 0, iAhora = 0;
+    const pintar = async i => {                              // compone el cuadro i; el anterior queda guardado para el fundido
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
-      componer(ctx, c, s, r, pos, e, tramo);
+      [antes, ahora] = [ahora, antes]; iAntes = iAhora; iAhora = i;
+      componer(ahora, c, s, r, pos, e, tramo);
     };
-    return { lista, lienzo, ctx, pintar, fin, modo: e.modo };
+    // Fundido entre los dos últimos cuadros (a: 0 = anterior, 1 = nuevo). No inventa lluvia ni movimiento: solo mezcla dos
+    // cuadros reales ya compuestos, así que cuesta una copia. La hora no se mezcla (se leería doble): cambia a la mitad.
+    const fundir = a => {
+      const W = LADO, y = ARRIBA + LADO, f = j => Date.parse(lista[j].radar_utc);
+      ctx.drawImage((a < .5 ? antes : ahora).canvas, 0, 0, W, alto);
+      if (a >= 1) return;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, ARRIBA, W, LADO); ctx.clip();
+      ctx.drawImage(antes.canvas, 0, 0, W, alto);
+      ctx.globalAlpha = a; ctx.drawImage(ahora.canvas, 0, 0, W, alto);
+      ctx.restore();
+      ctx.fillStyle = "#1a212b"; ctx.fillRect(0, y, W, 44);  // la barra avanza de forma continua
+      lineaDeTiempo(ctx, f(iAntes) + (f(iAhora) - f(iAntes)) * a, tramo);
+    };
+    return { lista, lienzo, ctx, pintar, fundir, fin, modo: e.modo };
   }
 
   // Video MP4 (H.264) con el codificador del propio equipo. Más nítido que el GIF y con todos los colores.
-  const FPS = 15, REPETIR = 3, FINAL = 8;                   // cada cuadro dura 0,2 s y el último 0,5 s
+  const FPS = 30, PASOS = 6, FINAL = 15;                    // cada cuadro toma 0,2 s, todo en fundido, y el último queda 0,5 s
+  const suave = a => a * a * (3 - 2 * a);                    // el fundido arranca y termina despacio
   async function codecDeVideo() {                            // null = este equipo no puede crear el video
     if (!window.VideoEncoder || !window.VideoFrame) return null;
     for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
@@ -469,11 +489,13 @@ window.Mejoras = (function () {
       cod.configure(config);
       for (let i = 0; i < q.lista.length; i++) {
         await q.pintar(i);
-        for (let k = i === q.lista.length - 1 ? FINAL : REPETIR; k > 0; k--, n++) {
+        const total = (i ? PASOS : 1) + (i === q.lista.length - 1 ? FINAL : 0);
+        for (let k = 1; k <= total; k++, n++) {
           if (mia !== generacion) return null;               // se cerró la ventana o se pidió otro
           if (falla) throw falla;
+          if (!i || k <= PASOS) q.fundir(i ? suave(k / PASOS) : 1);
           const f = new VideoFrame(q.lienzo, { timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-          cod.encode(f, { keyFrame: n % 30 === 0 }); f.close();
+          cod.encode(f, { keyFrame: n % (2 * FPS) === 0 }); f.close();
           while (cod.encodeQueueSize > 6 && !falla) await new Promise(r => setTimeout(r, 5));
         }
         progreso((i + 1) / q.lista.length * .95);
@@ -487,14 +509,14 @@ window.Mejoras = (function () {
     return new File([muxer.target.buffer], nombreDe(q.fin) + ".mp4", { type: "video/mp4" });
   }
 
+  const PASOS_GIF = 3, TIEMPO_GIF = 70, CASI_IGUAL = 24;                      // un cuadro del radar = 3 del GIF de 0,07 s
   async function crearGif(horas, progreso) {
     const mia = ++generacion, G = window.gifenc;
-    const { lista, lienzo, ctx, pintar: dibujar, fin, modo } = await prepararCuadros(horas, 1, { willReadFrequently: true });
-    const pintar = async i => { await dibujar(i); return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data; };
-    // Una sola paleta para todo el GIF, tomada de tres cuadros: evita parpadeos de color
+    const { lista, lienzo, ctx, pintar: componerCuadro, fundir, fin, modo } = await prepararCuadros(horas, 1, { willReadFrequently: true });
+    const leer = a => { fundir(a); return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data; };
+    // Una sola paleta para todo el GIF, tomada de tres cuadros: evita parpadeos de color. El del medio va a mitad de fundido.
     const muestras = [...new Set([0, lista.length >> 1, lista.length - 1])], junto = [];
-    const hechos = new Map();                                // las muestras no se dibujan dos veces
-    for (const i of muestras) { const d = await pintar(i); junto.push(d); hechos.set(i, d); }
+    for (const i of muestras) { await componerCuadro(i); junto.push(leer(junto.length === 1 ? .5 : 1)); }
     const todo = new Uint8Array(junto.reduce((a, d) => a + d.length, 0));
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
     // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
@@ -533,16 +555,26 @@ window.Mejoras = (function () {
       }
       return out;
     }
+    // En los cuadros intermedios no se vuelve a guardar lo que casi no cambia (las nubes, sobre todo): el GIF pesa mucho
+    // menos y no se nota, porque cada cuadro completo sí sale exacto.
+    const parecidos = new Uint8Array(vacio * vacio);
+    for (let a = 0; a < vacio; a++) for (let b = 0; b < vacio; b++)
+      parecidos[a * vacio + b] = (pr[a] - pr[b]) ** 2 + (pv[a] - pv[b]) ** 2 + (pa[a] - pa[b]) ** 2 <= CASI_IGUAL ** 2 ? 1 : 0;
     const gif = G.GIFEncoder();
     let previo = null;
     for (let i = 0; i < lista.length; i++) {
-      if (mia !== generacion) return null;                   // se cerró la ventana o se pidió otro
-      const idx = indexar(hechos.get(i) || await pintar(i)), entero = idx.slice();
-      if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
-      gif.writeFrame(idx, lienzo.width, lienzo.height, {
-        palette: i ? undefined : paleta, delay: i === lista.length - 1 ? 600 : 220,
-        transparent: i > 0, transparentIndex: vacio, dispose: 1, repeat: 0 });
-      previo = entero;
+      await componerCuadro(i);
+      for (let k = i ? 1 : PASOS_GIF; k <= PASOS_GIF; k++) {
+        if (mia !== generacion) return null;                 // se cerró la ventana o se pidió otro
+        const idx = indexar(leer(k / PASOS_GIF));
+        if (previo && k < PASOS_GIF) for (let p = 0; p < idx.length; p++) if (parecidos[idx[p] * vacio + previo[p]]) idx[p] = previo[p];
+        const entero = idx.slice();
+        if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
+        gif.writeFrame(idx, lienzo.width, lienzo.height, {
+          palette: previo ? undefined : paleta, delay: i === lista.length - 1 && k === PASOS_GIF ? 600 : TIEMPO_GIF,
+          transparent: !!previo, transparentIndex: vacio, dispose: 1, repeat: 0 });
+        previo = entero;
+      }
       progreso((i + 1) / lista.length);
       await respirar();
     }
