@@ -1,7 +1,7 @@
 """
 Mide hacia dónde y qué tan rápido se movió cada mancha de lluvia, comparando cuadros de radar.
 
-No es un pronóstico: describe lo que ya pasó en los últimos 30 minutos.
+No es un pronóstico: describe lo que ya pasó en los últimos 45 minutos.
 Trabaja en una malla de unos 2 km por celda. Si el movimiento no es claro, no da dirección.
 """
 import io
@@ -17,9 +17,12 @@ from procesar_cuadro import CLASES_LLUVIA
 LADO_PNG, PASO = 964, 4
 N = LADO_PNG // PASO                          # malla de 241 x 241
 KM = 250 / 482 * PASO                         # km por celda
+MIN_CELDAS_QUIETA, MAX_KMH_QUIETA = 80, 6     # casi quieta: solo manchas grandes (unos 350 km²)
 ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se compara
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
-MIN_CALCE, MAX_DIFERENCIA, MIN_KMH = 0.6, 16, 6
+MIN_CALCE, MAX_DIFERENCIA = 0.6, 16
+SEGUIDOS, MIN_ACUERDO, MIN_KMH = 4, 0.85, 10   # cuadros seguidos que deben coincidir, y avance mínimo
+REGLA = 3                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
 MARGEN = 40                                   # celdas de borde vacías: 60 km/h durante 60 min son 29
 
 _v = np.arange(-60, 61, 4)
@@ -81,21 +84,67 @@ def _calces(cuadro, otro, mancha, minutos):
 
 
 def medir(cuadro, anteriores, mancha):
-    """anteriores: {minutos: Cuadro} con todos los ATRASOS. -> dict (vx al este, vy al sur, en km/h)."""
-    s = {k: _calces(cuadro, anteriores[k], mancha, -k) for k in ATRASOS}
+    """anteriores: {minutos: Cuadro}. -> dict (vx al este, vy al sur, en km/h). Es la medida de un solo cuadro:
+    todavía no basta para mostrar una dirección (ver direcciones)."""
+    s = {k: _calces(cuadro, c, mancha, -k) for k, c in anteriores.items()}
     total = sum(s.values())
     mejor = int(total.argmax())
     vx, vy = map(float, VELOCIDADES[mejor])
-    reciente = VELOCIDADES[int((s[10] + s[15]).argmax())]
-    antes = VELOCIDADES[int((s[20] + s[30]).argmax())]
-    calce = float(total[mejor] / (cuadro.suave[mancha].sum() * len(ATRASOS)))
-    kmh = math.hypot(vx, vy)
-    clara = calce > MIN_CALCE and math.hypot(*(reciente - antes)) <= MAX_DIFERENCIA and kmh >= MIN_KMH
-    return {"vx": vx, "vy": vy, "kmh": kmh, "calce": calce, "clara": bool(clara)}
+    reciente = VELOCIDADES[int(sum(v for k, v in s.items() if k <= 15).argmax())]
+    antes = VELOCIDADES[int(sum(v for k, v in s.items() if k > 15).argmax())]
+    calce = float(total[mejor] / (cuadro.suave[mancha].sum() * len(s)))
+    fiable = calce > MIN_CALCE and math.hypot(*(reciente - antes)) <= MAX_DIFERENCIA
+    return {"vx": vx, "vy": vy, "kmh": math.hypot(vx, vy), "calce": calce, "fiable": bool(fiable)}
+
+
+def alcanza(anteriores):
+    """Se tolera que falte uno de los cuadros anteriores, pero no los dos recientes ni los dos antiguos."""
+    return len(anteriores) >= 3
+
+
+def medir_todas(cuadro, anteriores):
+    return [(m, medir(cuadro, anteriores, m)) for m in cuadro.manchas()]
+
+
+def _misma(mancha, medidas):
+    """La medida de esta mancha en el cuadro anterior: la que más se superpone, o None."""
+    mejor, cuanto = None, 0
+    for otra, m in medidas:
+        mascara = np.zeros((N + 2 * MARGEN,) * 2, bool)
+        mascara[otra] = True
+        n = int(mascara[mancha].sum())
+        if n > cuanto and n > 0.3 * min(len(mancha[0]), len(otra[0])):
+            mejor, cuanto = (otra, m), n
+    return mejor
+
+
+def direcciones(serie):
+    """serie: medir_todas() de los últimos SEGUIDOS cuadros, el más nuevo primero.
+    -> [(mancha, medida, dirección o None, quieta)]. Hay dirección solo si las medidas seguidas coinciden
+    y la lluvia avanza de verdad: en una mancha casi quieta, un cuadro suelto apunta a cualquier lado."""
+    salida = []
+    for mancha, m in serie[0]:
+        cadena = [(mancha, m)]
+        for medidas in serie[1:]:
+            previa = _misma(cadena[-1][0], medidas)
+            if not previa:
+                break
+            cadena.append(previa)
+        ms, d, quieta = [q for _, q in cadena], None, False
+        if len(ms) == SEGUIDOS and m["fiable"] and sum(q["fiable"] for q in ms) >= SEGUIDOS - 1:
+            vx, vy = (sum(q[c] for q in ms) / SEGUIDOS for c in ("vx", "vy"))
+            kmh, media = math.hypot(vx, vy), sum(q["kmh"] for q in ms) / SEGUIDOS
+            if kmh >= MIN_KMH and kmh >= MIN_ACUERDO * media:
+                d = {"vx": vx, "vy": vy, "kmh": kmh}
+            # Entre "quieta" y "avanza" queda una franja sin nada, para que no salte de una a otra
+            quieta = kmh <= MAX_KMH_QUIETA and media <= MAX_KMH_QUIETA + 2 and len(mancha[0]) >= MIN_CELDAS_QUIETA
+        salida.append((mancha, m, d, quieta))
+    return salida
 
 
 # ------------------------------------------------------------------ Para la página ---
 MAX_PUNTOS = 24                               # puntos de borde que se envían por mancha
+MAX_PUNTOS_QUIETA = 36
 
 
 def borde(cuadro, mancha, m):
@@ -112,34 +161,69 @@ def borde(cuadro, mancha, m):
     return np.stack([x, y], 1).ravel().tolist()
 
 
+def contorno(cuadro, mancha):
+    """Puntos separados alrededor de toda la mancha, justo afuera. -> [x, y, x, y, ...]"""
+    y, x = mancha
+    gy = cuadro.suave[y + 1, x] - cuadro.suave[y - 1, x]
+    gx = cuadro.suave[y, x + 1] - cuadro.suave[y, x - 1]
+    largo = np.hypot(gx, gy)
+    ok = largo > 0
+    ux, uy = -gx / np.where(ok, largo, 1), -gy / np.where(ok, largo, 1)      # hacia donde hay menos lluvia
+    for d in (1.5, 2.5, 3.5, 4.5, 5.5):
+        ok &= ~cuadro.lluvia[np.rint(y + uy * d).astype(int), np.rint(x + ux * d).astype(int)]
+    puntos = np.stack([np.rint(x + ux * 1.5), np.rint(y + uy * 1.5)], 1)[ok].astype(int) - MARGEN
+    puntos = puntos[((puntos >= 0) & (puntos < N)).all(1)]
+    separa = 4
+    while True:
+        elegidos = []
+        for p in puntos:
+            if all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 >= separa ** 2 for q in elegidos):
+                elegidos.append(p)
+                if len(elegidos) > MAX_PUNTOS_QUIETA:
+                    break
+        if len(elegidos) <= MAX_PUNTOS_QUIETA:
+            return [int(v) for p in elegidos for v in p]
+        separa += 1
+
+
 def actualizar(datos, log=print):
     """Agrega a datos/movimiento.js los cuadros que faltan. Usa solo cuadros de radar ya publicados."""
     import paquetes
 
     cuadros = {c["radar_utc"]: c["radar"] for c in paquetes._leer_js(datos / "index.js") or []}
     ruta = datos / "movimiento.js"
-    hechos = {k: v for k, v in (paquetes._leer_js(ruta) or {}).items() if k in cuadros}
+    previo = paquetes._leer_js(ruta) or {}
+    previo = previo if previo.get("regla") == REGLA else {}
+    hechos = {k: v for k, v in previo.items() if k in cuadros}
+    quietas = {k: v for k, v in previo.get("quietas", {}).items() if k in cuadros}      # aparte: contorno de cada una
     horas = {datetime.fromisoformat(k): k for k in cuadros}
 
     def cercano(t):                           # el cuadro a 3 minutos o menos
         q = min(horas, key=lambda h: abs(h - t))
-        return horas[q] if abs(q - t) <= timedelta(minutes=3) else None
+        return q if abs(q - t) <= timedelta(minutes=3) else None
+
+    def antes(t):
+        q = {a: cercano(t - timedelta(minutes=a)) for a in ATRASOS}
+        return {a: h for a, h in q.items() if h}
 
     faltan = {}
     for t, k in horas.items():
-        previos = {a: cercano(t - timedelta(minutes=a)) for a in ATRASOS}
-        if k not in hechos and all(previos.values()):
-            faltan[k] = previos
-    usados = sorted({cuadros[k] for k in faltan} | {cuadros[p] for q in faltan.values() for p in q.values()})
-    png = paquetes._contenidos(usados, datos) if usados else {}
-    listos = {n: Cuadro(leer(b)) for n, b in png.items()}
-    for k, previos in faltan.items():
-        c, antes = listos[cuadros[k]], {a: listos[cuadros[p]] for a, p in previos.items()}
-        hechos[k] = []
-        for mancha in c.manchas():
-            m = medir(c, antes, mancha)
-            puntos = borde(c, mancha, m) if m["clara"] else []
+        serie = [cercano(t - timedelta(minutes=5 * i)) for i in range(SEGUIDOS)]
+        if k not in hechos and all(serie) and len(set(serie)) == SEGUIDOS and all(alcanza(antes(h)) for h in serie):
+            faltan[t] = serie
+    medir_en = {h for serie in faltan.values() for h in serie}
+    usados = medir_en | {p for h in medir_en for p in antes(h).values()}
+    png = paquetes._contenidos(sorted(cuadros[horas[h]] for h in usados), datos) if usados else {}
+    listos = {h: Cuadro(leer(png[cuadros[horas[h]]])) for h in usados}
+    medidas = {h: medir_todas(listos[h], {a: listos[p] for a, p in antes(h).items()}) for h in medir_en}
+    for t, serie in faltan.items():
+        hechos[horas[t]] = []
+        for mancha, _, d, quieta in direcciones([medidas[h] for h in serie]):
+            if quieta:
+                quietas.setdefault(horas[t], []).append(contorno(listos[t], mancha))
+            puntos = borde(listos[t], mancha, d) if d else []
             if puntos:
-                hechos[k].append([round(m["vx"]), round(m["vy"]), puntos])
+                hechos[horas[t]].append([round(d["vx"]), round(d["vy"]), puntos])
+    hechos.update(regla=REGLA, quietas=quietas)
     ruta.write_text("window.MOVIMIENTO = " + json.dumps(hechos, separators=(",", ":")) + ";\n", encoding="utf-8")
     log(f"Movimiento: {len(faltan)} cuadros medidos.")

@@ -381,7 +381,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, c, tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length);
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length && Movimiento.textoImagen(pos.estelas));
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
@@ -416,7 +416,7 @@ window.Mejoras = (function () {
       ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
     }
     if (conEstelas) {
-      ctx.fillText("Estelas: hacia dónde se movió la lluvia en los últimos 30 min (más larga = más rápida)", 16, y + 50); y += 17;
+      ctx.fillText(conEstelas, 16, y + 50); y += 17;
     }
     ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
     ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);

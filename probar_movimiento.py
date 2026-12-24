@@ -25,7 +25,7 @@ def cercano(cuadros, t):
     """El cuadro a 3 minutos o menos de t, o None."""
     for d in sorted(range(-3, 4), key=abs):
         c = cuadros.get(t + timedelta(minutes=d))
-        if c:
+        if c is not None:
             return c
     return None
 
@@ -33,14 +33,18 @@ def cercano(cuadros, t):
 def evaluar(mallas):
     """{hora_utc: malla} -> lista de mediciones."""
     cuadros = {t: mv.Cuadro(m) for t, m in mallas.items()}
-    filas = []
-    for t, c in sorted(cuadros.items()):
+    medidas, filas = {}, []
+    for t, c in cuadros.items():
         antes = {k: cercano(cuadros, t - timedelta(minutes=k)) for k in mv.ATRASOS}
-        if not all(antes.values()):
+        antes = {k: q for k, q in antes.items() if q}
+        if mv.alcanza(antes):
+            medidas[t] = mv.medir_todas(c, antes)
+    for t, c in sorted(cuadros.items()):
+        serie = [cercano(medidas, t - timedelta(minutes=5 * i)) for i in range(mv.SEGUIDOS)]
+        if any(s is None for s in serie):
             continue
-        for mancha in c.manchas():
-            m = mv.medir(c, antes, mancha)
-            m["t"] = t
+        for mancha, medida, d, _ in mv.direcciones(serie):
+            m = {**medida, **(d or {}), "clara": bool(d), "t": t}
             y, x = mancha
             for h in PLAZOS:
                 g = cercano(cuadros, t + timedelta(minutes=h))
@@ -54,7 +58,7 @@ def evaluar(mallas):
                     s = mv._calces(c, g, mancha, h)
                     k = int(s.argmax())
                     fx, fy = map(float, mv.VELOCIDADES[k])
-                    if s[k] > mv.MIN_CALCE * c.suave[mancha].sum() and math.hypot(fx, fy) >= mv.MIN_KMH:
+                    if s[k] > mv.MIN_CALCE * c.suave[mancha].sum() and math.hypot(fx, fy) >= 6:
                         a = abs(math.atan2(fy, fx) - math.atan2(m["vy"], m["vx"]))
                         m["error"] = math.degrees(min(a, 2 * math.pi - a))
             filas.append(m)
@@ -114,7 +118,7 @@ def main():
     filas = []
     for dia in sorted({t.date() for t in claves}):
         ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
-        fin, borde = ini + timedelta(days=1), timedelta(minutes=65)
+        fin, borde = ini + timedelta(days=1), timedelta(minutes=80)
         horas = [t for t in claves if ini - borde <= t < fin + borde]
         with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
             datos = hilos.map(lambda t: s3.get_object(Bucket=r2_sync._bucket(), Key=claves[t])["Body"].read(), horas)
