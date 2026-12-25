@@ -260,7 +260,13 @@ window.Lluvia = (function () {
 
   // Contorno negro que separa la lluvia de las nubes, en píxeles de pantalla. Mide lo mismo con cualquier acercamiento.
   // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
-  const CONTORNO = { azul: .6, gris: .6, senamhi: 1.1 }, NEGRO = "rgb(5,5,8)";
+  const CONTORNO = { azul: .6, gris: .6, senamhi: 1.1 };
+  // De lejos los puntos son más chicos que el propio contorno y se vería sucio: casi desaparece, y aparece al acercarse
+  const TENUE = { azul: .06, gris: .06, senamhi: .16 };
+  function fuerza(punto, modo) {                       // punto: cuánto mide en pantalla un punto del radar
+    const de = TENUE[modo] || .06, k = Math.min(1, Math.max(0, (punto - .9) / 1.6));
+    return de + (1 - de) * k * k;
+  }
   const hojas = [];
   function hoja(i, c) {                                // lienzo auxiliar, limpio y del tamaño de c
     const x = hojas[i] || (hojas[i] = document.createElement("canvas").getContext("2d")), l = x.canvas;
@@ -279,7 +285,7 @@ window.Lluvia = (function () {
     lluvia.imageSmoothingQuality = "high";
     lluvia.drawImage(im, x, y, w, h);
     negro.drawImage(lluvia.canvas, 0, 0);
-    negro.globalCompositeOperation = "source-in"; negro.fillStyle = NEGRO; negro.fillRect(0, 0, c.width, c.height);
+    negro.globalCompositeOperation = "source-in"; negro.fillStyle = "rgba(5,5,8," + fuerza(w / im.naturalWidth, modo) + ")"; negro.fillRect(0, 0, c.width, c.height);
     negro.globalCompositeOperation = "source-over";
     d.save();
     d.setTransform(1, 0, 0, 1, 0, 0);
