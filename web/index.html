@@ -8,6 +8,15 @@
     location.replace("https://lluvia.pe" + location.pathname + location.search + location.hash);
   try { if (localStorage.getItem("tema") === "claro") document.documentElement.dataset.tema = "claro"; } catch (e) { /* oscuro */ }
 </script>
+<script>
+  // Los datos salen directo del almacén (R2), sin pasar por el Worker: así no gastan su límite diario y aprovechan la caché
+  // de Cloudflare. Si esa dirección falla, todo se pide a la propia página, como siempre. Fuera de lluvia.pe no se usa.
+  window.DATOS = location.hostname === "lluvia.pe" ? "https://datos.lluvia.pe/" : "";
+  if (DATOS) {                                       // se pide desde ya; el minuto en la dirección evita ver datos viejos
+    window.ESTADO = DATOS + "datos/estado.js?t=" + Math.floor(Date.now() / 60000);
+    const l = document.createElement("link"); l.rel = "preload"; l.as = "script"; l.href = ESTADO; document.head.appendChild(l);
+  }
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lluvia en Piura · radar y satélite</title>
 <meta name="description" content="Mira dónde llueve en Piura y cómo se mueve la lluvia, con radar y satélite. No es un aviso oficial.">
@@ -196,7 +205,8 @@
 
 <script src="lib/leaflet.js"></script>
 <script src="datos/limites.js"></script>
-<script src="datos/estado.js"></script>
+<script>if (DATOS) document.write('<script src="' + ESTADO + '"><\/script>');</script>
+<script>window.CUADROS || document.write('<script src="datos/estado.js"><\/script>');   // sin DATOS, o si esa dirección falló</script>
 <script src="paquetes.js"></script>
 <script src="mapa.js"></script>
 <script src="lib/gifenc.js"></script>
@@ -397,14 +407,18 @@
   function cargarScript(src) {
     return new Promise(function (ok, mal) {
       const sc = document.createElement("script");
-      sc.src = src + "?t=" + Date.now();
+      sc.src = src;
       sc.onload = function () { sc.remove(); ok(); };
       sc.onerror = function () { sc.remove(); mal(); };
       document.head.appendChild(sc);
     });
   }
   async function recargar() {
-    try { await cargarScript("datos/estado.js"); } catch (e) { return false; }
+    const ruta = "datos/estado.js?t=" + Date.now();
+    try { await cargarScript(DATOS + ruta); } catch (e) {
+      if (!DATOS) return false;
+      try { await cargarScript(ruta); } catch (e2) { return false; }
+    }
     const nuevos = ordenar(window.CUADROS), n = nuevos.length;
     if (!n || (cuadros.length && nuevos[n - 1].radar_utc === cuadros[cuadros.length - 1].radar_utc)) return false;
     const viendo = indice < cuadros.length - 1 ? cuadros[indice].radar_utc : null;   // null = estaba en el último

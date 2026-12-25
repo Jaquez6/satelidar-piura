@@ -196,7 +196,7 @@ window.Acumulado = (function () {
     if (document.hidden || Date.now() - pedido < CADA - 5000) return;
     pedido = Date.now();
     try {
-      const r = await fetch("datos/lluvia.json");
+      const r = await Paquetes.bajar("datos/lluvia.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
       datos = await r.json();
       avisar();

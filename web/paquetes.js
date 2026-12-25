@@ -1,12 +1,22 @@
 /* Trae los cuadros en paquetes por hora (los arma paquetes.py) en lugar de imagen por imagen.
-   Si un paquete falla, usa la imagen suelta. */
+   Si un paquete falla, usa la imagen suelta. Los pide a DATOS (ver index.html) y, si no responde, a la propia página. */
 window.Paquetes = (function () {
   "use strict";
   const donde = new Map();        // imagen -> paquete que la trae
   const listas = new Map();       // imagen -> dirección local (blob)
   const cargas = new Map();       // paquete -> promesa
   const fallidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
-  let visto = null;
+  let visto = null, fallas = 0;
+
+  // Pide un archivo de datos. Con tres fallas seguidas deja de intentar por DATOS hasta que se recargue la página.
+  async function bajar(ruta, opciones) {
+    if (window.DATOS) try {
+      const r = await fetch(DATOS + ruta, opciones);
+      if (r.ok || r.status === 404) { fallas = 0; return r; }                // 404: no está; en la página tampoco estaría
+      throw new Error(r.status);
+    } catch (e) { if (++fallas >= 3) window.DATOS = ""; }
+    return fetch(ruta, opciones);
+  }
 
   const horaDe = c => c.radar_utc.replace(/\D/g, "").slice(0, 10);
   const conTipo = (sat, t) => t === "azul" ? sat : sat.replace("_sat.png", "_sat_" + t + ".png");
@@ -25,13 +35,14 @@ window.Paquetes = (function () {
     });
     // Con la página abierta llega un cuadro cada 5 minutos: pedirlo suelto pesa menos que todo el paquete
     if (nuevos.length <= 3) nuevos.forEach(c => { sueltas.add(c.radar); if (c.sat) ["azul", "gris", "senamhi"].forEach(t => sueltas.add(conTipo(c.sat, t))); });
-    listas.forEach((dir, u) => { if (!donde.has(u)) { URL.revokeObjectURL(dir); listas.delete(u); } });
+    const vigentes = new Set(visto.flatMap(c => c.sat ? [c.radar, c.sat, conTipo(c.sat, "gris"), conTipo(c.sat, "senamhi")] : [c.radar]));
+    listas.forEach((dir, u) => { if (!donde.has(u) && !vigentes.has(u)) { URL.revokeObjectURL(dir); listas.delete(u); } });
   }
 
   function cargar(paq) {
     if (!cargas.has(paq)) cargas.set(paq, (async () => {
       try {
-        const r = await fetch(paq);
+        const r = await bajar(paq);
         if (!r.ok) throw new Error(r.status);
         const b = await r.arrayBuffer(), n = new DataView(b).getUint32(0, true);
         JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))).forEach(([u, ini, largo]) => {
@@ -44,12 +55,25 @@ window.Paquetes = (function () {
 
   const falta = u => !listas.has(u) && !sueltas.has(u) && donde.has(u) && !fallidos.has(donde.get(u)) ? donde.get(u) : null;
 
+  // Una imagen sin paquete. De DATOS se baja como archivo local: si no, el navegador no dejaría exportar el video ni la imagen
+  function suelta(url, usar) {
+    if (!window.DATOS) return usar(url);
+    if (!cargas.has(url)) cargas.set(url, (async () => {
+      try {
+        const r = await bajar(url);
+        if (r.ok) listas.set(url, URL.createObjectURL(await r.blob()));
+      } catch (e) { /* se usa la dirección normal */ }
+      cargas.delete(url);
+    })());
+    cargas.get(url).then(() => usar(listas.get(url) || url));
+  }
+
   // Dirección final de una imagen. Si ya está, responde al momento; si no, cuando llegue su paquete.
   function pedir(url, usar) {
     revisar();
     tipos.add(tipoDe(url));
     const p = falta(url);
-    if (p) cargar(p).then(() => usar(listas.get(url) || url)); else usar(listas.get(url) || url);
+    if (p) cargar(p).then(() => listas.has(url) ? usar(listas.get(url)) : suelta(url, usar)); else if (listas.has(url)) usar(listas.get(url)); else suelta(url, usar);
   }
   function poner(capa, url) {     // para las capas del mapa: ignora lo que llega tarde
     capa.pedida = url;
@@ -66,5 +90,5 @@ window.Paquetes = (function () {
     document.getElementById("btnPlay").classList.toggle("cargando", !si);
     return si;
   }
-  return { pedir, poner, listo };
+  return { pedir, poner, listo, bajar };
 })();

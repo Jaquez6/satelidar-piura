@@ -1,0 +1,5 @@
+{
+  "rules": [
+    { "allowed": { "origins": ["*"], "methods": ["GET"] }, "maxAgeSeconds": 7200 }
+  ]
+}
