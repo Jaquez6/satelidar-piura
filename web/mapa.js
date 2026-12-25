@@ -244,7 +244,7 @@ window.Mapa = (function () {
   return { Capa, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
-/* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar. Los colores ya vienen en la imagen
+/* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar, con un contorno negro. Los colores ya vienen en la imagen
    (TONOS, en procesar_cuadro.py: uno por nivel). CLASES son las cinco categorías de la leyenda, que usan la
    página, la imagen, el video y el GIF; si cambia un color, hay que cambiarlo en los dos sitios. */
 window.Lluvia = (function () {
@@ -258,17 +258,41 @@ window.Lluvia = (function () {
   ];
   const css = k => "rgb(" + k.color.join(",") + ")";
 
-  // Dibuja la imagen del radar en (x, y, w, h) de ctx, con puntos nítidos al acercarse
-  function dibujar(ctx, im, x, y, w, h) {
-    ctx.save();
-    ctx.imageSmoothingEnabled = w * ctx.getTransform().a < im.naturalWidth;   // de lejos no cabe un punto por píxel: se promedia
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(im, x, y, w, h);
-    ctx.restore();
+  // Contorno negro que separa la lluvia de las nubes, en píxeles de pantalla. Mide lo mismo con cualquier acercamiento.
+  // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
+  const CONTORNO = { azul: .6, gris: .6, senamhi: 1.1 }, NEGRO = "rgb(5,5,8)";
+  const hojas = [];
+  function hoja(i, c) {                                // lienzo auxiliar, limpio y del tamaño de c
+    const x = hojas[i] || (hojas[i] = document.createElement("canvas").getContext("2d")), l = x.canvas;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    if (l.width !== c.width || l.height !== c.height) { l.width = c.width; l.height = c.height; } else x.clearRect(0, 0, l.width, l.height);
+    return x;
+  }
+  // Dibuja la imagen del radar en (x, y, w, h) de ctx, con puntos nítidos al acercarse y su contorno: la silueta
+  // negra corrida hacia las cuatro esquinas y, encima, la lluvia. La imagen se agranda una sola vez; el resto son
+  // copias en píxeles enteros, que cuestan poco.
+  function dibujar(ctx, im, x, y, w, h, modo) {
+    const c = ctx.canvas, t = ctx.getTransform(), g = Math.max(1, Math.round((CONTORNO[modo] || .6) * t.a));
+    const lluvia = hoja(0, c), negro = hoja(1, c), d = ctx.globalAlpha < 1 ? hoja(2, c) : ctx;
+    lluvia.setTransform(t);
+    lluvia.imageSmoothingEnabled = w * t.a < im.naturalWidth;                 // de lejos no cabe un punto por píxel: se promedia
+    lluvia.imageSmoothingQuality = "high";
+    lluvia.drawImage(im, x, y, w, h);
+    negro.drawImage(lluvia.canvas, 0, 0);
+    negro.globalCompositeOperation = "source-in"; negro.fillStyle = NEGRO; negro.fillRect(0, 0, c.width, c.height);
+    negro.globalCompositeOperation = "source-over";
+    d.save();
+    d.setTransform(1, 0, 0, 1, 0, 0);
+    for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(negro.canvas, i, j);
+    d.drawImage(lluvia.canvas, 0, 0);
+    d.restore();
+    // Con transparencia se arma aparte, para que el negro no se vea a través de la lluvia
+    if (d !== ctx) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(d.canvas, 0, 0); ctx.restore(); }
   }
 
   // En la página: ocupa el lugar de la capa de radar de index.html, que sigue mandando qué imagen toca
   const mapas = new Map();
+  let fondo = "azul";                                  // colores del satélite que se está viendo
   let abriendo = 0;                                    // imágenes que todavía se están abriendo
   function conectar(map) {
     map.createPane("lluvia").style.zIndex = 361;
@@ -278,10 +302,15 @@ window.Lluvia = (function () {
       if (!e.im || !e.capa || !map.hasLayer(e.capa)) return;
       const b = e.capa.getBounds(), p = map.latLngToLayerPoint(b.getNorthWest()), q = map.latLngToLayerPoint(b.getSouthEast());
       R._ctx.globalAlpha = e.capa.options.opacity;
-      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y);
+      dibujar(R._ctx, e.im, p.x, p.y, q.x - p.x, q.y - p.y, fondo);
       R._ctx.globalAlpha = 1;
     }, { pane: "lluvia", renderer: L.canvas({ pane: "lluvia", padding: .1 }), interactive: false }).addTo(map);
     mapas.set(map, e);
+  }
+  function ponerFondo(modo) {
+    if (modo === fondo) return;
+    fondo = modo;
+    mapas.forEach((e, map) => { if (map.getSize().x > 20) e.lienzo.redraw(); });
   }
   function reemplazar(map, capa) {
     const e = mapas.get(map);
@@ -299,5 +328,5 @@ window.Lluvia = (function () {
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };
     capa.on("add remove", redibujar);
   }
-  return { CLASES, css, conectar, reemplazar, dibujar, ocupada: () => abriendo > 0 };
+  return { CLASES, css, conectar, reemplazar, ponerFondo, dibujar, ocupada: () => abriendo > 0 };
 })();

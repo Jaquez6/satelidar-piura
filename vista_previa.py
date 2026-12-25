@@ -9,7 +9,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import paquetes
 
@@ -63,7 +63,9 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     im = Image.new("RGBA", (ANCHO, ALTO), (14, 18, 26, 255))
     if sat:
         im.alpha_composite(_recorte(sat, sat_lim, Image.Resampling.BICUBIC))
-    im.alpha_composite(_recorte(radar, radar_lim, Image.Resampling.NEAREST))   # puntos nítidos
+    lluvia = _recorte(radar, radar_lim, Image.Resampling.NEAREST)              # puntos nítidos, con contorno negro
+    im.paste((5, 5, 8, 255), mask=lluvia.getchannel("A").filter(ImageFilter.MaxFilter(3)))
+    im.alpha_composite(lluvia)
 
     d = ImageDraw.Draw(im)
     texto = (RAIZ / "web" / "datos" / "limites.js").read_text(encoding="utf-8")

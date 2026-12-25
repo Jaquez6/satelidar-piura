@@ -386,6 +386,7 @@
   el("btnLado").onclick = () => { lado = !lado; aplicarModoVista(); };
   document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
     modo = this.dataset.modo;
+    Lluvia.ponerFondo(modo);
     document.querySelectorAll("button.modo").forEach(x => x.classList.toggle("activo", x === this));
     aplicarLeyenda(); dibujar();
   });
