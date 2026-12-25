@@ -22,18 +22,20 @@ ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se 
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
 MIN_CALCE, MAX_DIFERENCIA = 0.6, 16
 SEGUIDOS, MIN_ACUERDO, MIN_KMH = 4, 0.85, 10   # cuadros seguidos que deben coincidir, y avance mínimo
-REGLA = 3                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
+REGLA = 4                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
 MARGEN = 40                                   # celdas de borde vacías: 60 km/h durante 60 min son 29
 
 _v = np.arange(-60, 61, 4)
 VELOCIDADES = np.array([(x, y) for x in _v for y in _v if x * x + y * y <= 3600], np.float32)
 
 
-def leer(png):
-    """PNG de lluvia de la página -> intensidad media por celda (0 = seco, 5 = muy fuerte)."""
+def leer(png, finos=None):
+    """Imagen de lluvia de la página -> intensidad media por celda (0 = seco, 5 = muy fuerte)."""
     im = Image.open(io.BytesIO(png))
     nivel = clases_de(im.convert("RGBA")).astype(np.float32)
-    if int(im.info.get("estilo", 1)) >= 5:              # antes los puntos venían engordados: la regla se midió así
+    if finos is None:                                   # un PNG dice con qué estilo se hizo; un WebP de paquetes.py, no
+        finos = int(im.info.get("estilo", 1)) >= 5
+    if finos:                                           # antes los puntos venían engordados: la regla se midió así
         nivel = maximo_3x3(nivel)
     nivel = nivel[:N * PASO, :N * PASO]
     return nivel.reshape(N, PASO, N, PASO).mean((1, 3))
@@ -215,7 +217,7 @@ def actualizar(datos, log=print):
     medir_en = {h for serie in faltan.values() for h in serie}
     usados = medir_en | {p for h in medir_en for p in antes(h).values()}
     png = paquetes._contenidos(sorted(cuadros[horas[h]] for h in usados), datos) if usados else {}
-    listos = {h: Cuadro(leer(png[cuadros[horas[h]]])) for h in usados}
+    listos = {h: Cuadro(leer(png[cuadros[horas[h]]], finos=True)) for h in usados}
     medidas = {h: medir_todas(listos[h], {a: listos[p] for a, p in antes(h).items()}) for h in medir_en}
     for t, serie in faltan.items():
         hechos[horas[t]] = []
