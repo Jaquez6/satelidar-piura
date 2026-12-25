@@ -1,12 +1,13 @@
-// Avisa por Telegram y correo cuando entra mucha gente o cuando parece un ataque. Solo avisa: no bloquea nada.
+// Avisa por Telegram y correo cuando entra mucha gente, cuando parece un ataque o cuando el radar deja de actualizarse.
+// Solo avisa: no bloquea nada.
 //
-// Cada 5 minutos mira los últimos 10 y compara dos cosas que da Cloudflare:
+// Gente y ataques: cada 5 minutos mira los últimos 10 y compara dos cosas que da Cloudflare:
 //   - pedidos: todo lo que se le pidió a lluvia.pe, venga de quien venga;
 //   - gente: páginas abiertas en navegadores de verdad (Web Analytics; un programa que solo pide datos no aparece ahí).
 // Con gente real los dos suben juntos. En un ataque suben los pedidos y la gente casi no.
 //
 // Claves (npx wrangler secret put NOMBRE): CF_TOKEN_LECTURA, CF_CUENTA, CF_ZONA, TELEGRAM_TOKEN, TELEGRAM_CHAT y
-// CORREO_DESTINO. Sin CF_TOKEN_LECTURA no hace nada.
+// CORREO_DESTINO. TELEGRAM_CHAT puede ser una persona o un grupo (los grupos llevan un número negativo).
 
 const MINUTO = 60000, VENTANA = 10 * MINUTO, ATRASO = 3 * MINUTO;     // los datos de Cloudflare tardan un poco en llegar
 const CLAVE = "vigilante/estado.json";
@@ -15,6 +16,8 @@ const PEDIDOS_POR_APERTURA = 40;     // abrir la página y reproducir todo, con 
 const PEDIDOS_POR_ABIERTA = 17;      // una pantalla que quedó abierta y visible, en 10 min
 const MARGEN = 1.5, MINIMO_ATAQUE = 10000;
 const CALMA = 3;                     // revisiones tranquilas seguidas (15 min) para dar por terminado un pico
+const RADAR_VIEJO = 25 * MINUTO;     // edad del último cuadro para avisar; lo normal es que nunca pase de unos 14 min
+const RECORDAR_RADAR = 6 * 3600000;  // si sigue sin actualizarse, lo recuerda cada 6 horas
 
 const CONSULTA = `query($zona: string!, $cuenta: string!, $desde: Time!, $hasta: Time!, $dia: Time!) { viewer {
   zones(filter: { zoneTag: $zona }) {
@@ -79,11 +82,20 @@ export function redactar(tipo, m, extra = "") {
   return ["Vigilante de lluvia.pe activo", `${cifras}\nEn las últimas 23 horas: ${num(m.dia)} páginas abiertas.\nTe avisaré con más de ${MUCHA_GENTE} páginas abiertas en 10 minutos o si los pedidos no cuadran con la gente.`];
 }
 
+async function telegram(env, texto, chat = env.TELEGRAM_CHAT.trim()) {
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: texto }),
+    signal: AbortSignal.timeout(15000) });
+  if (r.ok) return;
+  const j = await r.json().catch(() => ({})), nuevo = j.parameters && j.parameters.migrate_to_chat_id;
+  if (nuevo && String(nuevo) !== chat) return telegram(env, texto, String(nuevo));      // Telegram a veces le cambia el número a un grupo
+  throw new Error(`Telegram respondió ${r.status} ${j.description || ""}`);
+}
+
 async function avisar(env, [titulo, texto]) {
+  texto = texto.replace(/m\.\./g, "m.");          // "p. m." ya trae su punto
   const envios = [];
-  if (env.TELEGRAM_TOKEN && env.TELEGRAM_CHAT) envios.push(fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/sendMessage`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT, text: titulo + "\n\n" + texto }),
-    signal: AbortSignal.timeout(15000) }).then(r => { if (!r.ok) throw new Error("Telegram respondió " + r.status); }));
+  if (env.TELEGRAM_TOKEN && env.TELEGRAM_CHAT) envios.push(telegram(env, titulo + "\n\n" + texto));
   if (env.CORREO && env.CORREO_DESTINO) envios.push(Promise.resolve().then(() => env.CORREO.send({
     from: { email: "alerta@lluvia.pe", name: "Vigilante lluvia.pe" }, to: env.CORREO_DESTINO, subject: titulo, text: texto })));
   const fallas = (await Promise.allSettled(envios)).filter(r => r.status === "rejected").map(r => r.reason.code || r.reason.message);
@@ -91,17 +103,51 @@ async function avisar(env, [titulo, texto]) {
   if (!envios.length || fallas.length === envios.length) throw new Error("El aviso no salió por ningún lado");
 }
 
+// ¿Sigue saliendo el radar? Mira la hora del último cuadro publicado y cuándo corrió el proceso que los arma
+async function revisarRadar(env, e, ahora) {
+  const o = await env.DATOS.get("datos/estado.js");
+  if (!o) return;
+  const ultimo = Math.max(...[...(await o.text()).matchAll(/"radar_utc":"([^"]+)"/g)].map(q => Date.parse(q[1])));
+  if (!Number.isFinite(ultimo)) return;
+  const edad = ahora - ultimo, min = Math.round(edad / MINUTO), hace = min < 120 ? `${min} minutos` : `${Math.round(min / 60)} horas`;
+  const s = e.radar;
+  if (edad >= RADAR_VIEJO) {
+    if (s && ahora - s.recordado < RECORDAR_RADAR) return;
+    const corre = ahora - o.uploaded.getTime() < 15 * MINUTO;
+    await avisar(env, [s ? "El radar sigue sin actualizarse" : "El radar de lluvia.pe dejó de actualizarse",
+      `El último cuadro es de las ${hora(ultimo)}, hace ${hace}.\n` + (corre
+        ? "Tu proceso sí está corriendo, así que lo más probable es que Senamhi no esté publicando, o que falle el intermediario. Suele volver solo."
+        : `Tu proceso no publica nada desde las ${hora(o.uploaded)}. Revisa GitHub, pestaña Actions: puede haber fallado, o puede haber vencido el token que lo dispara.`) +
+      "\nLa página sigue abierta y muestra el aviso naranja con la hora del último cuadro."]);
+    e.radar = { desde: s ? s.desde : ultimo, recordado: ahora };
+  } else if (s) {
+    await avisar(env, ["El radar de lluvia.pe volvió", `Ya hay un cuadro de las ${hora(ultimo)}. Estuvo sin cuadros nuevos desde las ${hora(s.desde)}.`]);
+    e.radar = null;
+  }
+}
+
 export async function vigilar(env, ahora = Date.now()) {
-  if (!env.CF_TOKEN_LECTURA) return;
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : {};
-  const e = { activo: false, tipo: null, calma: 0, fallas: 0, ...previo };
-  const guardar = () => env.DATOS.put(CLAVE, JSON.stringify(e), { httpMetadata: { contentType: "application/json" } });
+  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, ...previo };
+  try {
+    if (env.TELEGRAM_CHAT && e.chat !== env.TELEGRAM_CHAT) {                              // sirve de prueba al cambiar de chat o grupo
+      if (e.activo) await avisar(env, ["Los avisos de lluvia.pe llegan aquí", "Este chat recibirá los avisos de mucha gente, posibles ataques y radar sin actualizar."]);
+      e.chat = env.TELEGRAM_CHAT;
+    }
+    await revisarRadar(env, e, ahora);
+  } catch (err) { console.log("Radar: " + err.message); }
+  try { if (env.CF_TOKEN_LECTURA) await revisarGente(env, e, ahora); } finally {
+    if (JSON.stringify(e) !== JSON.stringify(previo)) await env.DATOS.put(CLAVE, JSON.stringify(e), { httpMetadata: { contentType: "application/json" } });
+  }
+}
+
+async function revisarGente(env, e, ahora) {
   let m;
   try { m = await medir(env, ahora); } catch (err) {
     console.log("No pude medir: " + err.message);
     e.fallas++;
     if (e.fallas === (e.activo ? 6 : 1)) await avisar(env, ["El vigilante de lluvia.pe no puede ver", `No pudo leer los datos de Cloudflare: ${err.message}\nHasta que se arregle no podrá avisarte de picos ni ataques.`]);
-    return guardar();
+    return;
   }
   console.log(`Pedidos ${m.pedidos}, gente ${m.gente}, en el día ${m.dia}, frenados ${m.frenados}`);
   if (e.activo && e.fallas >= 6) await avisar(env, ["El vigilante de lluvia.pe volvió a ver", "Ya lee de nuevo los datos de Cloudflare."]);
@@ -123,5 +169,4 @@ export async function vigilar(env, ahora = Date.now()) {
       `Empezó a las ${hora(e.desde)} y ya terminó. Lo más alto en 10 minutos: ${num(e.maxPedidos)} pedidos y ${num(e.maxGente)} páginas abiertas.`]);
     Object.assign(e, { tipo: null, calma: 0 });
   }
-  if (JSON.stringify(e) !== JSON.stringify(previo)) await guardar();
 }
