@@ -101,7 +101,14 @@ window.Acumulado = (function () {
   // ---------------------------------------------------------------- Dibujo
   const ALTO = 22, FUENTE = "700 13px system-ui, sans-serif";
   const medidor = document.createElement("canvas").getContext("2d");
-  const ancho = t => { medidor.font = FUENTE; return medidor.measureText(t).width + 27; };
+  // Nombre de la estación: dentro de la etiqueta, chico y en blanco suave, para que mande la cifra y no parezca una ciudad
+  const FUENTE_NOMBRE = "600 10.5px system-ui, sans-serif", ALTO_CON_NOMBRE = 33, medidos = new Map();
+  function medir(t, fuente) {
+    const k = fuente + t;
+    if (!medidos.has(k)) { medidor.font = fuente; medidos.set(k, medidor.measureText(t).width); }
+    return medidos.get(k);
+  }
+  const ancho = (t, nombre) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE)) + 29 : medir(t, FUENTE) + 27;
   function gota(ctx, x, y, r, color) {
     ctx.beginPath(); ctx.moveTo(x, y - r * 1.35);
     ctx.bezierCurveTo(x + r * .5, y - r * .5, x + r, y - r * .1, x + r, y + r * .3);
@@ -116,33 +123,39 @@ window.Acumulado = (function () {
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
     ctx.restore();
   }
-  function etiqueta(ctx, x, y, dy, t, activo) {
-    const w = ancho(t), a = x - w / 2, b = y + dy - ALTO / 2, r = ALTO / 2, falta = t === "faltan datos", oficial = t.endsWith("✓");
-    const tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
+  function etiqueta(ctx, x, y, dy, t, activo, nombre) {
+    const w = ancho(t, nombre), alto = nombre ? ALTO_CON_NOMBRE : ALTO, r = nombre ? 9 : ALTO / 2, a = x - w / 2, b = y + dy - alto / 2;
+    const falta = t === "faltan datos", oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
-    ctx.beginPath(); ctx.arc(a + r, b + r, r, Math.PI / 2, Math.PI * 1.5); ctx.arc(a + w - r, b + r, r, -Math.PI / 2, Math.PI / 2); ctx.closePath();
+    ctx.beginPath(); ctx.moveTo(a + r, b);
+    ctx.arcTo(a + w, b, a + w, b + alto, r); ctx.arcTo(a + w, b + alto, a, b + alto, r); ctx.arcTo(a, b + alto, a, b, r); ctx.arcTo(a, b, a + w, b, r); ctx.closePath();
     ctx.fillStyle = oficial ? "rgba(6,58,42,.95)" : activo ? "rgba(9,44,74,.95)" : "rgba(28,34,42,.9)"; ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = tono; ctx.stroke();
-    gota(ctx, a + 12, b + r + 1, 4.2, tono === "#66727f" ? "#8c99a8" : tono);
-    ctx.font = FUENTE; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = activo || oficial ? "#fff" : "#b9c3ce";
-    ctx.fillText(t, a + 20, b + r + 1);
+    gota(ctx, a + 12, b + alto / 2 + (nombre ? 1.5 : 1), nombre ? 5.4 : 4.2, tono === "#66727f" ? "#8c99a8" : tono);
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    if (nombre) { ctx.font = FUENTE_NOMBRE; ctx.fillStyle = "#ccd6e0"; ctx.fillText(nombre, a + 22, b + 9.5); }
+    ctx.font = FUENTE; ctx.fillStyle = activo || oficial ? "#fff" : "#b9c3ce";
+    ctx.fillText(t, a + (nombre ? 22 : 20), b + (nombre ? 23 : alto / 2 + 1));
     ctx.restore();
   }
   // Elige qué etiquetas caben. Primero la lluvia de ahora y la mayor cantidad. Esquiva los números de rayos y,
-  // si puede, los nombres de ciudades.
+  // si puede, los nombres de ciudades. El nombre de la estación sale desde el primer acercamiento y solo si hay lluvia que
+  // contar: con el mapa completo, o en las de 0 mm, cargaría el mapa (al tocarlas sí se ve).
+  const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     datos.estaciones.map(e => ({ e, s: situacion(e, h) }))
       .filter(q => acerc >= TODAS || q.s.valor >= 1)
       .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
-        const p = xy(q.e.la, q.e.lo), t = corto(q.s), w = ancho(t) / 2 + 2;
-        const caja = dy => [p[0] - w, p[1] + dy - 13, p[0] + w, p[1] + dy + 13];
+        const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "0 mm" && t !== "s/d" ? q.e.n : "";
+        const w = ancho(t, nombre) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+        const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
-        const libres = [0, -25, 25, -38, 38].filter(dy => !choca(caja(dy), cajas));
+        const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
         if (!libres.length) return;
         const dy = libres.find(k => !choca(caja(k), ciudades)) ?? libres[0];
-        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, dy });
+        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre });
       });
     return r;
   }
@@ -151,9 +164,9 @@ window.Acumulado = (function () {
       const R = this._renderer, o = this.options;
       if (!R._drawing || this._empty()) return;
       if (o.punto) punto(R._ctx, this._point.x, this._point.y, o.q.t, o.q.s.llueve);
-      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve);
+      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve, o.q.nombre);
     },
-    _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= 14; }
+    _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= q.m + 1; }
   });
 
   function pintar(c, lado) {                         // lo llama mejoras.js cada vez que cambia el cuadro o el zoom
@@ -178,9 +191,9 @@ window.Acumulado = (function () {
       firmas[i] = firma;
       g.clearLayers();
       lista.filter(q => q.dy).forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: 5, interactive: false, punto: true, q }).addTo(g));
-      lista.forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, 42), q })
+      lista.forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, Math.abs(q.dy) + q.m + 2), q })
         .bindTooltip(() => texto(q.e, q.s, h), Object.assign({ className: "rayo", pane: "fichas" },
-          map.latLngToContainerPoint([q.e.la, q.e.lo]).y < 170 ? { direction: "bottom", offset: [0, 14 + Math.max(q.dy, 0)] } : { direction: "top", offset: [0, -12 + Math.min(q.dy, 0)] }))
+          map.latLngToContainerPoint([q.e.la, q.e.lo]).y < 170 ? { direction: "bottom", offset: [0, q.m + 1 + Math.max(q.dy, 0)] } : { direction: "top", offset: [0, 1 - q.m + Math.min(q.dy, 0)] }))
         .addTo(g));
     });
   }
@@ -188,7 +201,7 @@ window.Acumulado = (function () {
     if (!ver || !datos) return;
     const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas);
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
-    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve));
+    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre));
   }
 
   // ---------------------------------------------------------------- Datos e inicio
