@@ -1,10 +1,17 @@
 /* Línea de tiempo, rayos, exportar imagen, video y GIF, y aviso. Lo demás sigue en index.html */
-#linea { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+#linea { position: relative; flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
 #linea button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 #linea #btnPlay { width: 48px; height: 48px; background: var(--acento); border-color: var(--acento); color: var(--sobre); }
 #linea #btnPlay:hover { filter: brightness(1.12); }
 #linea svg, #btnExportar svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 #linea #btnPlay svg { width: 24px; height: 24px; }
+/* x1 x2 x3, debajo de los tres botones */
+#velocidad { position: absolute; left: 0; bottom: 0; width: 144px; display: flex; justify-content: center; gap: 4px; }
+#linea #velocidad button { position: relative; width: 32px; height: 18px; border: 0; border-radius: 9px; background: none; color: var(--suave);
+  font-size: 11px; font-weight: 600; line-height: 1; }
+#linea #velocidad button::after { content: ""; position: absolute; inset: 0 -2px -8px; }   /* más fácil de tocar */
+#linea #velocidad button:hover { color: var(--texto); }
+#linea #velocidad button.activo { background: var(--boton); color: var(--texto); }
 
 #pista { position: relative; flex: 1; min-width: 0; margin-left: 8px; padding-top: 50px; }
 #pista #cuadro { display: block; width: 100%; height: 18px; margin: 0; }
@@ -73,6 +80,7 @@
   #pista { margin-left: 2px; }
   #linea { gap: 5px; }
   #linea button { width: 36px; height: 40px; }
+  #velocidad { width: 130px; }
 }
 
 /* Crédito del mapa y botón esperando datos */

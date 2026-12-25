@@ -144,6 +144,11 @@
           <button id="btnAnterior" title="Cuadro anterior" aria-label="Cuadro anterior"></button>
           <button id="btnPlay"></button>
           <button id="btnSiguiente" title="Cuadro siguiente" aria-label="Cuadro siguiente"></button>
+          <div id="velocidad" role="group" aria-label="Velocidad de la animación">
+            <button data-vel="1" class="activo" aria-pressed="true" title="Velocidad normal">x1</button>
+            <button data-vel="2" aria-pressed="false" title="El doble de rápido">x2</button>
+            <button data-vel="3" aria-pressed="false" title="El triple de rápido">x3</button>
+          </div>
           <div id="pista">
             <div id="burbuja"></div>
             <input type="range" id="cuadro" min="0" max="0" value="0" step="1" aria-label="Hora">
@@ -355,7 +360,14 @@
   function animar() {
     if (timer) return parar();
     Mejoras.icono(true);
-    timer = setInterval(() => { if (Paquetes.listo(cuadros[(indice + 1) % cuadros.length])) ir(indice + 1); }, 450);
+    arrancar();
+  }
+  let velocidad = 1;
+  function arrancar() {                                      // si el equipo no alcanza a dibujar un cuadro, lo espera
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (!Lluvia.ocupada() && Paquetes.listo(cuadros[(indice + 1) % cuadros.length])) ir(indice + 1);
+    }, 450 / velocidad);
   }
 
   // ---------- Controles ----------
@@ -364,6 +376,13 @@
   el("btnAnterior").onclick = () => { parar(); ir(indice - 1); };
   el("btnSiguiente").onclick = () => { parar(); ir(indice + 1); };
   el("btnPlay").onclick = animar;
+  el("velocidad").onclick = ev => {
+    const v = +ev.target.dataset.vel;
+    if (!v) return;
+    velocidad = v;
+    el("velocidad").querySelectorAll("button").forEach(b => { const si = +b.dataset.vel === v; b.classList.toggle("activo", si); b.setAttribute("aria-pressed", si); });
+    if (timer) arrancar();                                   // cambia al momento, sin detener la animación
+  };
   el("btnLado").onclick = () => { lado = !lado; aplicarModoVista(); };
   document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
     modo = this.dataset.modo;
