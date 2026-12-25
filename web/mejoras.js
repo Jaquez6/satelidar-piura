@@ -328,6 +328,16 @@ window.Mejoras = (function () {
     return pos;
   }
 
+  function nombrar(ctx, pos) {                               // ciudades
+    ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+    pos.ciudades.forEach(q => {
+      const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill();
+      ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
+      ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
+    });
+  }
+
   // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
   function componer(ctx, c, sat, lluvia, pos, e, tramo) {
     const W = LADO, H = pos.alturaTotal;
@@ -357,13 +367,8 @@ window.Mejoras = (function () {
       lineas(window.LIMITES.pais, "rgba(11,15,20,.7)", 4); lineas(window.LIMITES.pais, "#fff", 1.6);
     }
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
-    ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle";
-    pos.ciudades.forEach(q => {
-      const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
-      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill();
-      ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
-      ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
-    });
+    if (!tramo) nombrar(ctx, pos);                           // en el video van al final, encima de las estelas
+    ctx.textBaseline = "middle";
     Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : []);
     if (verRayos) {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
@@ -385,7 +390,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.estelas && pos.estelas.length && Movimiento.textoImagen(pos.estelas), pos.tapado);
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.textoEstelas, pos.tapado);
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
@@ -438,13 +443,18 @@ window.Mejoras = (function () {
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const alto = ARRIBA + LADO + ABAJO, hoja = () => {
+    const caja = [0, ARRIBA, LADO, ARRIBA + LADO], conEstelas = Movimiento.paraVideo(lista, encuadre(), caja);
+    const alto = ARRIBA + LADO + ABAJO + (conEstelas ? 20 : 0), hoja = () => {      // 20: una línea más al pie, y el video necesita medidas pares
       const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
       l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
       x.scale(escala, escala); x.imageSmoothingQuality = "high";
       return x;
     };
     const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(alto, escala);
+    pos.textoEstelas = conEstelas && conEstelas.texto;
+    const nombres = hoja(); nombrar(nombres, pos);            // no cambian: se escriben una vez
+    let estelas = conEstelas;
+    const reiniciar = () => { estelas = Movimiento.paraVideo(lista, pos, caja); };
     let antes = hoja(), ahora = hoja(), iAntes = 0, iAhora = 0;
     const pintar = async i => {                              // compone el cuadro i; el anterior queda guardado para el fundido
       const c = lista[i];
@@ -454,7 +464,14 @@ window.Mejoras = (function () {
     };
     // Fundido entre los dos últimos cuadros (a: 0 = anterior, 1 = nuevo). No inventa lluvia ni movimiento: solo mezcla dos
     // cuadros reales ya compuestos, así que cuesta una copia. La hora no se mezcla (se leería doble): cambia a la mitad.
-    const fundir = a => {
+    const fundir = (a, t) => {
+      mezclar(a);
+      ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, LADO); ctx.clip();
+      if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
+      ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
+      ctx.restore();
+    };
+    const mezclar = a => {
       const W = LADO, y = ARRIBA + LADO, f = j => Date.parse(lista[j].radar_utc);
       ctx.drawImage((a < .5 ? antes : ahora).canvas, 0, 0, W, alto);
       if (a >= 1) return;
@@ -466,16 +483,16 @@ window.Mejoras = (function () {
       ctx.fillStyle = "#1a212b"; ctx.fillRect(0, y, W, 44);  // la barra avanza de forma continua
       lineaDeTiempo(ctx, f(iAntes) + (f(iAhora) - f(iAntes)) * a, tramo);
     };
-    return { lista, lienzo, ctx, pintar, fundir, fin, modo: e.modo };
+    return { lista, lienzo, ctx, pintar, fundir, reiniciar, fin, modo: e.modo };
   }
 
   // Video MP4 (H.264) con el codificador del propio equipo. Más nítido que el GIF y con todos los colores.
   const FPS = 30, PASOS = 6, FINAL = 15;                    // cada cuadro toma 0,2 s, todo en fundido, y el último queda 0,5 s
   const suave = a => a * a * (3 - 2 * a);                    // el fundido arranca y termina despacio
-  async function codecDeVideo() {                            // null = este equipo no puede crear el video
+  async function codecDeVideo(alto) {                        // null = este equipo no puede crear el video
     if (!window.VideoEncoder || !window.VideoFrame) return null;
     for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
-      const c = { codec, width: LADO * ESCALA_VIDEO, height: (ARRIBA + LADO + ABAJO) * ESCALA_VIDEO, bitrate: 4e6, framerate: FPS, avc: { format: "avc" } };
+      const c = { codec, width: LADO * ESCALA_VIDEO, height: alto || (ARRIBA + LADO + ABAJO) * ESCALA_VIDEO, bitrate: 4e6, framerate: FPS, avc: { format: "avc" } };
       try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch (e) { /* se prueba el siguiente */ }
     }
     return null;
@@ -486,9 +503,9 @@ window.Mejoras = (function () {
     document.head.appendChild(t);
   });
   async function crearVideo(horas, progreso) {
-    const mia = ++generacion, config = await codecDeVideo();
+    const mia = ++generacion, [q] = await Promise.all([prepararCuadros(horas, ESCALA_VIDEO), cargarMuxer()]);
+    const config = await codecDeVideo(q.lienzo.height);
     if (!config) throw new Error("Este equipo no puede crear video");
-    const [q] = await Promise.all([prepararCuadros(horas, ESCALA_VIDEO), cargarMuxer()]);
     const { Muxer, ArrayBufferTarget } = window.Mp4Muxer;
     const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: "in-memory",
       video: { codec: "avc", width: config.width, height: config.height, frameRate: FPS } });
@@ -502,7 +519,7 @@ window.Mejoras = (function () {
         for (let k = 1; k <= total; k++, n++) {
           if (mia !== generacion) return null;               // se cerró la ventana o se pidió otro
           if (falla) throw falla;
-          if (!i || k <= PASOS) q.fundir(i ? suave(k / PASOS) : 1);
+          q.fundir(i && k < PASOS ? suave(k / PASOS) : 1, n / FPS);      // en la pausa final las estelas siguen
           const f = new VideoFrame(q.lienzo, { timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
           cod.encode(f, { keyFrame: n % (2 * FPS) === 0 }); f.close();
           while (cod.encodeQueueSize > 6 && !falla) await new Promise(r => setTimeout(r, 5));
@@ -521,11 +538,12 @@ window.Mejoras = (function () {
   const PASOS_GIF = 3, TIEMPO_GIF = 70, CASI_IGUAL = 24;                      // un cuadro del radar = 3 del GIF de 0,07 s
   async function crearGif(horas, progreso) {
     const mia = ++generacion, G = window.gifenc;
-    const { lista, lienzo, ctx, pintar: componerCuadro, fundir, fin, modo } = await prepararCuadros(horas, 1, { willReadFrequently: true });
-    const leer = a => { fundir(a); return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data; };
+    const { lista, lienzo, ctx, pintar: componerCuadro, fundir, reiniciar, fin, modo } = await prepararCuadros(horas, 1, { willReadFrequently: true });
+    const leer = (a, t) => { fundir(a, t); return ctx.getImageData(0, 0, lienzo.width, lienzo.height).data; };
     // Una sola paleta para todo el GIF, tomada de tres cuadros: evita parpadeos de color. El del medio va a mitad de fundido.
     const muestras = [...new Set([0, lista.length >> 1, lista.length - 1])], junto = [];
-    for (const i of muestras) { await componerCuadro(i); junto.push(leer(junto.length === 1 ? .5 : 1)); }
+    for (const i of muestras) { await componerCuadro(i); reiniciar(); junto.push(leer(junto.length === 1 ? .5 : 1, 0)); }
+    reiniciar();
     const todo = new Uint8Array(junto.reduce((a, d) => a + d.length, 0));
     junto.reduce((a, d) => (todo.set(d, a), a + d.length), 0);
     // Los tonos de las nubes van fijos en la paleta para que el degradado no cambie de color
@@ -570,12 +588,12 @@ window.Mejoras = (function () {
     for (let a = 0; a < vacio; a++) for (let b = 0; b < vacio; b++)
       parecidos[a * vacio + b] = (pr[a] - pr[b]) ** 2 + (pv[a] - pv[b]) ** 2 + (pa[a] - pa[b]) ** 2 <= CASI_IGUAL ** 2 ? 1 : 0;
     const gif = G.GIFEncoder();
-    let previo = null;
+    let previo = null, n = 0;
     for (let i = 0; i < lista.length; i++) {
       await componerCuadro(i);
       for (let k = i ? 1 : PASOS_GIF; k <= PASOS_GIF; k++) {
         if (mia !== generacion) return null;                 // se cerró la ventana o se pidió otro
-        const idx = indexar(leer(k / PASOS_GIF));
+        const idx = indexar(leer(k / PASOS_GIF, n++ * TIEMPO_GIF / 1000));
         if (previo && k < PASOS_GIF) for (let p = 0; p < idx.length; p++) if (parecidos[idx[p] * vacio + previo[p]]) idx[p] = previo[p];
         const entero = idx.slice();
         if (previo) for (let p = 0; p < idx.length; p++) if (idx[p] === previo[p]) idx[p] = vacio;
@@ -601,7 +619,7 @@ window.Mejoras = (function () {
     const alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17) + (estelas.length ? 17 : 0);
     const pos = await prepararMapa(alto, ESCALA_IMAGEN), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = alto * ESCALA_IMAGEN;
-    pos.estelas = estelas;
+    pos.estelas = estelas; pos.textoEstelas = Movimiento.textoImagen(estelas);
     const ctx = lienzo.getContext("2d");
     ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
     const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);

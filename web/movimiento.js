@@ -97,9 +97,61 @@ window.Movimiento = (function () {
       : punto(ctx, s[0], s[1], Math.min(2.6, 1.6 + .4 * acerc), .9));
     ctx.globalAlpha = 1;
   }
-  function textoImagen(lista) {
-    return [lista.some(s => s.length > 2) && "Estelas: rumbo de la lluvia en los últimos 45 min (larga = rápida)",
-      lista.some(s => s.length === 2) && "Puntos: lluvia casi quieta"].filter(Boolean).join(" · ");
+  const textoPie = (hayEstelas, hayPuntos) => [hayEstelas && "Estelas: rumbo de la lluvia en los últimos 45 min (larga = rápida)",
+    hayPuntos && "Puntos: lluvia casi quieta"].filter(Boolean).join(" · ");
+  const textoImagen = lista => textoPie(lista.some(s => s.length > 2), lista.some(s => s.length === 2));
+
+  // Para el video y el GIF. Cada estela nace en el borde de la lluvia de ese momento y sigue viva durante varios cuadros,
+  // así que no parpadean al cambiar de cuadro y se ve a la lluvia avanzar detrás. Solo usa lo medido hasta ese cuadro.
+  // Vacío (null) si el botón está apagado o si en esas horas no hubo nada que mostrar.
+  function paraVideo(lista, pos, caja) {
+    if (!ver || +document.getElementById("opRad").value === 0) return null;
+    const DURA = 1.3, f = Math.min(6, 2 ** pos.acerc), dentro = q => q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3];
+    const cuna = new Map();                         // de dónde puede nacer algo en cada cuadro, y cuántas a la vez
+    lista.forEach(c => {
+      const l = c.radar_limites, g = [], fijos = [];
+      if (l) for (const [vx, vy, p] of (window.MOVIMIENTO || {})[c.radar_utc] || []) {
+        const v = Math.hypot(vx, vy), t = tramo(v), ux = vx / v, uy = vy / v, bordes = [];
+        if (!v) continue;
+        for (let i = 0; i < p.length; i += 2) {
+          const q = pos(l.norte - (p[i + 1] + .5 + uy) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux) / MALLA * (l.este - l.oeste));
+          if (dentro(q)) bordes.push(q);
+        }
+        if (bordes.length) g.push({ bordes, ux, uy, t, n: Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)), bordes.length * 3) });
+      }
+      if (l) for (const p of quietasDe(c)) for (let i = 0; i < p.length; i += 2) { const q = pos(...lugar(l, p[i], p[i + 1])); if (dentro(q)) fijos.push(q); }
+      const suma = g.reduce((a, m) => a + m.n, 0), k = Math.min(1, MAX_TOTAL / (suma || 1));
+      cuna.set(c, { g: g.map(m => ({ ...m, n: m.n * k })), fijos });
+    });
+    const todas = [...cuna.values()], texto = textoPie(todas.some(m => m.g.length), todas.some(m => m.fijos.length));
+    if (!texto) return null;
+    const vivas = [], al = a => a[Math.floor(Math.random() * a.length)], corrido = 600 / MALLA * f * .5;
+    let antes = null;
+    const nacen = (c, s, edad) => {                 // en s segundos nacen las justas para que siempre haya las mismas
+      const cuantas = n => { const x = n * s / DURA; return Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); }, m = cuna.get(c);
+      m.g.forEach(g => { for (let i = cuantas(g.n); i > 0; i--) {
+        const q = al(g.bordes), r = () => (Math.random() - .5) * corrido;
+        vivas.push({ x: q[0] + r(), y: q[1] + r(), ux: g.ux, uy: g.uy, largo: g.t[1] * f, avance: g.t[2] * f, edad: edad() });
+      } });
+      for (let i = cuantas(m.fijos.length * .8); i > 0; i--) { const q = al(m.fijos); vivas.push({ x: q[0], y: q[1], largo: 0, edad: edad() }); }
+    };
+    return { texto,
+      dibujar(ctx, c, t) {                          // t: segundo del video
+        if (antes === null) nacen(c, DURA, () => Math.random() * DURA);      // arranca con las estelas ya repartidas
+        else { const s = Math.max(0, t - antes); vivas.forEach(q => { q.edad += s; }); nacen(c, s, () => Math.random() * s); }
+        antes = t;
+        for (let i = vivas.length - 1; i >= 0; i--) if (vivas[i].edad >= DURA) vivas.splice(i, 1);
+        const grosor = Math.min(2.8, 1.5 + .6 * pos.acerc);
+        ctx.fillStyle = "#e1f4ff";
+        vivas.forEach(q => {
+          const e = q.edad / DURA, alfa = Math.min(1, Math.sin(Math.PI * e) * 1.4);
+          if (!q.largo) return punto(ctx, q.x, q.y, Math.min(2.6, 1.6 + .4 * pos.acerc), alfa * .9);
+          ctx.globalAlpha = 1;
+          const a = q.avance * q.edad;              // crece al nacer y avanza un poco más rápido que la lluvia
+          trazar(ctx, q.x + q.ux * (a + q.largo * .5), q.y + q.uy * (a + q.largo * .5), q.ux, q.uy, q.largo * Math.min(1, .4 + e * 2.5), alfa, grosor, .8);
+        });
+        ctx.globalAlpha = 1;
+      } };
   }
 
   function limpiar(k) { k.ctx.setTransform(1, 0, 0, 1, 0, 0); k.ctx.clearRect(0, 0, k.lienzo.width, k.lienzo.height); }
@@ -168,11 +220,11 @@ window.Movimiento = (function () {
     l.innerHTML = "<h3>Movimiento · radar</h3>" + TRAMOS.map(t => '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>' + t[3] + "</b><span>" + t[4] + "</span></div>").join("") +
       '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>Casi quieta</b><span>puntos que laten</span></div>' +
       '<p class="nota" style="margin-top:4px">Las estelas salen por el lado hacia donde se movió la lluvia en los últimos 45 minutos. No indican hasta dónde llegará ni si seguirá lloviendo. Los puntos rodean la lluvia que casi no se mueve: puede seguir cayendo en la misma zona. ' +
-      "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir.</p>";
+      "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir; en la imagen, el video y el GIF sí salen.</p>";
     document.getElementById("clases").after(l);
     l.querySelectorAll("canvas").forEach((q, i) => { const x = q.getContext("2d"); x.scale(2, 2);
       if (!TRAMOS[i]) { x.fillStyle = "#e1f4ff"; [[9, 7, 1], [18, 13, .5], [27, 7, .8]].forEach(p => punto(x, p[0], p[1], 1.6, p[2])); return; }
       trazar(x, 18 + TRAMOS[i][1] / 2, 10, 1, 0, TRAMOS[i][1], 1); });
   }
-  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen, textoImagen };
+  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen, textoImagen, paraVideo };
 })();
