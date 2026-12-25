@@ -281,7 +281,8 @@ window.Mejoras = (function () {
   // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
   // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
   const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
-  const SITIO = "lluvia.pe";                                 // lo que se lee en la imagen, el video y el GIF
+  const ALTO_MARCA = 21, ANCHO_MARCA = ALTO_MARCA * 2615 / 590;   // el logo en la imagen, el video y el GIF: el mismo dibujo de la cabecera
+  let marca = null;
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
     const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); Paquetes.pedir(url, u => { i.src = u; });
@@ -377,17 +378,18 @@ window.Mejoras = (function () {
     ctx.restore();
 
     // Cabecera: marca y hora
-    ctx.fillStyle = "#1a212b"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
-    ctx.fillStyle = "#e8edf3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
+    ctx.fillStyle = "#1c1c1c"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
+    ctx.fillStyle = "#efefef"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
     ctx.fillText(document.title, 16, 25);
-    ctx.fillStyle = "#ffe45c"; ctx.font = "700 13px system-ui, sans-serif"; ctx.fillText(SITIO, 16, 47);
+    marca = marca || new Path2D(document.getElementById("marca").getAttribute("d"));
+    ctx.save(); ctx.translate(16, 37); ctx.scale(ALTO_MARCA / 590, ALTO_MARCA / 590); ctx.fillStyle = "#fff"; ctx.fill(marca, "evenodd"); ctx.restore();
     if (pos.zona) {
-      const x = 16 + ctx.measureText(SITIO).width;
-      ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(" · " + pos.zona, x, 47);
+      const x = 16 + ANCHO_MARCA;
+      ctx.fillStyle = "#a6a6a6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(" · " + pos.zona, x, 47);
     }
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
-    ctx.fillStyle = "#9aa7b6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
+    ctx.fillStyle = "#a6a6a6"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
     pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.textoEstelas, pos.tapado);
@@ -397,16 +399,16 @@ window.Mejoras = (function () {
   function lineaDeTiempo(ctx, ahora, tramo) {
     const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
-    barra(lx + lw, "#364252"); barra(en(ahora), "#4fa3ff");
-    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#9aa7b6";
+    barra(lx + lw, "#444444"); barra(en(ahora), "#e0e0e0");
+    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#a6a6a6";
     ctx.textAlign = "left"; ctx.fillText(hora(ini), lx - 3, ly + 19);
     ctx.textAlign = "right"; ctx.fillText(hora(fin), lx + lw + 3, ly + 19);
     ctx.textAlign = "center";
     const cada = fin - ini > 4500000 ? 3600000 : 1800000;    // horas en punto (o medias, si dura poco)
     for (let f = Math.ceil(ini / cada) * cada; f < fin; f += cada) {
       const x = en(f);
-      ctx.fillStyle = "#c8d2de"; ctx.fillRect(x - 1, ly - 3, 2, 6);
-      if (x > lx + 95 && x < lx + lw - 95) { ctx.fillStyle = "#9aa7b6"; ctx.fillText(hora(f), x, ly + 19); }
+      ctx.fillStyle = "#cfcfcf"; ctx.fillRect(x - 1, ly - 3, 2, 6);
+      if (x > lx + 95 && x < lx + lw - 95) { ctx.fillStyle = "#a6a6a6"; ctx.fillText(hora(f), x, ly + 19); }
     }
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(en(ahora), ly, 7, 0, 7); ctx.fill();
   }
@@ -417,15 +419,15 @@ window.Mejoras = (function () {
     let x = 16;
     CLASES.forEach(k => {
       ctx.fillStyle = k[1]; ctx.fillRect(x, y + 17, 16, 12);
-      ctx.fillStyle = "#e8edf3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
+      ctx.fillStyle = "#efefef"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
     });
-    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#e8edf3"; ctx.fillText("Rayos", x + 17, y + 24); x += 17 + ctx.measureText("Rayos").width + 14; }
+    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#efefef"; ctx.fillText("Rayos", x + 17, y + 24); x += 17 + ctx.measureText("Rayos").width + 14; }
     if (tapado) {                                            // si no entra el nombre completo, va el corto
       const t = x + 21 + ctx.measureText("Radar tapado").width <= LADO - 8 ? "Radar tapado" : "Tapado";
       ctx.save(); ctx.translate(x, y + 17); ctx.beginPath(); ctx.rect(0, 0, 16, 12); ctx.clip(); Mapa.muestraSombra(ctx, 16, 12); ctx.restore();
-      ctx.fillStyle = "#e8edf3"; ctx.fillText(t, x + 21, y + 24);
+      ctx.fillStyle = "#efefef"; ctx.fillText(t, x + 21, y + 24);
     }
-    ctx.fillStyle = "#9aa7b6"; ctx.font = "12px system-ui, sans-serif";
+    ctx.fillStyle = "#a6a6a6"; ctx.font = "12px system-ui, sans-serif";
     if (explicar && Acumulado.visible()) {
       ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
     }
@@ -480,7 +482,7 @@ window.Mejoras = (function () {
       ctx.drawImage(antes.canvas, 0, 0, W, alto);
       ctx.globalAlpha = a; ctx.drawImage(ahora.canvas, 0, 0, W, alto);
       ctx.restore();
-      ctx.fillStyle = "#1a212b"; ctx.fillRect(0, y, W, 44);  // la barra avanza de forma continua
+      ctx.fillStyle = "#1c1c1c"; ctx.fillRect(0, y, W, 44);  // la barra avanza de forma continua
       lineaDeTiempo(ctx, f(iAntes) + (f(iAhora) - f(iAntes)) * a, tramo);
     };
     return { lista, lienzo, ctx, pintar, fundir, reiniciar, fin, modo: e.modo };
@@ -751,7 +753,7 @@ window.Mejoras = (function () {
     const [bDatos, bContacto] = pie.querySelectorAll("button");
     bDatos.onclick = () => d.showModal();
 
-    const correo = ["contacto", SITIO].join("@");             // armado aquí para que no lo recojan tan fácil los programas de spam
+    const correo = ["contacto", "lluvia.pe"].join("@");             // armado aquí para que no lo recojan tan fácil los programas de spam
     const k = ventana("<h2>Contacto</h2>" +
       '<p>¿Viste un error o tienes una sugerencia? Escribe a <a href="mailto:' + correo + '"><b>' + correo + "</b></a>.</p>" +
       "<p>Es un proyecto personal, así que la respuesta puede tardar.</p>" +

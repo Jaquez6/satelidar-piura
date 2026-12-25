@@ -56,7 +56,7 @@ window.Cabecera = (function () {
   const LUNA = "M20.500 14.700A9 9 0 0 1 9.300 3.500a9 9 0 1 0 11.200 11.200z";
   function tema(claro, guardar) {
     document.documentElement.dataset.tema = claro ? "claro" : "oscuro";
-    document.querySelector("meta[name=theme-color]").content = claro ? "#ffffff" : "#1a212b";
+    document.querySelector("meta[name=theme-color]").content = claro ? "#ffffff" : "#1c1c1c";
     const b = el("btnTema");                                // muestra a qué modo cambia
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (claro ? LUNA : SOL) + '"/></svg>';
     b.title = claro ? "Cambiar a modo oscuro" : "Cambiar a modo claro"; b.setAttribute("aria-label", b.title);

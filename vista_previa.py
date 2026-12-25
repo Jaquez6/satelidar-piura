@@ -43,15 +43,6 @@ def _recorte(contenido, lim, filtro):
     return im.resize((ANCHO, ALTO), filtro, box=caja)
 
 
-def _logo(d, x, y, celda):
-    colores = {"V": (140, 230, 60), "A": (255, 224, 0), "N": (255, 140, 0)}
-    for j, fila in enumerate(["..V..", ".VVV.", "VAAAV", "VANAV", "VAAAV", ".VVV."]):
-        for i, c in enumerate(fila):
-            if c in colores:
-                a, b = x + i * (celda + 1), y + j * (celda + 1)
-                d.rectangle((a, b, a + celda - 1, b + celda - 1), fill=colores[c])
-
-
 def _hora(utc):
     t = datetime.fromisoformat(utc).astimezone(LIMA)
     return (f"{t.hour % 12 or 12}:{t.minute:02d} {'a' if t.hour < 12 else 'p'}. m.",
@@ -86,13 +77,14 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     # Recuadro con el nombre y la hora, sobre el mar
     hora, dia = _hora(radar_utc)
     capa = Image.new("RGBA", im.size)
-    ImageDraw.Draw(capa).rounded_rectangle((24, 24, 374, 262), 18, fill=(16, 21, 28, 225))
+    ImageDraw.Draw(capa).rounded_rectangle((24, 24, 374, 262), 18, fill=(9, 38, 30, 166))
     im.alpha_composite(capa)
     d = ImageDraw.Draw(im)
-    _logo(d, 46, 46, 10)
-    d.text((116, 78), "lluvia.pe", font=_letra(52), fill="white", anchor="lm")
-    d.text((46, 166), hora, font=_letra(60), fill=(255, 224, 0), anchor="lm")
-    d.text((46, 222), dia, font=_letra(32), fill=(232, 237, 243), anchor="lm")
+    marca = Image.open(RAIZ / "fuentes" / "marca.png").convert("RGBA")
+    marca = marca.resize((306, round(306 * marca.height / marca.width)), Image.Resampling.LANCZOS)
+    im.alpha_composite(marca, (46, 44))
+    d.text((46, 166), hora, font=_letra(60), fill=(255, 255, 255), anchor="lm")
+    d.text((46, 222), dia, font=_letra(32), fill=(245, 234, 214), anchor="lm")
 
     pie = "Radar de Senamhi y satélite GOES-19 · No es un aviso oficial"
     d.text((28, ALTO - 26), pie, font=_letra(20), fill=(200, 210, 222), anchor="lm",

@@ -28,7 +28,7 @@
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icono/pestana.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icono/celular.png">
-<meta name="theme-color" content="#1a212b">
+<meta name="theme-color" content="#1c1c1c">
 <!-- Vista previa al compartir. La imagen la arma vista_previa.py; la dirección debe ir completa. -->
 <link rel="canonical" href="https://lluvia.pe/">
 <meta property="og:url" content="https://lluvia.pe/">
@@ -45,12 +45,12 @@
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="mejoras.css">
 <style>
-  :root { --fondo:#10151c; --panel:#1a212b; --borde:#2b3542; --texto:#e8edf3; --suave:#9aa7b6; --acento:#4fa3ff;
-    --sobre:#04101f; --boton:#263243; --boton2:#2f3d52; --alerta:#ffb454; --rayo:#ffe45c; --caja:#141b24; --frio:#7cc0ff; --calor:#ff9d6b;
-    --bur:#e8edf3; --bur-texto:#10151c; --bur-suave:#46525f; --foco:#fff; color-scheme: dark; }
-  :root[data-tema="claro"] { --fondo:#eef2f6; --panel:#ffffff; --borde:#d3dbe4; --texto:#1b2530; --suave:#566474; --acento:#1c6fd0;
-    --sobre:#ffffff; --boton:#edf1f5; --boton2:#dfe6ed; --alerta:#9a5200; --rayo:#c99700; --caja:#f4f7fa; --frio:#1766b8; --calor:#c2410c;
-    --bur:#223040; --bur-texto:#ffffff; --bur-suave:#c3cedb; --foco:#1b2530; color-scheme: light; }
+  :root { --fondo:#121212; --panel:#1c1c1c; --borde:#333333; --texto:#efefef; --suave:#a6a6a6; --acento:#e6e6e6; --vivo:#d0d0d0; --marca:#ffffff;
+    --sobre:#161616; --boton:#2a2a2a; --boton2:#363636; --alerta:#ffb454; --rayo:#ffe45c; --caja:#171717; --frio:#7cc0ff; --calor:#ff9d6b;
+    --bur:#ededed; --bur-texto:#161616; --bur-suave:#555555; --foco:#fff; color-scheme: dark; }
+  :root[data-tema="claro"] { --fondo:#f3f3f3; --panel:#ffffff; --borde:#dadada; --texto:#1c1c1c; --suave:#606060; --acento:#262626; --vivo:#262626; --marca:#1a1a1a;
+    --sobre:#ffffff; --boton:#efefef; --boton2:#e3e3e3; --alerta:#9a5200; --rayo:#c99700; --caja:#f7f7f7; --frio:#1766b8; --calor:#c2410c;
+    --bur:#262626; --bur-texto:#ffffff; --bur-suave:#c8c8c8; --foco:#1c1c1c; color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--fondo); color: var(--texto);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -58,13 +58,13 @@
 
   header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; padding: 10px 16px;
     background: var(--panel); border-bottom: 1px solid var(--borde); }
-  header h1 { font-size: 19px; line-height: 1.2; margin: 0; font-weight: 700; }
-  header h1 img { width: 24px; height: 24px; margin-right: 4px; vertical-align: -3px; }
+  header h1 { margin: 0; align-self: center; }
+  header h1 svg { display: block; height: 26px; width: 115px; fill: var(--marca); }
   #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
   #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
   #estado { color: var(--alerta); font-size: 12px; }
   #cargando { position: absolute; z-index: 900; top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 9px;
-    background: rgba(16,21,28,.92); color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; opacity: 0; }
+    background: rgba(22,22,22,.92); color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; opacity: 0; }
   #cargando.ver { opacity: 1; transition: opacity .2s .7s; }   /* espera un poco: si llega rápido, ni aparece */
   #cab { display: flex; align-items: center; gap: 16px; margin-left: auto; align-self: center; }
   #clima, #reloj { display: flex; align-items: baseline; gap: 7px; color: var(--suave); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -99,7 +99,7 @@
   button:hover { background: var(--boton2); }
   button.activo { background: var(--acento); border-color: var(--acento); color: var(--sobre); }
   button:disabled { opacity: .45; cursor: default; }
-  input[type=range] { accent-color: var(--acento); }
+  input[type=range] { accent-color: var(--vivo); }
   #cuadro { width: min(36vw, 340px); }
 
   #panel { background: var(--panel); border-left: 1px solid var(--borde); padding: 14px 16px; overflow-y: auto; }
@@ -111,7 +111,7 @@
   .clase i { display: block; width: 36px; height: 20px; border-radius: 4px; border: 2px solid #050508; flex: none; }
   .clase b { font-size: 14px; }
   .clase span { margin-left: auto; color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; }
-  #dato { margin-top: 16px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: 10px; background: var(--caja); }
+  #dato { margin-top: 16px; padding: 12px 14px; border: 2px solid var(--vivo); border-radius: 10px; background: var(--caja); }
   #dato small { display: block; color: var(--suave); font-size: 11px; margin-top: 6px; line-height: 1.35; }
   #dato .grande { font-size: 15px; font-weight: 700; line-height: 1.35; }
   .nota { color: var(--suave); font-size: 11px; line-height: 1.4; margin-top: 14px; }
@@ -141,7 +141,7 @@
 <body>
 <div id="app">
   <header>
-    <h1><img src="icono/logo.svg" alt="">lluvia.pe</h1>
+    <h1><svg viewBox="0 0 2615 590" role="img" aria-label="lluvia.pe"><path id="marca" fill-rule="evenodd" d="M322 299C339 372 299 446 229 472C159 499 80 470 44 405C8 340 25 257 84 212L271 69L322 299ZM248 259 103 259 103 404 248 404 248 259ZM443 480V56H533V480H443ZM588 480V56H677V480H588ZM789 470Q759 454 742 426Q725 398 725 361V196H814V360Q814 374 819 385Q824 395 834 401Q844 407 858 407Q878 407 890 394Q902 382 902 360V196H991V360Q991 398 974 426Q957 454 927 470Q897 486 858 486Q819 486 789 470ZM1008 196H1104L1165 372L1226 196H1320L1200 480H1128L1008 196ZM1345 480V196H1434V480H1345ZM1345 77H1434V166H1345V77ZM1538 467Q1507 447 1489 414Q1471 381 1471 338Q1471 295 1489 262Q1507 229 1538 210Q1568 190 1607 190Q1636 190 1659 201Q1674 209 1686 220V196H1773V480H1686V457Q1674 468 1659 475Q1636 486 1607 486Q1568 486 1538 467ZM1672 386Q1689 367 1689 338Q1689 318 1681 303Q1673 288 1659 279Q1645 271 1626 271Q1607 271 1593 279Q1579 288 1570 303Q1562 318 1562 338Q1562 357 1570 373Q1578 388 1593 396Q1607 405 1626 405Q1654 405 1672 386ZM1847 471Q1831 455 1831 433Q1831 409 1847 394Q1862 378 1885 378Q1908 378 1923 394Q1938 409 1938 433Q1938 455 1923 471Q1908 486 1885 486Q1862 486 1847 471ZM2107 475Q2094 469 2084 461V600H1996V196H2085V216Q2095 208 2107 202Q2131 190 2159 190Q2199 190 2231 210Q2262 229 2280 262Q2298 295 2298 338Q2298 381 2280 414Q2262 447 2231 467Q2199 486 2159 486Q2131 486 2107 475ZM2176 396Q2191 388 2199 373Q2207 357 2207 338Q2207 318 2199 303Q2191 288 2176 279Q2162 271 2143 271Q2125 271 2110 279Q2096 288 2088 303Q2080 318 2080 338Q2080 357 2088 373Q2096 388 2110 396Q2125 405 2143 405Q2162 405 2176 396ZM2393 467Q2357 448 2337 415Q2316 381 2316 338Q2316 295 2337 262Q2357 228 2391 209Q2426 190 2469 190Q2511 190 2543 208Q2575 226 2594 258Q2612 290 2612 332Q2612 339 2611 348Q2610 356 2608 367L2405 368Q2407 375 2410 380Q2419 398 2435 408Q2452 418 2475 418Q2496 418 2513 410Q2530 403 2542 388L2592 437Q2570 462 2541 474Q2511 486 2475 486Q2429 486 2393 467ZM2405 306 2529 306Q2527 298 2524 291Q2517 275 2503 267Q2489 258 2469 258Q2448 258 2433 268Q2417 277 2409 295Q2406 300 2405 306Z"/></svg></h1>
     <div id="hora">—</div>
     <div id="estado"></div>
     <div id="cab"><button id="clima" aria-expanded="false" hidden></button><div id="detalle" role="status" hidden></div><div id="reloj"></div><button id="btnTema"></button></div>
