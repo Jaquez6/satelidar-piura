@@ -244,7 +244,7 @@ window.Mapa = (function () {
   return { Capa, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
-/* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar, con un contorno negro. Los colores ya vienen en la imagen
+/* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar, con un contorno sutil. Los colores ya vienen en la imagen
    (TONOS, en procesar_cuadro.py: uno por nivel). CLASES son las cinco categorías de la leyenda, que usan la
    página, la imagen, el video y el GIF; si cambia un color, hay que cambiarlo en los dos sitios. */
 window.Lluvia = (function () {
@@ -258,13 +258,13 @@ window.Lluvia = (function () {
   ];
   const css = k => "rgb(" + k.color.join(",") + ")";
 
-  // Contorno negro que separa la lluvia de las nubes, en píxeles de pantalla. Mide lo mismo con cualquier acercamiento.
+  // Contorno que separa la lluvia de las nubes: [grosor en píxeles de pantalla, fuerza]. Translúcido, para que sea sutil.
   // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
-  const CONTORNO = { azul: .6, gris: .6, senamhi: 1.1 };
+  const CONTORNO = { azul: [.6, .4], gris: [.6, .4], senamhi: [1.1, .56] };
   // De lejos los puntos son más chicos que el propio contorno y se vería sucio: aparece poco a poco al acercarse
-  function fuerza(punto) {                             // punto: cuánto mide en pantalla un punto del radar. 0: no se dibuja
-    const k = Math.min(1, Math.max(0, (punto - .9) / 1.6));
-    return k * k;
+  function fuerza(punto, tope) {                       // punto: cuánto mide en pantalla un punto del radar. 0: no se dibuja
+    const f = tope * Math.min(1, (punto - 1) / 5);
+    return f < .03 ? 0 : f;
   }
   const siluetas = new WeakMap();                      // la lluvia de cada imagen en negro: se arma una vez y sirve al mover el mapa
   function silueta(im) {
@@ -281,7 +281,7 @@ window.Lluvia = (function () {
   // Dibuja la imagen del radar en (x, y, w, h) de ctx, con puntos nítidos al acercarse y su contorno: la silueta
   // negra corrida hacia las cuatro esquinas y, encima, la lluvia. Se repite cada vez que se mueve el mapa: que sea liviano.
   function dibujar(ctx, im, x, y, w, h, modo) {
-    const t = ctx.getTransform(), alfa = ctx.globalAlpha, f = fuerza(w / im.naturalWidth);
+    const t = ctx.getTransform(), alfa = ctx.globalAlpha, [grosor, tope] = CONTORNO[modo] || CONTORNO.azul, f = fuerza(w / im.naturalWidth, tope);
     let d = ctx;
     if (alfa < 1 && f) {                               // se arma aparte, para que el negro no se vea a través de la lluvia
       const c = document.createElement("canvas"); c.width = ctx.canvas.width; c.height = ctx.canvas.height;
@@ -289,7 +289,7 @@ window.Lluvia = (function () {
     }
     d.save();
     if (f) {
-      const s = silueta(im), g = Math.max(1, Math.round((CONTORNO[modo] || .6) * t.a)) / t.a;
+      const s = silueta(im), g = Math.max(1, Math.round(grosor * t.a)) / t.a;
       d.imageSmoothingEnabled = false; d.globalAlpha = f;
       for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(s, x + i, y + j, w, h);
       d.globalAlpha = 1;
