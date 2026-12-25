@@ -28,7 +28,7 @@
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icono/pestana.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icono/celular.png">
-<meta name="theme-color" content="#1c1c1c">
+<meta name="theme-color" content="#0b0f14">
 <!-- Vista previa al compartir. La imagen la arma vista_previa.py; la dirección debe ir completa. -->
 <link rel="canonical" href="https://lluvia.pe/">
 <meta property="og:url" content="https://lluvia.pe/">
@@ -45,10 +45,10 @@
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="mejoras.css">
 <style>
-  :root { --fondo:#121212; --panel:#1c1c1c; --borde:#333333; --texto:#efefef; --suave:#a6a6a6; --acento:#e6e6e6; --vivo:#d0d0d0; --marca:#ffffff;
-    --sobre:#161616; --boton:#2a2a2a; --boton2:#363636; --alerta:#ffb454; --rayo:#ffe45c; --caja:#171717; --frio:#7cc0ff; --calor:#ff9d6b;
-    --bur:#ededed; --bur-texto:#161616; --bur-suave:#555555; --foco:#fff; color-scheme: dark; }
-  :root[data-tema="claro"] { --fondo:#f3f3f3; --panel:#ffffff; --borde:#dadada; --texto:#1c1c1c; --suave:#606060; --acento:#262626; --vivo:#262626; --marca:#1a1a1a;
+  :root { --fondo:#0b0f14; --panel:#0b0f14; --borde:#28313a; --linea:#0b0f14; --texto:#ebeff3; --suave:#9ba5af; --acento:#e4e6e9; --vivo:#cdd1d6; --marca:#f5ead6; --gota:#5fbf98;
+    --sobre:#0b0f14; --boton:#1a2129; --boton2:#252e38; --alerta:#ffb454; --rayo:#ffe45c; --caja:#10161d; --frio:#7cc0ff; --calor:#ff9d6b;
+    --bur:#eceef0; --bur-texto:#0b0f14; --bur-suave:#50555c; --foco:#fff; color-scheme: dark; }
+  :root[data-tema="claro"] { --fondo:#f3f3f3; --panel:#ffffff; --borde:#dadada; --linea:#dadada; --texto:#1c1c1c; --suave:#606060; --acento:#262626; --vivo:#262626; --marca:#0f4c3a; --gota:#0f4c3a;
     --sobre:#ffffff; --boton:#efefef; --boton2:#e3e3e3; --alerta:#9a5200; --rayo:#c99700; --caja:#f7f7f7; --frio:#1766b8; --calor:#c2410c;
     --bur:#262626; --bur-texto:#ffffff; --bur-suave:#c8c8c8; --foco:#1c1c1c; color-scheme: light; }
   * { box-sizing: border-box; }
@@ -57,14 +57,15 @@
   #app { display: flex; flex-direction: column; height: 100%; }
 
   header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; padding: 10px 16px;
-    background: var(--panel); border-bottom: 1px solid var(--borde); }
+    background: var(--panel); border-bottom: 1px solid var(--linea); }
   header h1 { margin: 0; align-self: center; }
   header h1 svg { display: block; height: 26px; width: 115px; fill: var(--marca); }
+  #gota { fill: var(--gota); }
   #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
   #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
   #estado { color: var(--alerta); font-size: 12px; }
   #cargando { position: absolute; z-index: 900; top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 9px;
-    background: rgba(22,22,22,.92); color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; opacity: 0; }
+    background: rgba(21,23,27,.92); color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; opacity: 0; }
   #cargando.ver { opacity: 1; transition: opacity .2s .7s; }   /* espera un poco: si llega rápido, ni aparece */
   #cab { display: flex; align-items: center; gap: 16px; margin-left: auto; align-self: center; }
   #clima, #reloj { display: flex; align-items: baseline; gap: 7px; color: var(--suave); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -91,7 +92,7 @@
     background: rgba(16,21,28,.88); font-weight: 600; font-size: 13px; pointer-events: none; }
 
   .controles { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 14px;
-    background: var(--panel); border-top: 1px solid var(--borde); }
+    background: var(--panel); border-top: 1px solid var(--linea); }
   .grupo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .grupo > label { color: var(--suave); font-size: 12px; }
   button { background: var(--boton); color: var(--texto); border: 1px solid var(--borde); border-radius: 6px;
@@ -102,7 +103,7 @@
   input[type=range] { accent-color: var(--vivo); }
   #cuadro { width: min(36vw, 340px); }
 
-  #panel { background: var(--panel); border-left: 1px solid var(--borde); padding: 14px 16px; overflow-y: auto; }
+  #panel { background: var(--panel); border-left: 1px solid var(--linea); padding: 14px 16px; overflow-y: auto; }
   #panel h2 { font-size: 15px; margin: 0 0 10px; }
   #panel h3 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); margin: 16px 0 6px; }
   .barra { height: 14px; border-radius: 3px; border: 1px solid #0006; }
@@ -141,7 +142,7 @@
 <body>
 <div id="app">
   <header>
-    <h1><svg viewBox="0 0 2615 590" role="img" aria-label="lluvia.pe"><path id="marca" fill-rule="evenodd" d="M322 299C339 372 299 446 229 472C159 499 80 470 44 405C8 340 25 257 84 212L271 69L322 299ZM248 259 103 259 103 404 248 404 248 259ZM443 480V56H533V480H443ZM588 480V56H677V480H588ZM789 470Q759 454 742 426Q725 398 725 361V196H814V360Q814 374 819 385Q824 395 834 401Q844 407 858 407Q878 407 890 394Q902 382 902 360V196H991V360Q991 398 974 426Q957 454 927 470Q897 486 858 486Q819 486 789 470ZM1008 196H1104L1165 372L1226 196H1320L1200 480H1128L1008 196ZM1345 480V196H1434V480H1345ZM1345 77H1434V166H1345V77ZM1538 467Q1507 447 1489 414Q1471 381 1471 338Q1471 295 1489 262Q1507 229 1538 210Q1568 190 1607 190Q1636 190 1659 201Q1674 209 1686 220V196H1773V480H1686V457Q1674 468 1659 475Q1636 486 1607 486Q1568 486 1538 467ZM1672 386Q1689 367 1689 338Q1689 318 1681 303Q1673 288 1659 279Q1645 271 1626 271Q1607 271 1593 279Q1579 288 1570 303Q1562 318 1562 338Q1562 357 1570 373Q1578 388 1593 396Q1607 405 1626 405Q1654 405 1672 386ZM1847 471Q1831 455 1831 433Q1831 409 1847 394Q1862 378 1885 378Q1908 378 1923 394Q1938 409 1938 433Q1938 455 1923 471Q1908 486 1885 486Q1862 486 1847 471ZM2107 475Q2094 469 2084 461V600H1996V196H2085V216Q2095 208 2107 202Q2131 190 2159 190Q2199 190 2231 210Q2262 229 2280 262Q2298 295 2298 338Q2298 381 2280 414Q2262 447 2231 467Q2199 486 2159 486Q2131 486 2107 475ZM2176 396Q2191 388 2199 373Q2207 357 2207 338Q2207 318 2199 303Q2191 288 2176 279Q2162 271 2143 271Q2125 271 2110 279Q2096 288 2088 303Q2080 318 2080 338Q2080 357 2088 373Q2096 388 2110 396Q2125 405 2143 405Q2162 405 2176 396ZM2393 467Q2357 448 2337 415Q2316 381 2316 338Q2316 295 2337 262Q2357 228 2391 209Q2426 190 2469 190Q2511 190 2543 208Q2575 226 2594 258Q2612 290 2612 332Q2612 339 2611 348Q2610 356 2608 367L2405 368Q2407 375 2410 380Q2419 398 2435 408Q2452 418 2475 418Q2496 418 2513 410Q2530 403 2542 388L2592 437Q2570 462 2541 474Q2511 486 2475 486Q2429 486 2393 467ZM2405 306 2529 306Q2527 298 2524 291Q2517 275 2503 267Q2489 258 2469 258Q2448 258 2433 268Q2417 277 2409 295Q2406 300 2405 306Z"/></svg></h1>
+    <h1><svg viewBox="0 0 2615 590" role="img" aria-label="lluvia.pe"><path id="gota" fill-rule="evenodd" d="M322 299C339 372 299 446 229 472C159 499 80 470 44 405C8 340 25 257 84 212L271 69L322 299ZM248 259 103 259 103 404 248 404 248 259Z"/><path id="marca" fill-rule="evenodd" d="M443 480V56H533V480H443ZM588 480V56H677V480H588ZM789 470Q759 454 742 426Q725 398 725 361V196H814V360Q814 374 819 385Q824 395 834 401Q844 407 858 407Q878 407 890 394Q902 382 902 360V196H991V360Q991 398 974 426Q957 454 927 470Q897 486 858 486Q819 486 789 470ZM1008 196H1104L1165 372L1226 196H1320L1200 480H1128L1008 196ZM1345 480V196H1434V480H1345ZM1345 77H1434V166H1345V77ZM1538 467Q1507 447 1489 414Q1471 381 1471 338Q1471 295 1489 262Q1507 229 1538 210Q1568 190 1607 190Q1636 190 1659 201Q1674 209 1686 220V196H1773V480H1686V457Q1674 468 1659 475Q1636 486 1607 486Q1568 486 1538 467ZM1672 386Q1689 367 1689 338Q1689 318 1681 303Q1673 288 1659 279Q1645 271 1626 271Q1607 271 1593 279Q1579 288 1570 303Q1562 318 1562 338Q1562 357 1570 373Q1578 388 1593 396Q1607 405 1626 405Q1654 405 1672 386ZM1847 471Q1831 455 1831 433Q1831 409 1847 394Q1862 378 1885 378Q1908 378 1923 394Q1938 409 1938 433Q1938 455 1923 471Q1908 486 1885 486Q1862 486 1847 471ZM2107 475Q2094 469 2084 461V600H1996V196H2085V216Q2095 208 2107 202Q2131 190 2159 190Q2199 190 2231 210Q2262 229 2280 262Q2298 295 2298 338Q2298 381 2280 414Q2262 447 2231 467Q2199 486 2159 486Q2131 486 2107 475ZM2176 396Q2191 388 2199 373Q2207 357 2207 338Q2207 318 2199 303Q2191 288 2176 279Q2162 271 2143 271Q2125 271 2110 279Q2096 288 2088 303Q2080 318 2080 338Q2080 357 2088 373Q2096 388 2110 396Q2125 405 2143 405Q2162 405 2176 396ZM2393 467Q2357 448 2337 415Q2316 381 2316 338Q2316 295 2337 262Q2357 228 2391 209Q2426 190 2469 190Q2511 190 2543 208Q2575 226 2594 258Q2612 290 2612 332Q2612 339 2611 348Q2610 356 2608 367L2405 368Q2407 375 2410 380Q2419 398 2435 408Q2452 418 2475 418Q2496 418 2513 410Q2530 403 2542 388L2592 437Q2570 462 2541 474Q2511 486 2475 486Q2429 486 2393 467ZM2405 306 2529 306Q2527 298 2524 291Q2517 275 2503 267Q2489 258 2469 258Q2448 258 2433 268Q2417 277 2409 295Q2406 300 2405 306Z"/></svg></h1>
     <div id="hora">—</div>
     <div id="estado"></div>
     <div id="cab"><button id="clima" aria-expanded="false" hidden></button><div id="detalle" role="status" hidden></div><div id="reloj"></div><button id="btnTema"></button></div>
