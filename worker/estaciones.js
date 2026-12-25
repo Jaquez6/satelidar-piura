@@ -146,6 +146,6 @@ export async function actualizar(cron, env, ahora = Date.now()) {
   });
   const oficial = cron.startsWith("50") ? await traerOficial(previo.oficial, Object.values(TURNOS).flat(), ahora, UA) : previo.oficial || {};
   await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, oficial, estaciones }),
-    { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "no-cache" } });
+    { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });
   console.log(`Lluvia: ${turno.length - fallos} de ${turno.length} estaciones leídas.`);
 }

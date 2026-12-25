@@ -12,7 +12,9 @@
   "assets": {
     "directory": "./web"
   },
-  "triggers": { "crons": ["20 * * * *", "50 * * * *"] },
+  "triggers": { "crons": ["20 * * * *", "50 * * * *", "*/5 * * * *"] },
+  // Correo de los avisos. Solo puede escribir a direcciones ya verificadas en Cloudflare.
+  "send_email": [{ "name": "CORREO" }],
   "r2_buckets": [
     { "binding": "DATOS", "bucket_name": "satelidar-datos" }
   ]

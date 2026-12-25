@@ -2,11 +2,14 @@
 // La página (carpeta web/) la sirve Cloudflare directo como archivos estáticos;
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
 import { actualizar } from "./estaciones.js";
+import { vigilar } from "./vigilante.js";
 
 const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
-  async scheduled(evento, env) {               // cada hora: milímetros de las estaciones de Senamhi
+  async scheduled(evento, env) {
+    if (evento.cron.startsWith("*/5")) return vigilar(env);      // cada 5 min: avisa si hay mucha gente o un ataque
+    // cada hora: milímetros de las estaciones de Senamhi
     await actualizar(evento.cron, env);
   },
   async fetch(request, env) {

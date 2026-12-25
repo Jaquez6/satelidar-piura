@@ -12,10 +12,15 @@
   // Los datos salen directo del almacén (R2), sin pasar por el Worker: así no gastan su límite diario y aprovechan la caché
   // de Cloudflare. Si esa dirección falla, todo se pide a la propia página, como siempre. Fuera de lluvia.pe no se usa.
   window.DATOS = location.hostname === "lluvia.pe" ? "https://datos.lluvia.pe/" : "";
-  if (DATOS) {                                       // se pide desde ya; el minuto en la dirección evita ver datos viejos
-    window.ESTADO = DATOS + "datos/estado.js?t=" + Math.floor(Date.now() / 60000);
-    const l = document.createElement("link"); l.rel = "preload"; l.as = "script"; l.href = ESTADO; document.head.appendChild(l);
-  }
+  window.traerEstado = async () => {                 // la lista de cuadros. Se pide desde ya, mientras carga lo demás
+    for (const base of DATOS ? [DATOS, ""] : [""]) {
+      const r = await fetch(base + "datos/estado.js", { cache: "no-cache" }).catch(() => null);
+      if (r && r.ok) return r.text();
+      if (r && r.status === 429) break;
+    }
+    throw new Error("No llegaron los datos");
+  };
+  window.ESTADO = traerEstado(); ESTADO.catch(() => { /* se reintenta más abajo */ });
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lluvia en Piura · radar y satélite</title>
@@ -58,6 +63,9 @@
   #hora { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
   #hora small { color: var(--suave); font-weight: 400; margin-left: 6px; }
   #estado { color: var(--alerta); font-size: 12px; }
+  #cargando { position: absolute; z-index: 900; top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 9px;
+    background: rgba(16,21,28,.92); color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; opacity: 0; }
+  #cargando.ver { opacity: 1; transition: opacity .2s .7s; }   /* espera un poco: si llega rápido, ni aparece */
   #cab { display: flex; align-items: center; gap: 16px; margin-left: auto; align-self: center; }
   #clima, #reloj { display: flex; align-items: baseline; gap: 7px; color: var(--suave); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #clima[hidden] { display: none; }
@@ -74,7 +82,7 @@
 
   #cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
   #izq { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-  #mapas { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
+  #mapas { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
   #mapas.lado { grid-template-columns: 1fr 1fr; }
   .mapa { position: relative; min-height: 0; background: #0b0f14; color: #e8edf3; }   /* el mapa es oscuro en los dos temas */
   #mapaB { display: none; }
@@ -142,6 +150,7 @@
   <div id="cuerpo">
     <div id="izq">
       <div id="mapas">
+        <div id="cargando" role="status"></div>
         <div class="mapa" id="mapaA"><div class="titulo" id="tituloA" hidden>Satélite como lo muestra Senamhi</div>
           <button id="btnImagen" title="Compartir imagen" aria-label="Compartir imagen"></button></div>
         <div class="mapa" id="mapaB"><div class="titulo">Nubes + lluvia</div></div>
@@ -205,8 +214,6 @@
 
 <script src="lib/leaflet.js"></script>
 <script src="datos/limites.js"></script>
-<script>if (DATOS) document.write('<script src="' + ESTADO + '"><\/script>');</script>
-<script>window.CUADROS || document.write('<script src="datos/estado.js"><\/script>');   // sin DATOS, o si esa dirección falló</script>
 <script src="paquetes.js"></script>
 <script src="mapa.js"></script>
 <script src="lib/gifenc.js"></script>
@@ -313,6 +320,15 @@
       ' dBZ o más. Es aproximado: el radar no ve todo (cerros).</small>';
   }
 
+  // Mientras la lluvia no llega se dice, para que un mapa vacío no parezca cielo despejado
+  let sinDatos = 0;                                          // lecturas fallidas seguidas
+  function verCarga() {
+    const c = cuadros[indice], capa = lado ? B.radar : A.radar;
+    el("cargando").textContent = sinDatos > 3 ? "No llegan los datos de lluvia. Reintentando…" : "Cargando lluvia…";
+    el("cargando").classList.toggle("ver", !c || capa.lista !== c.radar);
+  }
+  Lluvia.alAbrir(verCarga);
+
   const RETRASO = 20;                                        // minutos; lo normal es entre 5 y 11
   function avisar() {
     const c = cuadros[indice], avisos = [], min = Math.round((Date.now() - new Date(c.radar_utc)) / 60000);
@@ -324,7 +340,7 @@
 
   function dibujar() {
     const c = cuadros[indice];
-    if (!c) { el("hora").textContent = "Sin datos (ejecuta procesar_cuadro.py y construir_indice.py)"; return; }
+    if (!c) { el("hora").textContent = ""; verCarga(); return; }
     el("hora").innerHTML = fmt(c.radar_utc, "America/Lima") + " <small>hora Perú · radar " +
       fmt(c.radar_utc, "UTC").split(", ").pop() + " UTC" +
       (c.sat_utc ? " · satélite " + fmt(c.sat_utc, "UTC").split(", ").pop() + " UTC" : "") + "</small>";
@@ -341,6 +357,7 @@
     ponerDato(c);
     aplicarOpacidad();
     Mejoras.alDibujar();
+    verCarga();
   }
 
   function aplicarOpacidad() {
@@ -404,21 +421,15 @@
   el("opRad").addEventListener("input", aplicarOpacidad);
 
   // ---------- Actualización automática de los datos (cada 5 min, sin recargar la página) ----------
-  function cargarScript(src) {
-    return new Promise(function (ok, mal) {
+  let primero = window.ESTADO;
+  async function recargar() {                                // true: hay algo nuevo; false: aún no; null: no se pudo leer
+    const pedido = primero || traerEstado();
+    primero = null;
+    try {
       const sc = document.createElement("script");
-      sc.src = src;
-      sc.onload = function () { sc.remove(); ok(); };
-      sc.onerror = function () { sc.remove(); mal(); };
-      document.head.appendChild(sc);
-    });
-  }
-  async function recargar() {
-    const ruta = "datos/estado.js?t=" + Date.now();
-    try { await cargarScript(DATOS + ruta); } catch (e) {
-      if (!DATOS) return false;
-      try { await cargarScript(ruta); } catch (e2) { return false; }
-    }
+      sc.textContent = await pedido;
+      document.head.appendChild(sc); sc.remove();
+    } catch (e) { return null; }
     const nuevos = ordenar(window.CUADROS), n = nuevos.length;
     if (!n || (cuadros.length && nuevos[n - 1].radar_utc === cuadros[cuadros.length - 1].radar_utc)) return false;
     const viendo = indice < cuadros.length - 1 ? cuadros[indice].radar_utc : null;   // null = estaba en el último
@@ -429,7 +440,7 @@
     dibujar();
     return true;
   }
-  Mejoras.vigilar(recargar, () => cuadros);
+  Mejoras.vigilar(recargar, () => cuadros, n => { sinDatos = n; verCarga(); });
   
   Mejoras.iniciar({ A, B, VISTA, CIUDADES, urlSat, parar, avisar, estado: () => ({ cuadros, indice, modo, lado }) });
 

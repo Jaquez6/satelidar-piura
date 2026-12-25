@@ -305,6 +305,7 @@ window.Lluvia = (function () {
   // En la página: ocupa el lugar de la capa de radar de index.html, que sigue mandando qué imagen toca
   const mapas = new Map();
   let fondo = "azul";                                  // colores del satélite que se está viendo
+  let alAbrir = () => {};                              // aviso de que ya se ve la lluvia pedida
   let abriendo = 0;                                    // imágenes que todavía se están abriendo
   function conectar(map) {
     map.createPane("lluvia").style.zIndex = 361;
@@ -333,12 +334,13 @@ window.Lluvia = (function () {
       const im = new Image();
       im.src = u;                                      // decode() la abre sin trabar la pantalla
       abriendo++;
-      im.decode().then(() => { if (capa._url === u) { e.im = im; redibujar(); } }).catch(() => { /* no llegó: queda la anterior */ })
+      const pedida = capa.pedida;
+      im.decode().then(() => { if (capa._url === u) { e.im = im; capa.lista = pedida; redibujar(); alAbrir(); } }).catch(() => { /* no llegó: queda la anterior */ })
         .finally(() => { abriendo--; });
       return capa;
     };
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };
     capa.on("add remove", redibujar);
   }
-  return { CLASES, css, conectar, reemplazar, ponerFondo, dibujar, ocupada: () => abriendo > 0 };
+  return { CLASES, css, conectar, reemplazar, ponerFondo, dibujar, ocupada: () => abriendo > 0, alAbrir: f => { alAbrir = f; } };
 })();

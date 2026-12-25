@@ -8,11 +8,16 @@ window.Paquetes = (function () {
   const fallidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
   let visto = null, fallas = 0;
 
+  // Si un pedido falla se repite a los 3, 6 y 12 segundos, con un poco de azar para que no vuelvan todos juntos
+  const ESPERAS = [3000, 3000, 6000];
+  const esperar = i => new Promise(r => setTimeout(r, ESPERAS[i] * (1 + Math.random() * .2)));
+
   // Pide un archivo de datos. Con tres fallas seguidas deja de intentar por DATOS hasta que se recargue la página.
   async function bajar(ruta, opciones) {
     if (window.DATOS) try {
       const r = await fetch(DATOS + ruta, opciones);
-      if (r.ok || r.status === 404) { fallas = 0; return r; }                // 404: no está; en la página tampoco estaría
+      // 404: no está; en la página tampoco estaría. 429: demasiados pedidos desde esta conexión; insistir por otro lado no ayuda
+      if (r.ok || r.status === 404 || r.status === 429) { fallas = 0; return r; }
       throw new Error(r.status);
     } catch (e) { if (++fallas >= 3) window.DATOS = ""; }
     return fetch(ruta, opciones);
@@ -42,8 +47,13 @@ window.Paquetes = (function () {
   function cargar(paq) {
     if (!cargas.has(paq)) cargas.set(paq, (async () => {
       try {
-        const r = await bajar(paq);
-        if (!r.ok) throw new Error(r.status);
+        let r = null;
+        for (let i = 0; ; i++) {
+          r = await bajar(paq).catch(() => null);
+          if (r && (r.ok || r.status === 404) || i === ESPERAS.length) break;
+          await esperar(i);
+        }
+        if (!r || !r.ok) throw new Error(r ? r.status : "sin conexión");
         const b = await r.arrayBuffer(), n = new DataView(b).getUint32(0, true);
         JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))).forEach(([u, ini, largo]) => {
           if (!listas.has(u)) listas.set(u, URL.createObjectURL(new Blob([new Uint8Array(b, 4 + n + ini, largo)], { type: "image/webp" })));
@@ -90,5 +100,5 @@ window.Paquetes = (function () {
     document.getElementById("btnPlay").classList.toggle("cargando", !si);
     return si;
   }
-  return { pedir, poner, listo, bajar };
+  return { pedir, poner, listo, bajar, ESPERAS };
 })();

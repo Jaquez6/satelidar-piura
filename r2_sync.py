@@ -10,16 +10,23 @@ Variables de entorno:
   R2_ACCESS_KEY_ID      clave de acceso del token de R2
   R2_SECRET_ACCESS_KEY  clave secreta del token de R2
   R2_BUCKET             nombre del bucket (por defecto satelidar-datos)
+  CF_ZONA               identificador de zona de lluvia.pe en Cloudflare
+  CF_TOKEN_CACHE        token que solo puede borrar caché en esa zona
+Sin las dos últimas todo funciona igual, pero cada visita lee el índice de R2.
 """
+import json
 import os
 import re
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import boto3
 from botocore.config import Config
 
 HILOS = 24                 # transferencias a la vez
+GRACIA = timedelta(minutes=15)   # lo reemplazado no se borra enseguida: alguien puede tener todavía el índice anterior
 
 PREFIJO = "datos/"
 ARCHIVO = "archivo/"
@@ -52,19 +59,40 @@ def _es_dato(rel):
     return rel in INDICES or rel.startswith(SUBCARPETAS)
 
 
+def _con_cache():
+    return bool(os.environ.get("CF_ZONA") and os.environ.get("CF_TOKEN_CACHE"))
+
+
+def _cache_indice():
+    """Con aviso de caché, todos comparten una copia del índice en Cloudflare; dura 1 min por si el aviso fallara."""
+    return "public, max-age=0, s-maxage=60" if _con_cache() else "no-cache"
+
+
+def renovar_cache(rutas=("datos/estado.js",)):
+    """Le pide a Cloudflare que suelte su copia del índice, para que el cuadro nuevo se vea al instante."""
+    pedido = urllib.request.Request(
+        f"https://api.cloudflare.com/client/v4/zones/{os.environ['CF_ZONA']}/purge_cache",
+        data=json.dumps({"prefixes": ["datos.lluvia.pe/" + r for r in rutas]}).encode(),
+        headers={"Authorization": "Bearer " + os.environ["CF_TOKEN_CACHE"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(pedido, timeout=15) as r:
+        if not json.load(r).get("success"):
+            raise RuntimeError("Cloudflare no aceptó renovar la caché")
+
+
 def _listar(s3, prefijo):
-    claves = set()
+    """Lo que hay en R2: clave -> fecha en que se subió."""
+    claves = {}
     for pagina in s3.get_paginator("list_objects_v2").paginate(Bucket=_bucket(), Prefix=prefijo):
         for o in pagina.get("Contents", []):
-            claves.add(o["Key"])
+            claves[o["Key"]] = o["LastModified"]
     return claves
 
 
 def _poner(s3, clave, archivo, es_indice):
     s3.upload_file(str(archivo), _bucket(), clave, ExtraArgs={
         "ContentType": TIPOS.get(archivo.suffix, "application/octet-stream"),
-        # Los índices cambian cada 10 min; los cuadros nunca cambian una vez hechos.
-        "CacheControl": "no-cache" if es_indice else "public, max-age=86400, immutable",
+        # Los índices cambian cada 5 min; los cuadros nunca cambian una vez hechos.
+        "CacheControl": _cache_indice() if es_indice else "public, max-age=86400, immutable",
     })
 
 
@@ -129,8 +157,16 @@ def subir(carpeta_datos: Path):
         if rel in locales:
             _poner(s3, PREFIJO + rel, locales[rel], True)
             subidos += 1
+    if _con_cache():
+        try:
+            renovar_cache()
+            print("Caché del índice renovada.")
+        except Exception as e:                              # noqa: BLE001
+            print(f"No pude renovar la caché del índice (se renueva sola en 1 min): {e}")
     # 3) Al final, borrar de datos/ lo que ya salió de la ventana (el archivo/ no se toca).
-    sobran = [k for k in remoto if _es_dato(k[len(PREFIJO):]) and k[len(PREFIJO):] not in locales]
+    limite = datetime.now(timezone.utc) - GRACIA
+    sobran = [k for k, fecha in remoto.items()
+              if _es_dato(k[len(PREFIJO):]) and k[len(PREFIJO):] not in locales and fecha < limite]
     for i in range(0, len(sobran), 1000):
         s3.delete_objects(Bucket=_bucket(),
                           Delete={"Objects": [{"Key": k} for k in sobran[i:i + 1000]], "Quiet": True})

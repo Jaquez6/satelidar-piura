@@ -200,7 +200,7 @@ window.Acumulado = (function () {
       if (!r.ok) throw new Error(r.status);
       datos = await r.json();
       avisar();
-    } catch (e) { console.warn("Sin milímetros por ahora:", e); }
+    } catch (e) { console.warn("Sin milímetros por ahora:", e); pedido = 0; setTimeout(traer, 15000); }
   }
   function iniciar(compartido, lienzos, alCambiar) {
     P = compartido; renderers = lienzos; avisar = alCambiar;

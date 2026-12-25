@@ -770,11 +770,15 @@ window.Mejoras = (function () {
   // Senamhi publica un cuadro cada 5 min, siempre 3 min 38 s después de su hora (medido el 22-dic-2026).
   // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos.
   const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 130000;
-  function vigilar(recargar, verCuadros) {
-    let reloj = null, intentos = 0, ocupado = false;
+  function vigilar(recargar, verCuadros, alFallar) {
+    let reloj = null, intentos = 0, fallas = 0, ocupado = false;
     function programar() {
       clearTimeout(reloj);
       if (document.hidden) return;                          // pestaña oculta: no se pide nada
+      if (fallas && fallas <= Paquetes.ESPERAS.length) {      // no se pudo leer: insiste pronto, a los 3, 6 y 12 segundos
+        reloj = setTimeout(revisar, Paquetes.ESPERAS[fallas - 1] * (1 + Math.random() * .2));
+        return;
+      }
       const l = verCuadros(), ultimo = l.length ? Date.parse(l[l.length - 1].radar_utc) : 0;
       const falta = ultimo + CICLO + DEMORA_SENAMHI + PROCESO - Date.now();
       reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 8 ? 30000 : 120000);
@@ -782,7 +786,11 @@ window.Mejoras = (function () {
     async function revisar() {
       if (ocupado) return;
       ocupado = true;
-      try { intentos = await recargar() ? 0 : intentos + 1; } catch (e) { intentos++; }
+      let r = null;
+      try { r = await recargar(); } catch (e) { console.warn(e); }
+      intentos = r ? 0 : intentos + 1;
+      fallas = r === null ? fallas + 1 : 0;
+      alFallar(fallas);
       ocupado = false;
       programar();
     }
@@ -793,7 +801,7 @@ window.Mejoras = (function () {
       ponerBurbuja(e.cuadros[n - 1], n - 1, n);
       P.avisar();
     }, 20000);
-    programar();
+    if (verCuadros().length) programar(); else setTimeout(revisar, 0);
   }
 
   // ================================================================ Inicio
