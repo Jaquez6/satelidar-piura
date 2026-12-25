@@ -260,11 +260,11 @@ window.Lluvia = (function () {
 
   // Contorno que separa la lluvia de las nubes: [grosor en píxeles de pantalla, fuerza]. Translúcido, para que sea sutil.
   // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
-  const CONTORNO = { azul: [.6, .4], gris: [.6, .4], senamhi: [1.1, .56] };
-  // De lejos los puntos son más chicos que el propio contorno y se vería sucio: aparece poco a poco al acercarse
-  function fuerza(punto, tope) {                       // punto: cuánto mide en pantalla un punto del radar. 0: no se dibuja
-    const f = tope * Math.min(1, (punto - 1) / 5);
-    return f < .03 ? 0 : f;
+  const CONTORNO = { azul: [.6, .36], gris: [.6, .36], senamhi: [1.1, .46] };
+  // Igual en todos los acercamientos. Solo con el mapa completo baja: ahí los puntos son más chicos que el propio
+  // contorno, hay muchos bordes juntos y a plena fuerza se vería negro y sucio.
+  function fuerza(punto, tope) {                       // punto: cuánto mide en pantalla un punto del radar
+    return tope * Math.min(1, Math.max(.45, punto / 2));
   }
   const siluetas = new WeakMap();                      // la lluvia de cada imagen en negro: se arma una vez y sirve al mover el mapa
   function silueta(im) {
@@ -283,17 +283,18 @@ window.Lluvia = (function () {
   function dibujar(ctx, im, x, y, w, h, modo) {
     const t = ctx.getTransform(), alfa = ctx.globalAlpha, [grosor, tope] = CONTORNO[modo] || CONTORNO.azul, f = fuerza(w / im.naturalWidth, tope);
     let d = ctx;
-    if (alfa < 1 && f) {                               // se arma aparte, para que el negro no se vea a través de la lluvia
+    if (alfa < 1) {                                    // se arma aparte, para que el negro no se vea a través de la lluvia
       const c = document.createElement("canvas"); c.width = ctx.canvas.width; c.height = ctx.canvas.height;
       d = c.getContext("2d"); d.setTransform(t);
     }
     d.save();
-    if (f) {
-      const s = silueta(im), g = Math.max(1, Math.round(grosor * t.a)) / t.a;
-      d.imageSmoothingEnabled = false; d.globalAlpha = f;
-      for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(s, x + i, y + j, w, h);
-      d.globalAlpha = 1;
-    }
+    const s = silueta(im), g = Math.max(1, Math.round(grosor * t.a)) / t.a;
+    d.imageSmoothingEnabled = false; d.globalAlpha = f;
+    if (w < im.naturalWidth) {                         // de lejos bastan dos copias en diagonal: se ve igual y pesa la mitad
+      d.globalAlpha = 1 - (1 - f) ** 2;
+      for (const i of [-g, g]) d.drawImage(s, x + i, y + i, w, h);
+    } else for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(s, x + i, y + j, w, h);
+    d.globalAlpha = 1;
     d.imageSmoothingEnabled = w * t.a < im.naturalWidth;                      // de lejos no cabe un punto por píxel: se promedia
     d.imageSmoothingQuality = "high";
     d.drawImage(im, x, y, w, h);
