@@ -261,38 +261,43 @@ window.Lluvia = (function () {
   // Contorno negro que separa la lluvia de las nubes, en píxeles de pantalla. Mide lo mismo con cualquier acercamiento.
   // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
   const CONTORNO = { azul: .6, gris: .6, senamhi: 1.1 };
-  // De lejos los puntos son más chicos que el propio contorno y se vería sucio: casi desaparece, y aparece al acercarse
-  const TENUE = { azul: .06, gris: .06, senamhi: .16 };
-  function fuerza(punto, modo) {                       // punto: cuánto mide en pantalla un punto del radar
-    const de = TENUE[modo] || .06, k = Math.min(1, Math.max(0, (punto - .9) / 1.6));
-    return de + (1 - de) * k * k;
+  // De lejos los puntos son más chicos que el propio contorno y se vería sucio: aparece poco a poco al acercarse
+  function fuerza(punto) {                             // punto: cuánto mide en pantalla un punto del radar. 0: no se dibuja
+    const k = Math.min(1, Math.max(0, (punto - .9) / 1.6));
+    return k * k;
   }
-  const hojas = [];
-  function hoja(i, c) {                                // lienzo auxiliar, limpio y del tamaño de c
-    const x = hojas[i] || (hojas[i] = document.createElement("canvas").getContext("2d")), l = x.canvas;
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    if (l.width !== c.width || l.height !== c.height) { l.width = c.width; l.height = c.height; } else x.clearRect(0, 0, l.width, l.height);
-    return x;
+  const siluetas = new WeakMap();                      // la lluvia de cada imagen en negro: se arma una vez y sirve al mover el mapa
+  function silueta(im) {
+    let c = siluetas.get(im);
+    if (!c) {
+      c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const k = c.getContext("2d");
+      k.drawImage(im, 0, 0);
+      k.globalCompositeOperation = "source-in"; k.fillStyle = "rgb(5,5,8)"; k.fillRect(0, 0, c.width, c.height);
+      siluetas.set(im, c);
+    }
+    return c;
   }
   // Dibuja la imagen del radar en (x, y, w, h) de ctx, con puntos nítidos al acercarse y su contorno: la silueta
-  // negra corrida hacia las cuatro esquinas y, encima, la lluvia. La imagen se agranda una sola vez; el resto son
-  // copias en píxeles enteros, que cuestan poco.
+  // negra corrida hacia las cuatro esquinas y, encima, la lluvia. Se repite cada vez que se mueve el mapa: que sea liviano.
   function dibujar(ctx, im, x, y, w, h, modo) {
-    const c = ctx.canvas, t = ctx.getTransform(), g = Math.max(1, Math.round((CONTORNO[modo] || .6) * t.a));
-    const lluvia = hoja(0, c), negro = hoja(1, c), d = ctx.globalAlpha < 1 ? hoja(2, c) : ctx;
-    lluvia.setTransform(t);
-    lluvia.imageSmoothingEnabled = w * t.a < im.naturalWidth;                 // de lejos no cabe un punto por píxel: se promedia
-    lluvia.imageSmoothingQuality = "high";
-    lluvia.drawImage(im, x, y, w, h);
-    negro.drawImage(lluvia.canvas, 0, 0);
-    negro.globalCompositeOperation = "source-in"; negro.fillStyle = "rgba(5,5,8," + fuerza(w / im.naturalWidth, modo) + ")"; negro.fillRect(0, 0, c.width, c.height);
-    negro.globalCompositeOperation = "source-over";
+    const t = ctx.getTransform(), alfa = ctx.globalAlpha, f = fuerza(w / im.naturalWidth);
+    let d = ctx;
+    if (alfa < 1 && f) {                               // se arma aparte, para que el negro no se vea a través de la lluvia
+      const c = document.createElement("canvas"); c.width = ctx.canvas.width; c.height = ctx.canvas.height;
+      d = c.getContext("2d"); d.setTransform(t);
+    }
     d.save();
-    d.setTransform(1, 0, 0, 1, 0, 0);
-    for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(negro.canvas, i, j);
-    d.drawImage(lluvia.canvas, 0, 0);
+    if (f) {
+      const s = silueta(im), g = Math.max(1, Math.round((CONTORNO[modo] || .6) * t.a)) / t.a;
+      d.imageSmoothingEnabled = false; d.globalAlpha = f;
+      for (const i of [-g, g]) for (const j of [-g, g]) d.drawImage(s, x + i, y + j, w, h);
+      d.globalAlpha = 1;
+    }
+    d.imageSmoothingEnabled = w * t.a < im.naturalWidth;                      // de lejos no cabe un punto por píxel: se promedia
+    d.imageSmoothingQuality = "high";
+    d.drawImage(im, x, y, w, h);
     d.restore();
-    // Con transparencia se arma aparte, para que el negro no se vea a través de la lluvia
     if (d !== ctx) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(d.canvas, 0, 0); ctx.restore(); }
   }
 
