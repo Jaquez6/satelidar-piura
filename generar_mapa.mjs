@@ -1,7 +1,8 @@
 /* Genera el mapa propio (web/mapa/) con datos de OpenStreetMap.
 
    Uso, desde la carpeta del repositorio (necesita Node 18 o más):
-       node generar_mapa.mjs
+       node generar_mapa.mjs           Piura, en web/mapa/
+       node generar_mapa.mjs ica       otro radar de ZONAS, en web/mapa/ica/
 
    Lee los mosaicos públicos de OpenFreeMap (© OpenMapTiles, datos © OpenStreetMap, licencia ODbL),
    se queda solo con lo que usa la página y lo guarda en archivos pequeños:
@@ -9,9 +10,16 @@
      m-X-Y.json    acercamiento medio: vías, ríos, costa y límites
      c-X-Y.json    de cerca: calles, avenidas, drenes y quebradas de ciudades y pueblos
      indice.json   qué archivos hay y de qué fecha son los datos
-   Si falta algo importante (río Piura, Panamericana...) no toca el mapa anterior. */
+   Si falta algo importante de esa zona ("control") no toca el mapa anterior. */
 
-const ZONA = { oeste: -82.9373, este: -78.4411, sur: -7.4152, norte: -2.919 };
+// El recuadro es la "ventana" de radares.py. radar: [lat, lon, km]; si está, las calles se guardan solo dentro de ese alcance.
+const ZONAS = {
+  piura: { oeste: -82.9373, este: -78.4411, sur: -7.4152, norte: -2.919, panamericana: "Panamericana Norte",
+    control: ["Río Piura", "Río Chira", "Panamericana Norte", "Av. Sánchez Cerro"] },
+  ica: { oeste: -78.0696, este: -73.4362, sur: -16.3637, norte: -11.7303, panamericana: "Panamericana Sur", radar: [-14.049, -75.7514, 250],
+    control: ["Río Ica", "Río Pisco", "Panamericana Sur"] },
+};
+let ZONA = ZONAS.piura;
 const ORIGEN = "https://tiles.openfreemap.org";
 const Q = 1024;                                    // precisión: partes por mosaico
 const CELDA_M = 8, CELDA_C = 10;                   // tamaño de los archivos de cada nivel (zoom de mosaico)
@@ -19,7 +27,7 @@ const CELDA_M = 8, CELDA_C = 10;                   // tamaño de los archivos de
 // Correcciones de nombres. Se aplican siempre, así no se pierden al actualizar.
 const CORREGIR = [
   [/^R[iì]o /, "Río "], [/Lambayegue/, "Lambayeque"], [/Interocéanica/, "Interoceánica"], [/Telefonica/, "Telefónica"],
-  [/Japon\b/, "Japón"], [/^Avenida /, "Av. "], [/^(Carretera|Autopista) (Panamericana.*)$/, "$2"], [/^Panamericana$/, "Panamericana Norte"],
+  [/Japon\b/, "Japón"], [/^Avenida /, "Av. "], [/^(Carretera|Autopista) (Panamericana.*)$/, "$2"], [/^Panamericana$/, () => ZONA.panamericana],
   [/ \(Colector Este\)$/, ""], [/^[^;]*;\s*/, ""],
 ];
 const nombre = n => CORREGIR.reduce((s, [a, b]) => s.replace(a, b), n.trim());
@@ -131,7 +139,8 @@ const X = (lon, z) => Math.floor((lon + 180) / 360 * 2 ** z);
 const Y = (lat, z) => { const s = Math.sin(lat * Math.PI / 180); return Math.floor((.5 - Math.log((1 + s) / (1 - s)) / 4 / Math.PI) * 2 ** z); };
 const LON = u => u * 360 - 180, LAT = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v))) * 180 / Math.PI;
 
-export async function generar(pedir, aviso = () => {}) {
+export async function generar(pedir, aviso = () => {}, radar = "piura") {
+  ZONA = ZONAS[radar];
   const tj = JSON.parse(texto.decode(await pedir(ORIGEN + "/planet"))), plantilla = tj.tiles[0];
   const fecha = (plantilla.match(/planet\/(\d{8})/) || [])[1] || "";
   const archivos = {}, lugares = new Map();
@@ -203,13 +212,14 @@ export async function generar(pedir, aviso = () => {}) {
   for (const [lon, lat, clase] of lugares.values()) {
     const r = clase === "city" ? 2 : 1;
     if (lon < ZONA.oeste || lon > ZONA.este || lat < ZONA.sur || lat > ZONA.norte) continue;
+    if (ZONA.radar && Math.hypot(lat - ZONA.radar[0], (lon - ZONA.radar[1]) * Math.cos(lat * Math.PI / 180)) * 111.2 > ZONA.radar[2]) continue;
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) cerca.set((X(lon, z) + i) + "/" + (Y(lat, z) + j), [X(lon, z) + i, Y(lat, z) + j]);
   }
   await nivel("cerca", [...cerca.values()], CELDA_C);
 
   // Control: que siga estando lo importante
   const todo = Object.values(archivos).join("");
-  for (const s of ["Río Piura", "Río Chira", "Panamericana Norte", "Av. Sánchez Cerro"])
+  for (const s of ZONA.control)
     if (!todo.includes('"' + s + '"')) throw new Error("Falta «" + s + "» en los datos nuevos: no se cambia el mapa.");
   archivos["indice.json"] = JSON.stringify({ fecha: fecha.replace(/(....)(..)(..)/, "$1-$2-$3"), celdaM: CELDA_M, celdaC: CELDA_C,
     archivos: Object.keys(archivos).sort() });
@@ -218,13 +228,14 @@ export async function generar(pedir, aviso = () => {}) {
 
 // ------------------------------------------------------------ Al ejecutarlo en la PC
 if (typeof process !== "undefined" && process.argv && /generar_mapa\.mjs$/.test(process.argv[1] || "")) {
-  const fs = await import("node:fs"), destino = "web/mapa";
+  const fs = await import("node:fs"), radar = process.argv[2] || "piura", destino = "web/mapa" + (radar === "piura" ? "" : "/" + radar);
+  if (!ZONAS[radar]) { console.error("No conozco ese radar. Opciones: " + Object.keys(ZONAS).join(", ")); process.exit(1); }
   if (!fs.existsSync("web")) { console.error("Ejecútalo desde la carpeta del repositorio."); process.exit(1); }
   const archivos = await generar(async u => {
     const r = await fetch(u);
     if (!r.ok) throw new Error(r.status + " " + u);
     return new Uint8Array(await r.arrayBuffer());
-  }, console.log);
+  }, console.log, radar);
   const peso = o => Object.values(o).reduce((s, t) => s + t.length, 0);
   if (fs.existsSync(destino)) {
     const antes = Object.fromEntries(fs.readdirSync(destino).filter(f => f.endsWith(".json")).map(f => [f, fs.readFileSync(destino + "/" + f, "utf8")]));
