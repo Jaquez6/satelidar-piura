@@ -17,6 +17,10 @@ window.Movimiento = (function () {
   const lienzos = [];
   let P = null, ver = true, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;
 
+  // Cuánto crecen las estelas al acercarse. Menos que el mapa: si crecen igual, en el zoom medio se van muy lejos de la lluvia
+  const escala = acerc => { const a = Math.max(0, acerc); return Math.min(6, 1 + .45 * a + .11 * a * a); };
+  // Y de cerca recorren menos, para que casi no se despeguen del borde
+  const recorrido = acerc => 1 / (1 + .25 * Math.min(3, Math.max(0, acerc)));
   const tramo = v => TRAMOS.filter(t => v >= t[0]).pop();
 
   // x, y: punta de la estela. ux, uy: hacia dónde va. e: de 0 (nace) a 1 (se apaga)
@@ -88,7 +92,7 @@ window.Movimiento = (function () {
   }
   // Nace justo delante de un punto del borde, al azar entre los que se están viendo
   function nacer(s, map, z, corrido) {
-    const donde = i => [s.l.norte - (s.p[i + 1] + .5 + s.uy) / MALLA * (s.l.norte - s.l.sur), s.l.oeste + (s.p[i] + .5 + s.ux) / MALLA * (s.l.este - s.l.oeste)];
+    const donde = i => [s.l.norte - (s.p[i + 1] + .5 + s.uy * .6) / MALLA * (s.l.norte - s.l.sur), s.l.oeste + (s.p[i] + .5 + s.ux * .6) / MALLA * (s.l.este - s.l.oeste)];
     const vistos = [];
     for (let i = 0; i < s.p.length; i += 2) {
       const q = donde(i), c = map.latLngToContainerPoint(q);
@@ -96,8 +100,8 @@ window.Movimiento = (function () {
     }
     s.hay = s.orden < vistos.length * 3;            // si se ve poco borde, no se amontonan
     if (!s.hay) return;
-    const q = vistos[Math.floor(Math.random() * vistos.length)], r = () => (Math.random() - .5) * corrido / MALLA;
-    s.lat = q[0] + r() * (s.l.norte - s.l.sur); s.lon = q[1] + r() * (s.l.este - s.l.oeste);
+    const q = vistos[Math.floor(Math.random() * vistos.length)], r = (Math.random() - .5) * corrido / MALLA;
+    s.lat = q[0] - s.ux * r * (s.l.norte - s.l.sur); s.lon = q[1] - s.uy * r * (s.l.este - s.l.oeste);      // corridas a lo largo del borde, no hacia afuera
   }
 
   // Para la imagen exportada: estelas quietas, una por punto de borde que entra en el recuadro [x0, y0, x1, y1].
@@ -105,13 +109,13 @@ window.Movimiento = (function () {
   function paraImagen(c, pos, caja) {
     const l = c.radar_limites, salida = [];
     if (!ver || !l || +document.getElementById("opRad").value === 0) return salida;
-    const f = Math.min(6, 2 ** pos.acerc);
+    const f = escala(pos.acerc);
     for (const [vx, vy, p] of (window.MOVIMIENTO || {})[c.radar_utc] || []) {
       const v = Math.hypot(vx, vy), t = tramo(v), ux = vx / v, uy = vy / v;
       for (let i = 0; i < p.length; i += 2) {
-        const q = pos(l.norte - (p[i + 1] + .5 + uy) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux) / MALLA * (l.este - l.oeste));
+        const q = pos(l.norte - (p[i + 1] + .5 + uy * .6) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux * .6) / MALLA * (l.este - l.oeste));
         if (q[0] < caja[0] || q[1] < caja[1] || q[0] > caja[2] || q[1] > caja[3]) continue;
-        const a = t[1] * f * (1 + (i / 2 * .618) % 1 * .9);      // escalonadas, para que no formen una fila
+        const a = t[1] * f * (1 + (i / 2 * .618) % 1 * .9 * recorrido(pos.acerc));      // escalonadas, para que no formen una fila
         salida.push([q[0] + ux * a, q[1] + uy * a, ux, uy, t[1] * f]);
       }
     }
@@ -143,7 +147,7 @@ window.Movimiento = (function () {
   // Vacío (null) si el botón está apagado o si en esas horas no hubo nada que mostrar.
   function paraVideo(lista, pos, caja) {
     if (!ver || +document.getElementById("opRad").value === 0) return null;
-    const DURA = 1.3, f = Math.min(6, 2 ** pos.acerc), dentro = q => q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3];
+    const DURA = 1.3, f = escala(pos.acerc), dentro = q => q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3];
     const cuna = new Map();                         // de dónde puede nacer algo en cada cuadro, y cuántas a la vez
     lista.forEach(c => {
       const l = c.radar_limites, g = [], fijos = [];
@@ -151,7 +155,7 @@ window.Movimiento = (function () {
         const v = Math.hypot(vx, vy), t = tramo(v), ux = vx / v, uy = vy / v, bordes = [];
         if (!v) continue;
         for (let i = 0; i < p.length; i += 2) {
-          const q = pos(l.norte - (p[i + 1] + .5 + uy) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux) / MALLA * (l.este - l.oeste));
+          const q = pos(l.norte - (p[i + 1] + .5 + uy * .6) / MALLA * (l.norte - l.sur), l.oeste + (p[i] + .5 + ux * .6) / MALLA * (l.este - l.oeste));
           if (dentro(q)) bordes.push(q);
         }
         if (bordes.length) g.push({ bordes, ux, uy, t, n: Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)), bordes.length * 3) });
@@ -173,7 +177,7 @@ window.Movimiento = (function () {
       m.g.forEach(g => { for (let i = cuantas(g.n); i > 0; i--) {
         const q = al(g.bordes), r = () => (Math.random() - .5) * corrido;
         if (g.crece) { vivas.push({ x: q[0], y: q[1], ux: q[2], uy: q[3], largo: largoCrece(pos.acerc), edad: edad(), crece: true }); continue; }
-        vivas.push({ x: q[0] + r(), y: q[1] + r(), ux: g.ux, uy: g.uy, largo: g.t[1] * f, avance: g.t[2] * f, edad: edad() });
+        vivas.push({ x: q[0] + r(), y: q[1] + r(), ux: g.ux, uy: g.uy, largo: g.t[1] * f, avance: g.t[2] * f * recorrido(pos.acerc), edad: edad() });
       } });
       for (let i = cuantas(m.fijos.length * .8); i > 0; i--) { const q = al(m.fijos); vivas.push({ x: q[0], y: q[1], largo: 0, edad: edad() }); }
     };
@@ -236,14 +240,14 @@ window.Movimiento = (function () {
     L.DomUtil.setPosition(k.lienzo, k.map.containerPointToLayerPoint([0, 0]));
     limpiar(k); k.ctx.scale(d, d);
     const acerc = Math.max(0, k.map.getZoom() - k.map.getMinZoom());
-    const f = Math.min(6, 2 ** acerc), grosor = Math.min(2.8, 1.2 + .7 * acerc), borde = Math.min(1, acerc);   // crecen con el mapa
+    const f = escala(acerc), viaje = recorrido(acerc), grosor = Math.min(2.8, 1.2 + .7 * acerc), borde = Math.min(1, acerc);   // crecen con el mapa
     const vista = k.map.getCenter() + "/" + acerc, otra = vista !== k.vista && !k.map._animatingZoom;
     if (otra) k.vista = vista;
     for (const s of estelas) {
       const u = ahora / VIDA + s.fase, vuelta = Math.floor(u), e = quieto.matches ? .55 : u - vuelta;
       if (s.vuelta < 0 || (vuelta !== s.vuelta && !quieto.matches) || (otra && !s.hay)) { s.vuelta = vuelta; nacer(s, k.map, z, 1 + Math.min(1, acerc / 2)); }
       if (!s.hay) continue;
-      const q = k.map.latLngToContainerPoint([s.lat, s.lon]), a = s.avance * f * e * VIDA / 1000;
+      const q = k.map.latLngToContainerPoint([s.lat, s.lon]), a = s.avance * f * viaje * e * VIDA / 1000;
       if (q.x < -120 || q.y < -120 || q.x > z.x + 120 || q.y > z.y + 120) { s.vuelta = -1; continue; }   // quedó fuera: nace en lo que se ve
       trazar(k.ctx, q.x + s.ux * a, q.y + s.uy * a, s.ux, s.uy, Math.min(s.largo * f, a), Math.min(1, Math.sin(Math.PI * e) * (1 + borde)), grosor, borde);
     }
