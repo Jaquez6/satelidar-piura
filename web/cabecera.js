@@ -21,15 +21,21 @@ window.Cabecera = (function () {
       .reduce((a, b) => km(c.lat, c.lng, b[1], b[2]) < km(c.lat, c.lng, a[1], a[2]) ? b : a);
   }
 
+  // La estación que representa a ese lugar [nombre, lat, lon], o null si no hay una cerca con lectura reciente.
+  // Su lectura es s.t: [°C, minuto UTC, mínima, máxima]
+  function estacion(c) {
+    const datos = window.Acumulado.datos(), lejos = e => km(c[1], c[2], e.la, e.lo);
+    const s = (datos ? datos.estaciones : []).filter(e => e.t && Date.now() / 60000 - e.t[1] < MAX_HORAS * 60)
+      .reduce((a, b) => !a || lejos(b) < lejos(a) ? b : a, null);
+    return s && lejos(s) <= MAX_KM ? s : null;
+  }
+
   function pintar() {
-    const datos = window.Acumulado.datos();
-    if (!P || !datos) return;
-    const vivas = datos.estaciones.filter(e => e.t && Date.now() / 60000 - e.t[1] < MAX_HORAS * 60);
-    const c = lugar(), lejos = e => km(c[1], c[2], e.la, e.lo);
-    const s = vivas.reduce((a, b) => !a || lejos(b) < lejos(a) ? b : a, null);
+    if (!P || !window.Acumulado.datos()) return;
+    const c = lugar(), s = estacion(c);
     // Sin estación cerca o sin dato reciente sale solo el nombre, y se completa cuando llega el dato
     let html = "<span>" + c[0] + "</span>", dato = "";
-    if (s && lejos(s) <= MAX_KM) {
+    if (s) {
       const [t, min, baja, alta] = s.t, g = n => n.toFixed(1);
       html = "<b>" + g(t) + " °C</b>" + html + (baja === null ? "" : '<small><i class="min">↓ ' + g(baja) + '°</i> <i class="max">↑ ' + g(alta) + "°</i></small>");
       dato = "Medida a las " + hora(min * 60000) + " en la estación " + s.n + " (" + s.d + ") de Senamhi." +
@@ -76,5 +82,5 @@ window.Cabecera = (function () {
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
   function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }
-  return { iniciar, revisar, hora };
+  return { iniciar, revisar, hora, estacion };
 })();

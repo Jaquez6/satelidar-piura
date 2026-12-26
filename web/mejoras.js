@@ -282,6 +282,7 @@ window.Mejoras = (function () {
   // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
   const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
   const ALTO_MARCA = 21, ANCHO_MARCA = ALTO_MARCA * 2615 / 590;   // el logo en la imagen, el video y el GIF: el mismo dibujo de la cabecera
+  const BASE_MARCA = 37 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
   let marca = null;
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
@@ -307,7 +308,7 @@ window.Mejoras = (function () {
     const lejos = q => { const p = pos(q[1], q[2]); return Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - LADO / 2); };
     const z = window.CIUDADES_ZOOM || { cerca: [], masCerca: [] };
     const c = P.CIUDADES.concat(z.cerca, z.masCerca).sort((p, q) => lejos(p) - lejos(q))[0];
-    pos.zona = pos.acerc < 1 ? "" : (lejos(c) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
+    if (pos.acerc >= 1) { pos.lugar = c; pos.zona = (lejos(c) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0]; }
     // Lo mismo en las unidades del mapa propio (0 a 1)
     const m = 2 * Math.PI * 6378137, t = { k: k * m, x: (-m / 2 - x0) * k, y: ARRIBA + (y0 - m / 2) * k };
     pos.t = t; pos.vista = [-t.x / t.k, (ARRIBA - t.y) / t.k, (LADO - t.x) / t.k, (ARRIBA + LADO - t.y) / t.k];
@@ -337,6 +338,14 @@ window.Mejoras = (function () {
       ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
       ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
     });
+  }
+
+  // Al lado del logo: el lugar con su temperatura, o "Zona de..." si no hay una estación cerca. La temperatura es la última
+  // medida: no va en un cuadro de más de 2 h antes o después, y en el video lleva su hora porque ahí la hora va cambiando
+  function rotulo(pos, hasta, enVideo) {
+    const s = pos.lugar && Cabecera.estacion(pos.lugar), min = s && s.t[1] * 60000;
+    if (!s || Math.abs(hasta - min) > 2 * 3600000) return pos.zona || "";
+    return pos.lugar[0] + " · " + s.t[0].toFixed(1) + " °C" + (enVideo ? " a las " + hora(min) : "");
   }
 
   // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
@@ -383,9 +392,9 @@ window.Mejoras = (function () {
     ctx.fillText(document.title, 16, 25);
     marca = marca || [["gota", "#6cc4ff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
     ctx.save(); ctx.translate(16, 37); ctx.scale(ALTO_MARCA / 590, ALTO_MARCA / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
-    if (pos.zona) {
-      const x = 16 + ANCHO_MARCA;
-      ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(" · " + pos.zona, x, 47);
+    pos.rotulo = pos.rotulo ?? rotulo(pos, tramo ? tramo[1] : Date.parse(c.radar_utc), !!tramo);
+    if (pos.rotulo) {                                        // sobre la misma línea de base que las letras del logo
+      ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.fillText("· " + pos.rotulo, 16 + ANCHO_MARCA + 7, BASE_MARCA);
     }
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
