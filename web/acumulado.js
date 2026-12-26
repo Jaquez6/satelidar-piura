@@ -123,15 +123,17 @@ window.Acumulado = (function () {
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
     ctx.restore();
   }
-  // Sin una cifra que mostrar va solo la gota: ámbar si faltan datos, gris si hay 0 mm, hueca si no reporta. El detalle sale al tocarla
-  const SIN_CIFRA = ["faltan datos", "0 mm", "s/d"], GOTA = 6.5, TOQUE = 13;
+  // Sin una cifra que mostrar va solo la gota, con el mismo fondo y contorno de las etiquetas: ámbar si faltan datos,
+  // gris si hay 0 mm, gris y hueca si no reporta. El detalle sale al tocarla
+  const SIN_CIFRA = ["faltan datos", "0 mm", "s/d"], RADIO = ALTO / 2, TOQUE = 14;
   function gotaSola(ctx, x, y, t) {
-    const tono = t === "faltan datos" ? "#ffb454" : "#9aa7b5", hueca = t === "s/d";
+    const falta = t === "faltan datos", hueca = t === "s/d";
     ctx.save();
-    ctx.lineJoin = "round";
-    gota(ctx, x, y, GOTA, hueca ? "rgba(16,21,28,.75)" : tono);
-    ctx.lineWidth = hueca ? 4 : 2; ctx.strokeStyle = "#10151c"; ctx.stroke();
-    if (hueca) { ctx.lineWidth = 1.5; ctx.strokeStyle = tono; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(x, y, RADIO, 0, 7);
+    ctx.fillStyle = "rgba(28,34,42,.9)"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = falta ? "#ffb454" : "#66727f"; ctx.stroke();
+    gota(ctx, x, y + .5, 4.6, hueca ? "transparent" : falta ? "#ffb454" : "#8c99a8");
+    if (hueca) { ctx.lineWidth = 1.3; ctx.strokeStyle = "#8c99a8"; ctx.stroke(); }
     ctx.restore();
   }
   const dibujar = (ctx, x, y, q) => q.sola ? gotaSola(ctx, x, y + q.dy, q.t) : etiqueta(ctx, x, y, q.dy, q.t, q.s.llueve, q.nombre);
@@ -161,7 +163,7 @@ window.Acumulado = (function () {
       .sort((a, b) => a.sola - b.sola || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = q.t, nombre = acerc >= CON_NOMBRE && !q.sola ? q.e.n : "";
-        const w = q.sola ? GOTA + 3 : ancho(t, nombre) / 2 + 2, m = q.sola ? GOTA * 1.35 + 2 : (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+        const w = q.sola ? RADIO + 2 : ancho(t, nombre) / 2 + 2, m = q.sola ? RADIO + 2 : (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
         const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
