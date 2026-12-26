@@ -8,9 +8,9 @@ window.Acumulado = (function () {
   const VER_TERMINADO = 24;        // un evento terminado se sigue mostrando (en gris) hasta 24 h después
   const LIMPIEZA = 18;             // hora UTC (1 p. m.) en que se quita la lluvia anterior, si desde las 7 a. m. cayó menos de 1 mm
   const TODAS = 1.5;               // desde este acercamiento salen todas, también las que están en 0
-  // Cuándo hay datos nuevos: el Worker los busca en los minutos 20 y 50 (worker/estaciones.js) y LISTO da tiempo a que termine
-  const TURNO = 1800000, PRIMERO = 1200000, LISTO = 105000;
-  const INSISTIR = 60000, VECES = 5, CADA = 600000;       // si aún no están: 5 veces cada minuto y después cada 10 minutos
+  // Cuándo hay datos nuevos: el Worker los busca en los minutos 5, 20, 35 y 50 (worker/estaciones.js) y LISTO da tiempo a que termine
+  const TURNO = 900000, PRIMERO = 300000, LISTO = 105000;
+  const INSISTIR = 60000, VECES = 2, CADA = 600000;       // si aún no están: dos veces más, a un minuto; luego espera a la siguiente lectura
 
   let datos = null, pedido = 0, ocupado = false, espera = null, intentos = 0, turnoVisto = 0, ver = false, P = null, renderers = [], avisar = null;
   const grupos = [], firmas = [];
@@ -264,7 +264,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Llega cada hora, con 1 a 2 horas de retraso. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40 mm", true, "Piura", pegada(2));   // 9 p. m., de ejemplo
 

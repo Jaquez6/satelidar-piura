@@ -1,4 +1,5 @@
-// Avisa por Telegram y correo cuando entra mucha gente, cuando parece un ataque o cuando el radar deja de actualizarse.
+// Avisa por Telegram y correo cuando entra mucha gente, cuando parece un ataque o cuando el radar o los mm dejan de
+// actualizarse.
 // Solo avisa: no bloquea nada.
 //
 // Gente y ataques: cada 5 minutos mira los últimos 10 y compara dos cosas que da Cloudflare:
@@ -18,6 +19,10 @@ const MARGEN = 1.5, MINIMO_ATAQUE = 10000;
 const CALMA = 3;                     // revisiones tranquilas seguidas (15 min) para dar por terminado un pico
 const RADAR_VIEJO = 25 * MINUTO;     // edad del último cuadro para avisar; lo normal es que nunca pase de unos 14 min
 const RECORDAR_RADAR = 6 * 3600000;  // si sigue sin actualizarse, lo recuerda cada 6 horas
+
+// mm: Senamhi publica por hora y suele tardar 1 o 2. Se avisa si más de la mitad de las estaciones que normalmente reportan
+// lleva más de 3 horas y media sin una hora nueva, y se da por resuelto cuando quedan menos de la cuarta parte
+const MM_VIEJO = 3.5 * 3600000, MM_PROCESO = 50 * MINUTO;
 
 const CONSULTA = `query($zona: string!, $cuenta: string!, $desde: Time!, $hasta: Time!, $dia: Time!) { viewer {
   zones(filter: { zoneTag: $zona }) {
@@ -126,9 +131,37 @@ async function revisarRadar(env, e, ahora) {
   }
 }
 
+// ¿Siguen llegando los mm? Distingue si falla nuestro proceso, si Senamhi no responde o si responde sin datos nuevos
+export function estadoMm(d, ahora) {
+  const hoy = Math.floor(ahora / 3600000), base = hoy - 30 - d.desde;
+  const normales = d.estaciones.filter(e => e.v.slice(Math.max(0, base), Math.max(0, base + 24)).filter(x => x !== null).length >= 12);
+  const ultimas = normales.map(e => { let i = e.v.length - 1; while (i >= 0 && e.v[i] === null) i--; return (d.desde + i) * 3600000; });
+  const [pedidas, fallos] = d.lectura || [0, 0];
+  return { total: normales.length, viejas: ultimas.filter(t => ahora - t > MM_VIEJO).length, ultima: Math.max(0, ...ultimas),
+    parado: ahora - d.hecho * 1000 > MM_PROCESO, hecho: d.hecho * 1000, mudo: pedidas > 0 && fallos >= pedidas / 2 };
+}
+async function revisarMm(env, e, ahora) {
+  if (Math.floor(ahora / (5 * MINUTO)) % 3 !== 2) return;      // cada 15 min, 5 después de cada lectura
+  const o = await env.DATOS.get("datos/lluvia.json");
+  if (!o) return;
+  const m = estadoMm(await o.json(), ahora), s = e.mm;
+  if (m.parado || m.total >= 10 && m.viejas > m.total / 2) {
+    if (s && ahora - s.recordado < RECORDAR_RADAR) return;
+    await avisar(env, [s ? "Los mm siguen sin actualizarse" : "Los mm de lluvia.pe se atrasaron", m.parado
+      ? `Tu proceso no lee las estaciones desde las ${hora(m.hecho)}. Revisa en Cloudflare: Workers, satelidar-piura, Logs.`
+      : `${m.viejas} de ${m.total} estaciones llevan más de 3 horas y media sin datos nuevos. Lo último es de las ${hora(m.ultima)}.\n` + (m.mudo
+        ? "Senamhi no está respondiendo. Suele volver solo; si dura mucho, puede haber cambiado su página o habernos bloqueado."
+        : "Senamhi responde, pero sin horas nuevas: lo más probable es que esté atrasado. Se completará solo cuando publique.")]);
+    e.mm = { desde: s ? s.desde : ahora, recordado: ahora };
+  } else if (s && m.viejas <= m.total / 4) {
+    await avisar(env, ["Los mm de lluvia.pe volvieron", `Ya llegan datos nuevos. El aviso empezó a las ${hora(s.desde)}.`]);
+    e.mm = null;
+  }
+}
+
 export async function vigilar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : {};
-  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, ...previo };
+  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, mm: null, ...previo };
   try {
     if (env.TELEGRAM_CHAT && e.chat !== env.TELEGRAM_CHAT) {                              // sirve de prueba al cambiar de chat o grupo
       if (e.activo) await avisar(env, ["Los avisos de lluvia.pe llegan aquí", "Este chat recibirá los avisos de mucha gente, posibles ataques y radar sin actualizar."]);
@@ -136,6 +169,7 @@ export async function vigilar(env, ahora = Date.now()) {
     }
     await revisarRadar(env, e, ahora);
   } catch (err) { console.log("Radar: " + err.message); }
+  try { await revisarMm(env, e, ahora); } catch (err) { console.log("mm: " + err.message); }
   try { if (env.CF_TOKEN_LECTURA) await revisarGente(env, e, ahora); } finally {
     if (JSON.stringify(e) !== JSON.stringify(previo)) await env.DATOS.put(CLAVE, JSON.stringify(e), { httpMetadata: { contentType: "application/json" } });
   }

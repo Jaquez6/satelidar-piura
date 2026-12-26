@@ -1,14 +1,12 @@
 // Lluvia medida (mm por hora) por las estaciones automáticas de Senamhi que están al alcance del radar.
-// Lee el gráfico público de cada estación una vez por hora y guarda las últimas 96 horas en
-// datos/lluvia.json (R2). La página suma esas horas: aquí no se calcula ni se corrige ningún valor.
+// Pasa cada 15 minutos (minutos 5, 20, 35 y 50, en wrangler.jsonc) y lee el gráfico público solo de las estaciones que aún no
+// entregaron su última hora. Guarda las últimas 96 horas en datos/lluvia.json (R2). La página suma esas horas: aquí no se calcula ni se corrige ningún valor.
 // De la misma página salen la última temperatura y las de las horas anteriores; no cuesta consultas extra.
 //
 // Los códigos y lugares salen de https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/ (23-dic-2026).
-// Van en dos turnos, cada uno con su minuto en wrangler.jsonc: las que publican pronto y las que tardan más.
 // [código, categoría, nombre, distrito, latitud, longitud]
 import { traerOficial } from "./oficial.js";
-const TURNOS = {
-  "20 * * * *": [
+const ESTACIONES = [
     ["105134", "EMA", "Piura", "Castilla", -5.19323, -80.62098],
     ["105112", "EMA", "Miraflores", "Castilla", -5.17528, -80.61654],
     ["105143", "EMA", "San Miguel", "Catacaos", -5.24619, -80.68425],
@@ -31,9 +29,7 @@ const TURNOS = {
     ["105142", "EAMA", "San Miguel", "Chirinos", -5.24006, -78.91138],
     ["105140", "EAMA", "San Francisco", "Chirinos", -5.29849, -78.95164],
     ["105139", "EAMA", "Chirinos", "Chirinos", -5.30853, -78.89761],
-    ["4726A602", "EMA", "Cutervo", "Cutervo", -6.37914, -78.81339]
-  ],
-  "50 * * * *": [
+    ["4726A602", "EMA", "Cutervo", "Cutervo", -6.37914, -78.81339],
     ["472F6540", "EMA", "Chulucanas", "Chulucanas", -5.10844, -80.16954],
     ["472FD6CE", "EMA", "Lancones", "Lancones", -4.6429, -80.54716],
     ["472F7636", "EMA", "Morropón", "Morropón", -5.19465, -79.97107],
@@ -58,11 +54,15 @@ const TURNOS = {
     ["47E94706", "EMA", "Huambos", "Huambos", -6.45364, -78.96319],
     ["47E35522", "EMA", "La Muchala", "San Juan de Licupís", -6.47998, -79.22406],
     ["472C57D4", "EAMA", "Bagua", "Bagua Grande", -5.66145, -78.53403]
-  ]
-};
+];
+// A cuántas pasadas de cerrar la hora suele publicar cada estación (0 = minuto 5, 1 = minuto 20... 4 = minuto 5 de la hora
+// siguiente). Se aprende sola y se guarda en "p": así no se pregunta antes de tiempo, y si Senamhi cambia su demora se adapta.
+const PASADA = 15, INICIAL = 1;
+const TOPE = 26;                 // lecturas por pasada: el Worker tiene un límite por ejecución. Las que no entran van en la siguiente
+const CALLADA = 24;              // tras 6 horas (24 pasadas) sin datos nuevos se prueba solo una vez por hora
 const CLAVE = "datos/lluvia.json", HORAS = 96, HORAS_T = 10, MAX_MM = 200;      // más de 200 mm en una hora no es creíble
 const PAGINA = "https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/map_red_graf.php";
-const UA = "satelidar-piura/1.0 (proyecto personal; una consulta por hora; datos de Senamhi con credito)";
+const UA = "satelidar-piura/1.0 (proyecto personal; pocas consultas por hora; datos de Senamhi con credito)";
 
 // Texto entre corchetes que sigue a "marca", como lista. "" si no está.
 function lista(html, marca, desde) {
@@ -126,12 +126,28 @@ export function leerTemperatura(html, ahora) {
   return [t, ms / 60000, ...(dura >= 3 * 3600000 ? [Math.min(...valores), Math.max(...valores)] : [null, null])];
 }
 
-export async function actualizar(cron, env, ahora = Date.now()) {
-  const turno = TURNOS[cron];
-  if (!turno) throw new Error("No hay estaciones para el turno " + cron);
+// Pasadas desde que cerró la hora h (0 en el minuto 5). Negativo: todavía no cierra
+const edad = (h, ahora) => Math.floor((ahora / 60000 - h * 60) / PASADA);
+const ultima = (v, desde) => { let i = v.length - 1; while (i >= 0 && (v[i] === null || v[i] === undefined)) i--; return i < 0 ? 0 : desde + i; };
+
+// Qué estaciones toca leer ahora: las que deben una hora que, por su costumbre, ya debería estar publicada
+export function pendientes(previo, ahora) {
+  const viejas = new Map(previo.estaciones.map(e => [e.c, e])), paso = Math.floor(ahora / 60000 / PASADA);
+  const l = ESTACIONES.filter(([c], i) => {
+    const e = viejas.get(c), falta = e ? ultima(e.v, previo.desde) + 1 : 0, van = edad(falta, ahora);
+    if (van > CALLADA) return i % 4 === paso % 4;
+    const antes = falta % 3 ? 0 : 1;                               // cada 3 horas prueba una pasada antes, por si ahora publican más temprano
+    return van >= Math.max(0, (e?.p ?? INICIAL) - antes);
+  });
+  const k = l.length > TOPE ? paso * TOPE % l.length : 0;          // si no entran todas, cada pasada empieza por otras
+  return l.slice(k).concat(l.slice(0, k)).slice(0, TOPE);
+}
+
+export async function actualizar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : { desde: 0, estaciones: [] };
+  const turno = pendientes(previo, ahora);
   const hasta = Math.floor(ahora / 3600000), desde = hasta - HORAS + 1;
-  const viejas = new Map(previo.estaciones.map(e => [e.c, e.v]));
+  const viejas = new Map(previo.estaciones.map(e => [e.c, e.v])), costumbre = new Map(previo.estaciones.map(e => [e.c, e.p ?? INICIAL]));
   const temperaturas = new Map(previo.estaciones.map(e => [e.c, e.t || null]));
   // Las de las últimas horas (h), para que lo exportado muestre la de cada momento. desdeT: hora del primer valor
   const desdeT = hasta - HORAS_T + 1, viejasT = new Map(previo.estaciones.map(e => [e.c, e.h || []])), nuevasT = new Map();
@@ -151,16 +167,20 @@ export async function actualizar(cron, env, ahora = Date.now()) {
       } catch (e) { fallos++; console.log(`Sin respuesta de ${codigo}: ${e.message}`); }
     }));
   }
-  if (fallos === turno.length) throw new Error("Senamhi no respondió para ninguna estación; se conserva lo anterior.");
-
-  const estaciones = Object.values(TURNOS).flat().map(([c, , n, d, la, lo]) => {
+  const estaciones = ESTACIONES.map(([c, , n, d, la, lo]) => {
     const vieja = viejas.get(c) || [], nueva = nuevas.get(c) || new Map();
     const v = Array.from({ length: HORAS }, (_, i) => nueva.get(desde + i) ?? vieja[desde + i - previo.desde] ?? null);
     const h = Array.from({ length: HORAS_T }, (_, i) => nuevasT.get(c)?.get(desdeT + i) ?? viejasT.get(c)?.[desdeT + i - previo.desdeT] ?? null);
-    return { c, n, d, la, lo, v, t: temperaturas.get(c) || null, h };
+    // Si trajo una hora nueva, anota a cuántas pasadas llegó. Sube de una en una: un atraso suelto no la cambia mucho
+    const u = ultima(v, desde), p = costumbre.get(c) ?? INICIAL, llego = u > ultima(vieja, previo.desde);
+    return { c, n, d, la, lo, v, t: temperaturas.get(c) || null, h, p: llego ? Math.max(0, Math.min(edad(u, ahora), p + 1)) : p };
   });
-  const oficial = cron.startsWith("50") ? await traerOficial(previo.oficial, Object.values(TURNOS).flat(), ahora, UA) : previo.oficial || {};
-  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, desdeT, oficial, estaciones }),
+  const ultimaPasada = Math.floor(ahora / 60000 / PASADA) % 4 === 3;      // la del minuto 50
+  const oficial = ultimaPasada ? await traerOficial(previo.oficial, ESTACIONES, ahora, UA) : previo.oficial || {};
+  // Se guarda siempre, aunque no haya nada nuevo: "hecho" le dice a la página que ya se revisó y no insiste.
+  // "lectura" (cuántas se pidieron y cuántas fallaron la última vez) lo usa el vigilante para sus avisos
+  const lectura = turno.length ? [turno.length, fallos] : previo.lectura || [0, 0];
+  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, desdeT, oficial, lectura, estaciones }),
     { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });
   console.log(`Lluvia: ${turno.length - fallos} de ${turno.length} estaciones leídas.`);
 }
