@@ -52,7 +52,8 @@ SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/
 MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
 MAX_DIF_SAT = timedelta(minutes=20)
 CICLO, DEMORA = 300, 218                   # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
-PACIENCIA, CADA = 90, 8                    # si aún no salió, cuánto se le espera y cada cuánto se vuelve a preguntar
+LISTADO = 15                               # y aparece en la lista 18 a 31 s después de eso: antes de 15 no vale la pena preguntar
+PACIENCIA, CADA = 90, 4                    # si aún no salió, cuánto se le espera y cada cuánto se vuelve a preguntar
 
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
 CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
@@ -228,6 +229,7 @@ def lista_con_el_ultimo():
     # El que ya debería estar, o el que sale en los próximos 40 segundos
     toca = datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
     limite = toca.timestamp() + DEMORA + PACIENCIA
+    time.sleep(max(0, toca.timestamp() + DEMORA + LISTADO - time.time()))
     while True:
         lista = lista_radar()
         ultimo = lista[-1][0] if lista else None
