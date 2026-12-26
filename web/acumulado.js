@@ -110,9 +110,10 @@ window.Acumulado = (function () {
   }
   // Al lado del nombre, un reloj con la hora hasta la que midió la estación: Senamhi publica con 1 a 2 horas de retraso, y en
   // una foto suelta parecía que el número era de la hora del radar. No va en el total oficial ni donde no hay cifra
-  const AMBAR = "#ffd27a", RELOJ = 12;               // RELOJ: lo que ocupa el dibujo, con su espacio
-  const horaMedida = s => verde(s) || s.sinDatos || s.faltan ? "" : reloj(s.ultimo);
-  const ancho = (t, nombre, hasta) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE) + (hasta ? 5 + RELOJ + medir(hasta, FUENTE_NOMBRE) : 0)) + 29 : medir(t, FUENTE) + 27;
+  const AMBAR = "#ffd27a", RELOJ = 11;               // RELOJ: lo que ocupa el dibujo, con su espacio
+  const FUENTE_HORA = "600 9.5px system-ui, sans-serif", pegada = h => reloj(h).replace(/[\s.]/g, "");      // "7pm": en la etiqueta cada punto de ancho cuenta
+  const horaMedida = s => verde(s) || s.sinDatos || s.faltan ? "" : pegada(s.ultimo);
+  const ancho = (t, nombre, hasta) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE) + (hasta ? 5 + RELOJ + medir(hasta, FUENTE_HORA) : 0)) + 29 : medir(t, FUENTE) + 27;
   function dibujarReloj(ctx, x, y, r) {
     ctx.save();
     ctx.strokeStyle = AMBAR; ctx.lineWidth = 1.2; ctx.lineCap = ctx.lineJoin = "round";
@@ -147,7 +148,7 @@ window.Acumulado = (function () {
     if (nombre) { ctx.font = FUENTE_NOMBRE; ctx.fillStyle = "#ccd6e0"; ctx.fillText(nombre, a + 22, b + 9.5); }
     if (nombre && hasta) {
       const c = a + 22 + medir(nombre, FUENTE_NOMBRE) + 5;
-      dibujarReloj(ctx, c + 4, b + 9, 3.9); ctx.fillStyle = AMBAR; ctx.fillText(hasta, c + RELOJ - 1.5, b + 9.5);
+      dibujarReloj(ctx, c + 4, b + 9, 3.6); ctx.font = FUENTE_HORA; ctx.fillStyle = AMBAR; ctx.fillText(hasta, c + RELOJ - 1.5, b + 9.5);
     }
     ctx.font = FUENTE; ctx.fillStyle = activo || oficial ? "#fff" : "#b9c3ce";
     ctx.fillText(t, a + (nombre ? 22 : 20), b + (nombre ? 23 : alto / 2 + 1));
@@ -249,7 +250,7 @@ window.Acumulado = (function () {
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
       "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Llega cada hora, con 1 a 2 horas de retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
-    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40 mm", true, "Piura", reloj(2));   // 9 p. m., de ejemplo
+    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40 mm", true, "Piura", pegada(2));   // 9 p. m., de ejemplo
 
     traer();
     setInterval(traer, CADA);
