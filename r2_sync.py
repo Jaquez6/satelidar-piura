@@ -135,28 +135,30 @@ def subir(carpeta_datos: Path):
                 locales[rel] = f
 
     subidos = archivados = 0
+    nuevos = []                                      # (clave, archivo)
     # 0) Malla de dBZ para calcular mm: va solo al archivo permanente, no a la página.
     for f in sorted((carpeta_datos / "dbz").glob("*_dbz.png")):
         m = re.search(r"_(\d{4})(\d{2})(\d{2})-\d{4}_", f.name)
         if m:
-            _poner(s3, f"{ARCHIVO}dbz/{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f, False)
+            nuevos.append((f"{ARCHIVO}dbz/{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f))
             archivados += 1
     # 1) Primero los cuadros nuevos, para que el índice nunca apunte a algo que falta.
     for rel, f in sorted(locales.items()):
         if rel in INDICES or PREFIJO + rel in remoto or f.stat().st_size == 0:
             continue
-        _poner(s3, PREFIJO + rel, f, False)
+        nuevos.append((PREFIJO + rel, f))
         subidos += 1
         if rel.startswith("radar/"):
             m = re.search(r"_(\d{4})(\d{2})(\d{2})-\d{4}_", f.name)
             if m:
-                _poner(s3, f"{ARCHIVO}{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f, False)
+                nuevos.append((f"{ARCHIVO}{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f))
                 archivados += 1
-    # 2) Después los índices.
-    for rel in INDICES:
-        if rel in locales:
-            _poner(s3, PREFIJO + rel, locales[rel], True)
-            subidos += 1
+    indices = [(PREFIJO + rel, locales[rel]) for rel in INDICES if rel in locales]
+    subidos += len(indices)
+    with ThreadPoolExecutor(HILOS) as hilos:         # a la vez; list() espera a todos y lanza el error si alguno falló
+        list(hilos.map(lambda q: _poner(s3, *q, False), nuevos))
+        # 2) Después los índices.
+        list(hilos.map(lambda q: _poner(s3, *q, True), indices))
     if _con_cache():
         try:
             renovar_cache()

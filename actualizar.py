@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -50,6 +51,8 @@ VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
 SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
 MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
 MAX_DIF_SAT = timedelta(minutes=20)
+CICLO, DEMORA = 300, 218                   # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
+PACIENCIA, CADA = 90, 8                    # si aún no salió, cuánto se le espera y cada cuánto se vuelve a preguntar
 
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
 CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
@@ -217,6 +220,23 @@ def reconstruir_indice():
     return cuadros
 
 
+def lista_con_el_ultimo():
+    """La lista de Senamhi. Si el cuadro que toca todavía no salió, espera un poco y vuelve a preguntar.
+
+    Solo cuando Senamhi viene al día: si ya faltaba el cuadro anterior hay un corte, y esperar no sirve.
+    """
+    # El que ya debería estar, o el que sale en los próximos 40 segundos
+    toca = datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
+    limite = toca.timestamp() + DEMORA + PACIENCIA
+    while True:
+        lista = lista_radar()
+        ultimo = lista[-1][0] if lista else None
+        if ultimo is None or ultimo >= toca or ultimo < toca - timedelta(seconds=CICLO) or time.time() + CADA > limite:
+            return lista
+        log(f"Aún no sale el cuadro de las {toca:%H:%M}; vuelvo a preguntar en {CADA} s.")
+        time.sleep(CADA)
+
+
 # ---------------------------------------------------------------- Principal ---
 def main():
     if SALIDA.exists():
@@ -233,7 +253,7 @@ def main():
 
     ahora = datetime.now(timezone.utc)
     try:
-        lista = lista_radar()
+        lista = lista_con_el_ultimo()
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude pedir la lista a Senamhi: {e}")
         lista = []

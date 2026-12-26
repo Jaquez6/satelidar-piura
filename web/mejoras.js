@@ -777,7 +777,7 @@ window.Mejoras = (function () {
   // ================================================================ Actualización sola
   // Senamhi publica un cuadro cada 5 min, siempre 3 min 38 s después de su hora (medido el 22-dic-2026).
   // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos.
-  const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 130000;
+  const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 55000;
   function vigilar(recargar, verCuadros, alFallar) {
     let reloj = null, intentos = 0, fallas = 0, ocupado = false;
     function programar() {
@@ -789,7 +789,7 @@ window.Mejoras = (function () {
       }
       const l = verCuadros(), ultimo = l.length ? Date.parse(l[l.length - 1].radar_utc) : 0;
       const falta = ultimo + CICLO + DEMORA_SENAMHI + PROCESO - Date.now();
-      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 8 ? 30000 : 120000);
+      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 10 ? 20000 : 120000);
     }
     async function revisar() {
       if (ocupado) return;

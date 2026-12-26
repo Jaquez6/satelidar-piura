@@ -21,15 +21,23 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: "3.12"
-          cache: pip
+
+      # Las librerías quedan instaladas entre corridas; se rehacen si cambia Python o requirements.txt
+      - uses: actions/cache@v4
+        id: librerias
+        with:
+          path: venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
 
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        if: steps.librerias.outputs.cache-hit != 'true'
+        run: python -m venv venv && venv/bin/pip install -r requirements.txt
 
       - name: Procesar radar y satélite
-        run: python actualizar.py
+        run: venv/bin/python actualizar.py
         env:
           VENTANA_HORAS: "6"
           RELAY_URL: ${{ secrets.RELAY_URL }}
