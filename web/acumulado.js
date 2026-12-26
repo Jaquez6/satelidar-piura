@@ -108,7 +108,18 @@ window.Acumulado = (function () {
     if (!medidos.has(k)) { medidor.font = fuente; medidos.set(k, medidor.measureText(t).width); }
     return medidos.get(k);
   }
-  const ancho = (t, nombre) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE)) + 29 : medir(t, FUENTE) + 27;
+  // Al lado del nombre, un reloj con la hora hasta la que midió la estación: Senamhi publica con 1 a 2 horas de retraso, y en
+  // una foto suelta parecía que el número era de la hora del radar. No va en el total oficial ni donde no hay cifra
+  const AMBAR = "#ffd27a", RELOJ = 12;               // RELOJ: lo que ocupa el dibujo, con su espacio
+  const horaMedida = s => verde(s) || s.sinDatos || s.faltan ? "" : reloj(s.ultimo);
+  const ancho = (t, nombre, hasta) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE) + (hasta ? 5 + RELOJ + medir(hasta, FUENTE_NOMBRE) : 0)) + 29 : medir(t, FUENTE) + 27;
+  function dibujarReloj(ctx, x, y, r) {
+    ctx.save();
+    ctx.strokeStyle = AMBAR; ctx.lineWidth = 1.2; ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y - r * .58); ctx.lineTo(x, y); ctx.lineTo(x + r * .48, y + r * .28); ctx.stroke();
+    ctx.restore();
+  }
   function gota(ctx, x, y, r, color) {
     ctx.beginPath(); ctx.moveTo(x, y - r * 1.35);
     ctx.bezierCurveTo(x + r * .5, y - r * .5, x + r, y - r * .1, x + r, y + r * .3);
@@ -123,8 +134,8 @@ window.Acumulado = (function () {
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
     ctx.restore();
   }
-  function etiqueta(ctx, x, y, dy, t, activo, nombre) {
-    const w = ancho(t, nombre), alto = nombre ? ALTO_CON_NOMBRE : ALTO, r = nombre ? 9 : ALTO / 2, a = x - w / 2, b = y + dy - alto / 2;
+  function etiqueta(ctx, x, y, dy, t, activo, nombre, hasta) {
+    const w = ancho(t, nombre, hasta), alto = nombre ? ALTO_CON_NOMBRE : ALTO, r = nombre ? 9 : ALTO / 2, a = x - w / 2, b = y + dy - alto / 2;
     const falta = t === "faltan datos", oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
     ctx.beginPath(); ctx.moveTo(a + r, b);
@@ -134,6 +145,10 @@ window.Acumulado = (function () {
     gota(ctx, a + 12, b + alto / 2 + (nombre ? 1.5 : 1), nombre ? 5.4 : 4.2, tono === "#66727f" ? "#8c99a8" : tono);
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     if (nombre) { ctx.font = FUENTE_NOMBRE; ctx.fillStyle = "#ccd6e0"; ctx.fillText(nombre, a + 22, b + 9.5); }
+    if (nombre && hasta) {
+      const c = a + 22 + medir(nombre, FUENTE_NOMBRE) + 5;
+      dibujarReloj(ctx, c + 4, b + 9, 3.9); ctx.fillStyle = AMBAR; ctx.fillText(hasta, c + RELOJ - 1.5, b + 9.5);
+    }
     ctx.font = FUENTE; ctx.fillStyle = activo || oficial ? "#fff" : "#b9c3ce";
     ctx.fillText(t, a + (nombre ? 22 : 20), b + (nombre ? 23 : alto / 2 + 1));
     ctx.restore();
@@ -149,13 +164,13 @@ window.Acumulado = (function () {
       .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
-        const w = ancho(t, nombre) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+        const hasta = nombre ? horaMedida(q.s) : "", w = ancho(t, nombre, hasta) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
         const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
         if (!libres.length) return;
         const dy = libres.find(k => !choca(caja(k), ciudades)) ?? libres[0];
-        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre });
+        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre, hasta });
       });
     return r;
   }
@@ -164,7 +179,7 @@ window.Acumulado = (function () {
       const R = this._renderer, o = this.options;
       if (!R._drawing || this._empty()) return;
       if (o.punto) punto(R._ctx, this._point.x, this._point.y, o.q.t, o.q.s.llueve);
-      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve, o.q.nombre);
+      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve, o.q.nombre, o.q.hasta);
     },
     _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= q.m + 1; }
   });
@@ -197,11 +212,14 @@ window.Acumulado = (function () {
         .addTo(g));
     });
   }
+  // Devuelve lo que el pie debe explicar: si hay relojes, si hay totales oficiales y entre qué horas se midió. Null si está apagado
   function enGif(ctx, pos, c, rayos) {
-    if (!ver || !datos) return;
+    if (!ver || !datos) return null;
     const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas);
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
-    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre));
+    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre, q.hasta));
+    const medidas = lista.filter(q => horaMedida(q.s)).map(q => q.s.ultimo), a = Math.min(...medidas), b = Math.max(...medidas);
+    return { relojes: pos.acerc >= CON_NOMBRE, oficial: lista.some(q => verde(q.s)), horas: medidas.length ? reloj(a) + (a === b ? "" : " a " + reloj(b)) : "" };
   }
 
   // ---------------------------------------------------------------- Datos e inicio
@@ -227,15 +245,15 @@ window.Acumulado = (function () {
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
-      '<canvas width="156" height="60" style="width:78px;height:30px;flex:none"></canvas><span>lluvia acumulada, medida en ese punto</span></div>' +
+      '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Llega cada hora, con 1 a 2 horas de retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
-    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 39, 15, 0, "40 mm", true);
+    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40 mm", true, "Piura", reloj(2));   // 9 p. m., de ejemplo
 
     traer();
     setInterval(traer, CADA);
     document.addEventListener("visibilitychange", traer);
   }
-  return { iniciar, pintar, enGif, visible: () => ver && !!datos, datos: () => datos };
+  return { iniciar, pintar, enGif, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
 })();

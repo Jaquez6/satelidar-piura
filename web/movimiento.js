@@ -136,11 +136,6 @@ window.Movimiento = (function () {
       : punto(ctx, s[0], s[1], Math.min(2.6, 1.6 + .4 * acerc), .9));
     ctx.globalAlpha = 1;
   }
-  const textoPie = (hayEstelas, hayPuntos, hayCrecen) => [
-    hayEstelas && (hayCrecen ? "Estelas: rumbo (45 min)" : "Estelas: rumbo de la lluvia en los últimos 45 min (larga = rápida)"),
-    hayCrecen && (hayEstelas ? "Cortas alrededor: creció (30 min)" : "Estelas cortas alrededor: creció en los últimos 30 min"),
-    hayPuntos && "Puntos: lluvia casi quieta"].filter(Boolean).join(" · ");
-  const textoImagen = lista => textoPie(lista.some(s => s.length === 5), lista.some(s => s.length === 2), lista.some(s => s.length === 6));
 
   // Para el video y el GIF. Cada estela nace en el borde de la lluvia de ese momento y sigue viva durante varios cuadros,
   // así que no parpadean al cambiar de cuadro y se ve a la lluvia avanzar detrás. Solo usa lo medido hasta ese cuadro.
@@ -168,8 +163,7 @@ window.Movimiento = (function () {
       const suma = g.reduce((a, m) => a + m.n, 0), k = Math.min(1, MAX_TOTAL / (suma || 1));
       cuna.set(c, { g: g.map(m => ({ ...m, n: m.n * k })), fijos });
     });
-    const todas = [...cuna.values()], texto = textoPie(todas.some(m => m.g.some(g => !g.crece)), todas.some(m => m.fijos.length), todas.some(m => m.g.some(g => g.crece)));
-    if (!texto) return null;
+    if (![...cuna.values()].some(m => m.g.length || m.fijos.length)) return null;
     const vivas = [], al = a => a[Math.floor(Math.random() * a.length)], corrido = 600 / MALLA * f * .5;
     let antes = null;
     const nacen = (c, s, edad) => {                 // en s segundos nacen las justas para que siempre haya las mismas
@@ -181,7 +175,7 @@ window.Movimiento = (function () {
       } });
       for (let i = cuantas(m.fijos.length * .8); i > 0; i--) { const q = al(m.fijos); vivas.push({ x: q[0], y: q[1], largo: 0, edad: edad() }); }
     };
-    return { texto,
+    return {
       dibujar(ctx, c, t) {                          // t: segundo del video
         if (antes === null) nacen(c, DURA, () => Math.random() * DURA);      // arranca con las estelas ya repartidas
         else { const s = Math.max(0, t - antes); vivas.forEach(q => { q.edad += s; }); nacen(c, s, () => Math.random() * s); }
@@ -304,5 +298,5 @@ window.Movimiento = (function () {
       if (!TRAMOS[i]) { x.fillStyle = "#e1f4ff"; [[9, 7, 1], [18, 13, .5], [27, 7, .8]].forEach(p => punto(x, p[0], p[1], 1.6, p[2])); return; }
       trazar(x, 18 + TRAMOS[i][1] / 2, 10, 1, 0, TRAMOS[i][1], 1); });
   }
-  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen, textoImagen, paraVideo };
+  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen, paraVideo };
 })();

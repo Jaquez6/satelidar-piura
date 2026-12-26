@@ -378,7 +378,7 @@ window.Mejoras = (function () {
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
     if (!tramo) nombrar(ctx, pos);                           // en el video van al final, encima de las estelas
     ctx.textBaseline = "middle";
-    Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : []);
+    const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : []);
     if (verRayos) {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
@@ -398,7 +398,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), !tramo, pos.textoEstelas, pos.tapado);
+    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), mm, !tramo, pos.tapado);
   }
 
   // De dónde a dónde va el video o GIF y en qué momento está
@@ -419,8 +419,9 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(en(ahora), ly, 7, 0, 7); ctx.fill();
   }
 
-  // Leyenda y fuentes. "explicar" agrega qué son los mm: en una foto suelta nadie puede tocar el número
-  function pie(ctx, y, explicar, conEstelas, tapado) {
+  // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
+  // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
+  function pie(ctx, y, mm, conOficial, tapado) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -434,14 +435,14 @@ window.Mejoras = (function () {
       ctx.fillStyle = "#ebeff3"; ctx.fillText(t, x + 21, y + 24);
     }
     ctx.fillStyle = "#9ba5af"; ctx.font = "12px system-ui, sans-serif";
-    if (explicar && Acumulado.visible()) {
-      ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
-    }
-    if (conEstelas) {
-      ctx.fillText(conEstelas, 16, y + 50); y += 17;
+    if (mm) {
+      const l = [mm.horas && (mm.relojes ? "mm medidos hasta esa hora" : "mm medidos hasta: " + mm.horas), conOficial && mm.oficial && "✓ total oficial del día (7 a. m. a 7 a. m.)"].filter(Boolean);
+      if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 46.5, 5);
+      ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
     ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
-    ctx.fillText("Mapa: © OpenMapTiles © OpenStreetMap · openstreetmap.org/copyright", 16, y + 67);
+    ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
+    ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
 
   // Los cuadros de las últimas horas, listos para dibujarse uno por uno (los usan el video y el GIF)
@@ -452,14 +453,13 @@ window.Mejoras = (function () {
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
     const caja = [0, ARRIBA, LADO, ARRIBA + LADO], conEstelas = Movimiento.paraVideo(lista, encuadre(), caja);
-    const alto = ARRIBA + LADO + ABAJO + (conEstelas ? 20 : 0), hoja = () => {      // 20: una línea más al pie, y el video necesita medidas pares
+    const alto = ARRIBA + LADO + ABAJO + (Acumulado.visible() ? 20 : 0), hoja = () => {      // 20: una línea más al pie, y el video necesita medidas pares
       const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
       l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
       x.scale(escala, escala); x.imageSmoothingQuality = "high";
       return x;
     };
     const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(alto, escala);
-    pos.textoEstelas = conEstelas && conEstelas.texto;
     const nombres = hoja(); nombrar(nombres, pos);            // no cambian: se escriben una vez
     let estelas = conEstelas;
     const reiniciar = () => { estelas = Movimiento.paraVideo(lista, pos, caja); };
@@ -624,10 +624,10 @@ window.Mejoras = (function () {
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
   async function crearImagen() {
     const e = P.estado(), c = e.cuadros[e.indice], estelas = Movimiento.paraImagen(c, encuadre(), [0, ARRIBA, LADO, ARRIBA + LADO]);
-    const alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17) + (estelas.length ? 17 : 0);
+    const alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17);
     const pos = await prepararMapa(alto, ESCALA_IMAGEN), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = alto * ESCALA_IMAGEN;
-    pos.estelas = estelas; pos.textoEstelas = Movimiento.textoImagen(estelas);
+    pos.estelas = estelas;
     const ctx = lienzo.getContext("2d");
     ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
     const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
