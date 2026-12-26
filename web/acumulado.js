@@ -44,11 +44,17 @@ window.Acumulado = (function () {
       antes: !hayAntes, llueve: secasFin < SECAS });
   }
 
+  // Se ve la lluvia desde estas 7 a. m.: las de hoy desde la 1 p. m.; antes, las de ayer
+  const corteDe = h => Math.floor((h - LIMPIEZA) / 24) * 24 + 12;
+  // Una estación recién agregada no se muestra mientras su registro empiece después de esas 7 a. m.: su total saldría incompleto.
+  // Aparece sola a la 1 p. m. siguiente
+  const reciente = (e, h) => { const i = e.v.findIndex(v => v !== null && v !== undefined); return i >= 0 && datos.desde + i > corteDe(h); };
+
   // Igual que estado(), más el total oficial del día (lectura manual, 7 a. m. a 7 a. m.) si ya salió.
   // El oficial manda, salvo que la lluvia empiece antes o siga después de ese día: ahí se queda el número en vivo.
   function situacion(e, h) {
     const s = estado(e, h), O = datos.oficial || {};
-    const corte = Math.floor((h - LIMPIEZA) / 24) * 24 + 12;  // se ve la lluvia desde estas 7 a. m.: las de hoy desde la 1 p. m.; antes, las de ayer
+    const corte = corteDe(h);
     let nueva = 0;
     for (let k = corte + 1; k <= h; k++) nueva += e.v[k - datos.desde] || 0;
     if (s.mm && s.inicio <= corte && nueva < 1) Object.assign(s, { previa: { mm: s.mm, fin: s.fin, faltan: s.faltan }, mm: 0, llueve: false, faltan: 0 });
@@ -161,7 +167,7 @@ window.Acumulado = (function () {
   const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
-    datos.estaciones.map(e => ({ e, s: situacion(e, h) }))
+    datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }))
       .filter(q => acerc >= TODAS || q.s.valor >= 1)
       .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
