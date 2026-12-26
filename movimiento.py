@@ -23,7 +23,7 @@ ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se 
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
 MIN_CALCE, MAX_DIFERENCIA = 0.6, 16
 SEGUIDOS, MIN_ACUERDO, MIN_KMH = 4, 0.85, 10   # cuadros seguidos que deben coincidir, y avance mínimo
-REGLA = 6                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
+REGLA = 7                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
 MARGEN = 40                                   # celdas de borde vacías: 60 km/h durante 60 min son 29
 
 _v = np.arange(-60, 61, 4)
@@ -234,6 +234,7 @@ def contorno(cuadro, mancha):
 def actualizar(datos, log=print):
     """Agrega a datos/movimiento.js los cuadros que faltan. Usa solo cuadros de radar ya publicados."""
     import paquetes
+    import zonas                              # aquí, porque zonas.py usa este archivo
 
     cuadros = {c["radar_utc"]: c["radar"] for c in paquetes._leer_js(datos / "index.js") or []}
     ruta = datos / "movimiento.js"
@@ -258,7 +259,8 @@ def actualizar(datos, log=print):
         if k not in hechos and all(serie) and len(set(serie)) == SEGUIDOS and all(alcanza(antes(h)) for h in serie):
             faltan[t] = serie
     medir_en = {h for serie in faltan.values() for h in serie}
-    usados = medir_en | {p for h in medir_en for p in antes(h).values()}
+    otros = {h for t in faltan if (h := cercano(t - timedelta(minutes=5 * SEGUIDOS))) and h != faltan[t][-1] and alcanza(antes(h))}
+    usados = medir_en | otros | {p for h in medir_en | otros for p in antes(h).values()}
 
     def hace(h, minutos):                     # para crecimiento.py: solo cuadros ya leídos
         q = cercano(h - timedelta(minutes=minutos))
@@ -266,7 +268,12 @@ def actualizar(datos, log=print):
     png = paquetes._contenidos(sorted(cuadros[horas[h]] for h in usados), datos) if usados else {}
     listos = {h: Cuadro(leer(png[cuadros[horas[h]]], finos=True)) for h in usados}
     medidas = {h: medir_todas(listos[h], {a: listos[p] for a, p in antes(h).items()}) for h in medir_en}
-    mapas = {}
+    mapas, por_zonas = {}, {}
+
+    def en_zonas(h):
+        if h not in por_zonas:
+            por_zonas[h] = zonas.medir(listos[h], {a: listos[p] for a, p in antes(h).items()})
+        return por_zonas[h]
 
     def mapa(h):
         if h not in mapas:
@@ -276,7 +283,20 @@ def actualizar(datos, log=print):
     for t, serie in faltan.items():
         hechos[horas[t]] = []
         crecieron = crecimiento.que_crecieron(mapa, t, hace)
+        quinto, vistas = cercano(t - timedelta(minutes=5 * SEGUIDOS)), None
         for mancha, _, d, quieta in direcciones([medidas[h] for h in serie]):
+            # Una mancha grande puede estar quieta en casi todo y avanzar por un borde: se mide por zonas
+            if len(mancha[0]) * KM ** 2 >= zonas.KM2_GRANDE:
+                vistas = vistas or zonas.senales([en_zonas(h) for h in serie + ([quinto] if quinto in otros else [])])
+                partes, quieto = zonas.de_mancha(listos[t], mancha, vistas)
+                quieta = False                # los puntos van solo en las zonas quietas
+                if partes or not d:
+                    hechos[horas[t]] += partes
+                    crecio_entera = not partes and int(mapa(t).nro[mancha[0][0], mancha[1][0]]) in crecieron
+                    if quieto and not crecio_entera:
+                        quietas.setdefault(horas[t], []).append(quieto)
+                    if partes:
+                        continue
             # Una sola señal por mancha: manda el rumbo; después, si creció; al final, si está casi quieta
             if not d and int(mapa(t).nro[mancha[0][0], mancha[1][0]]) in crecieron:
                 puntos = borde_que_crecio(listos[t], mancha, listos[hace(t, 30)].lluvia, png[cuadros[horas[t]]])

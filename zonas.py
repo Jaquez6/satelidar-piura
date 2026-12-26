@@ -3,7 +3,11 @@ Mide hacia dónde avanza cada parte de una mancha de lluvia grande, por zonas de
 
 Una tormenta de cientos de km puede estar quieta en casi todo y avanzar solo por un borde: medida entera da 0 km/h.
 Compara la zona completa, también lo seco. Si solo se mirara la lluvia del borde, siempre parecería que avanza hacia afuera.
-En prueba: todavía no lo usa la página (ver probar_zonas.py).
+Lo usan movimiento.py (para la página) y probar_zonas.py (para medir qué tanto acierta).
+
+Regla elegida con 4 días del archivo (22 al 25-dic-2026): el 88 % siguió hacia el mismo lado media hora después; con la mancha
+entera era 82 %. En el norte la lluvia va casi siempre al oeste, suroeste o noroeste (90 % de acierto); a los demás rumbos,
+que fallan más, se les pide más velocidad, y al este y noreste no se muestran.
 """
 import math
 
@@ -14,8 +18,12 @@ import movimiento as mv
 BLOQUE = 12                                   # celdas (unos 25 km). Cada zona mide 2 x 2 bloques y se corre de bloque en bloque
 LADO = (mv.N + 2 * mv.MARGEN) // BLOQUE       # bloques por lado
 KM2_GRANDE = 1500                             # solo manchas más grandes que esto; las demás ya se miden enteras
+MIN_BORDE = 3                                 # celdas de borde para que valga la pena dibujar
 MIN_LLUVIA = 40                               # celdas de lluvia que debe tener la zona
 MAX_ERROR = 0.45                              # diferencia aceptada entre los cuadros, frente a la lluvia de la zona
+GANA = 0.2                                    # cuánto debe bajar el error frente a suponerla quieta
+KMH_POR_RUMBO = [None, 15, 15, 10, 10, 10, 15, None]      # E, SE, S, SO, O, NO, N, NE: avance mínimo. None = no se muestra
+KMH_SIGUE, GIRO_SIGUE = 7, 45                 # para no parpadear: con esto le basta a la que ya se mostraba
 KM_BORDE = 225                                # más lejos, la lluvia entra y sale por el límite del radar
 VEL = np.array(sorted(mv.VELOCIDADES.tolist(), key=lambda v: math.hypot(*v)), np.float32)      # si empatan, gana la más lenta
 
@@ -61,6 +69,46 @@ def direcciones(serie, gana, min_kmh=mv.MIN_KMH):
     gano = np.mean([1 - s["error"] / np.maximum(s["quieta"], 1e-6) for s in serie], 0)
     clara = serie[0]["fiable"] & (sum(s["fiable"].astype(int) for s in serie) >= mv.SEGUIDOS - 1)
     return vx, vy, clara & (kmh >= min_kmh) & (kmh >= mv.MIN_ACUERDO * media) & (gano >= gana)
+
+
+def senales(serie):
+    """Lo que se muestra. serie: medir() del cuadro y de los SEGUIDOS anteriores, el más nuevo primero (el último puede faltar).
+    -> (vx, vy, señal, quieta), una celda por zona."""
+    def claras(s):
+        vx, vy, clara = direcciones(s, GANA)
+        rumbo = np.rint(np.arctan2(vy, vx) / (math.pi / 4)).astype(int) % 8
+        minimo = np.array([k or np.inf for k in KMH_POR_RUMBO])[rumbo]
+        return vx, vy, clara & (np.hypot(vx, vy) >= minimo), minimo < np.inf
+    vx, vy, senal, vale = claras(serie[:mv.SEGUIDOS])
+    kmh = np.hypot(vx, vy)
+    if len(serie) > mv.SEGUIDOS:                        # la que se veía en el cuadro anterior no se apaga por un cuadro flojo
+        ax, ay, estaba, _ = claras(serie[1:mv.SEGUIDOS + 1])
+        giro = np.abs(np.degrees((np.arctan2(vy, vx) - np.arctan2(ay, ax) + math.pi) % (2 * math.pi) - math.pi))
+        senal = senal | (estaba & vale & (kmh >= KMH_SIGUE) & (giro <= GIRO_SIGUE) & (serie[0]["error"] <= MAX_ERROR))
+    media = np.mean([np.hypot(s["vx"], s["vy"]) for s in serie[:mv.SEGUIDOS]], 0)
+    quieta = ~senal & serie[0]["fiable"] & (kmh <= mv.MAX_KMH_QUIETA) & (media <= mv.MAX_KMH_QUIETA + 2)
+    return vx, vy, senal, quieta
+
+
+def de_mancha(cuadro, mancha, vistas):
+    """vistas: lo que da senales(). -> ([[vx, vy, [x, y, x, y, ...]], ...] de las partes que avanzan,
+    [x, y, ...] del contorno que está quieto), en la malla de la página."""
+    vx, vy, senal, quieta = vistas
+    lluvia = np.zeros_like(cuadro.lluvia)
+    lluvia[mancha] = True
+    partes = []
+    for i, j in zip(*np.nonzero(senal & (_por_zona(lluvia.astype(np.float32)) >= MIN_LLUVIA))):
+        kmh = math.hypot(vx[i, j], vy[i, j])
+        y, x = borde(cuadro, lluvia, i, j, vx[i, j] / kmh, vy[i, j] / kmh)
+        if len(x) < MIN_BORDE:
+            continue
+        if len(x) > mv.MAX_PUNTOS:                      # repartidos a lo ancho del frente
+            orden = np.argsort(x * -vy[i, j] + y * vx[i, j])[np.linspace(0, len(x) - 1, mv.MAX_PUNTOS).astype(int)]
+            y, x = y[orden], x[orden]
+        partes.append([round(float(vx[i, j])), round(float(vy[i, j])), (np.stack([x, y], 1) - mv.MARGEN).ravel().tolist()])
+    puntos = np.array(mv.contorno(cuadro, mancha)).reshape(-1, 2)
+    zona = np.clip((puntos + mv.MARGEN - BLOQUE // 2) // BLOQUE, 0, LADO - 2)
+    return partes, puntos[quieta[zona[:, 1], zona[:, 0]]].ravel().tolist()
 
 
 def borde(cuadro, lluvia, i, j, ux, uy):

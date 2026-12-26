@@ -77,10 +77,12 @@ window.Movimiento = (function () {
     estelas = []; puntos = []; bordes = null; cuadro = c;
     if (!l) return;
     for (const p of quietasDe(c)) for (let i = 0; i < p.length; i += 2) puntos.push({ q: L.latLng(lugar(l, p[i], p[i + 1])), fase: i / 2 * .618 % 1 });
+    // Si entre todas pasan del máximo, cada una pone menos: así ninguna se queda sin estelas
+    const cuantas = p => Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6))), parte = Math.min(1, MAX_TOTAL / manchas.reduce((s, m) => s + cuantas(m[2]), 1));
     for (const [vx, vy, p] of manchas) {
-      const v = Math.hypot(vx, vy), t = tramo(v), n = Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)));
+      const v = Math.hypot(vx, vy), t = tramo(v), n = Math.max(2, Math.floor(cuantas(p) * parte));
       if (!v || !p.length) continue;
-      for (let i = 0; i < n && estelas.length < MAX_TOTAL; i++)
+      for (let i = 0; i < n; i++)
         estelas.push({ p, l, ux: vx / v, uy: vy / v, largo: t[1], avance: t[2], fase: Math.random(), vuelta: -1, orden: i, hay: false, lat: 0, lon: 0 });
     }
   }
@@ -290,7 +292,7 @@ window.Movimiento = (function () {
     l.innerHTML = "<h3>Movimiento · radar</h3>" + TRAMOS.map(t => '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>' + t[3] + "</b><span>" + t[4] + "</span></div>").join("") +
       '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>Creció</b><span>en los últimos 30 min</span></div>' +
       '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>Casi quieta</b><span>puntos que laten</span></div>' +
-      '<p class="nota" style="margin-top:4px">Las estelas salen por el lado hacia donde se movió la lluvia en los últimos 45 minutos. No indican hasta dónde llegará ni si seguirá lloviendo. Las estelas cortas alrededor marcan la lluvia que ocupa más área que hace 30 minutos, sin un rumbo claro: puede seguir creciendo o achicarse. Los puntos rodean la lluvia que casi no se mueve: puede seguir cayendo en la misma zona. ' +
+      '<p class="nota" style="margin-top:4px">Las estelas salen por el lado hacia donde se movió la lluvia en los últimos 45 minutos. En una tormenta grande pueden salir solo en la parte que avanza. No indican hasta dónde llegará ni si seguirá lloviendo. Las estelas cortas alrededor marcan la lluvia que ocupa más área que hace 30 minutos, sin un rumbo claro: puede seguir creciendo o achicarse. Los puntos rodean la lluvia que casi no se mueve: puede seguir cayendo en la misma zona. ' +
       "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir; en la imagen, el video y el GIF sí salen.</p>";
     document.getElementById("clases").after(l);
     l.querySelectorAll("canvas").forEach((q, i) => { const x = q.getContext("2d"); x.scale(2, 2);
