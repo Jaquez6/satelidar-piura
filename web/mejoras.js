@@ -304,11 +304,9 @@ window.Mejoras = (function () {
     const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
     pos.acerc = Math.log2(total / lado);
     pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif");
-    // Lugar más cercano al centro, para el encabezado
-    const lejos = q => { const p = pos(q[1], q[2]); return Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - LADO / 2); };
-    const z = window.CIUDADES_ZOOM || { cerca: [], masCerca: [] };
-    const c = P.CIUDADES.concat(z.cerca, z.masCerca).sort((p, q) => lejos(p) - lejos(q))[0];
-    if (pos.acerc >= 1) { pos.lugar = c; pos.zona = (lejos(c) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0]; }
+    // Para el encabezado, el mismo lugar que muestra la cabecera de la página: así nunca dicen cosas distintas
+    const c = pos.lugar = Cabecera.lugar(), p = pos(c[1], c[2]);
+    pos.zona = (pos.acerc < 1 ? "" : Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - LADO / 2) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
     // Lo mismo en las unidades del mapa propio (0 a 1)
     const m = 2 * Math.PI * 6378137, t = { k: k * m, x: (-m / 2 - x0) * k, y: ARRIBA + (y0 - m / 2) * k };
     pos.t = t; pos.vista = [-t.x / t.k, (ARRIBA - t.y) / t.k, (LADO - t.x) / t.k, (ARRIBA + LADO - t.y) / t.k];
@@ -343,8 +341,8 @@ window.Mejoras = (function () {
   // Al lado del logo: el lugar con su temperatura, o "Zona de..." si no hay una estación cerca. La temperatura es la última
   // medida: no va en un cuadro de más de 2 h antes o después, y en el video lleva su hora porque ahí la hora va cambiando
   function rotulo(pos, hasta, enVideo) {
-    const s = pos.lugar && Cabecera.estacion(pos.lugar), min = s && s.t[1] * 60000;
-    if (!s || Math.abs(hasta - min) > 2 * 3600000) return pos.zona || "";
+    const s = Cabecera.estacion(pos.lugar), min = s && s.t[1] * 60000;
+    if (!s || Math.abs(hasta - min) > 2 * 3600000) return pos.zona;
     return pos.lugar[0] + " · " + s.t[0].toFixed(1) + " °C" + (enVideo ? " a las " + hora(min) : "");
   }
 

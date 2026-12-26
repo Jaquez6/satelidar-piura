@@ -82,5 +82,5 @@ window.Cabecera = (function () {
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
   function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }
-  return { iniciar, revisar, hora, estacion };
+  return { iniciar, revisar, hora, lugar, estacion };
 })();
