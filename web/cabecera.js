@@ -81,7 +81,7 @@ window.Cabecera = (function () {
   const RADARES = [
     { id: "piura", nombre: "Piura", zona: "Costa y sierra del norte", ruta: "/", publicado: true },
     { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: true },
-    { id: "lima", nombre: "Lima", zona: "Lima y Chosica, 60 km", ruta: "/lima", publicado: false, prueba: true }
+    { id: "lima", nombre: "Lima", zona: "Lima y Chosica, 60 km", ruta: "/lima", publicado: true, prueba: true }
   ];
   function prepararRadares() {
     const b = el("btnRadar"), lista = el("listaRadar"), a = RADARES.filter(r => r.publicado || r.id === RADAR.id);

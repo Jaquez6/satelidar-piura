@@ -10,8 +10,9 @@ window.RADAR = {
   kmTemperatura: 8,                                 // en la sierra, a pocos km la altura ya cambia mucho la temperatura
   fuera: [-79, -10, -74, -14],
   retraso: 45,                                      // este radar suele publicarse con 20 a 30 min de demora
-  fuentes: "radar del IGP y estaciones de Senamhi", fuenteRadar: "imagen del radar del IGP en Santiago de Tuna, que publica Senamhi",
-  noVe: "Este radar está en un cerro a 2900 m, cerca de Chosica, y alcanza 60 km: el Callao queda fuera. En la zona rayada (Matucana, San Mateo, Canta) puede estar lloviendo sin que aparezca aquí. " +
+  fuentes: "radar del IGP y estaciones, vía Senamhi", fuenteRadar: "imagen del radar del IGP en Santiago de Tuna, que publica Senamhi",
+  noVe: "<b>Los datos del radar los publica Senamhi</b> y llegan sin filtrar: algunos cerros pueden verse como lluvia. " +
+    "Este radar está en un cerro a 2900 m, cerca de Chosica, y alcanza 60 km: el Callao queda fuera. En la zona rayada (Matucana, San Mateo, Canta) puede estar lloviendo sin que aparezca aquí. " +
     "<b>La garúa casi nunca se ve:</b> cae de nubes más bajas que lo que mira el radar.",
   movimiento: " Si no hay lluvia, no sale nada. En Lima usa las mismas reglas que Piura; las estamos ajustando con sus propias lluvias.",
   limites: "sobre todo en la sierra y sobre la costa, donde mira a casi 5 km de altura",

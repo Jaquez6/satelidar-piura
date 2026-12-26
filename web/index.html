@@ -7,7 +7,7 @@
   if (["satelidar-piura.jaquez6.workers.dev", "www.lluvia.pe"].includes(location.hostname))
     location.replace("https://lluvia.pe" + location.pathname + location.search + location.hash);
   // lluvia.pe abre el último radar que se eligió en la cabecera. Aquí van solo los ya publicados (ver RADARES en cabecera.js)
-  try { const r = localStorage.getItem("radar"); if (location.pathname === "/" && ["ica"].includes(r)) location.replace("/" + r); } catch (e) { /* Piura */ }
+  try { const r = localStorage.getItem("radar"); if (location.pathname === "/" && ["ica", "lima"].includes(r)) location.replace("/" + r); } catch (e) { /* Piura */ }
   try { if (localStorage.getItem("tema") === "claro") document.documentElement.dataset.tema = "claro"; } catch (e) { /* oscuro */ }
 </script>
 <script>
