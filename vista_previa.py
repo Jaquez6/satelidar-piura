@@ -77,14 +77,14 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     # Recuadro con el nombre y la hora, sobre el mar
     hora, dia = _hora(radar_utc)
     capa = Image.new("RGBA", im.size)
-    ImageDraw.Draw(capa).rounded_rectangle((24, 24, 374, 262), 18, fill=(9, 38, 30, 166))
+    ImageDraw.Draw(capa).rounded_rectangle((24, 24, 374, 262), 18, fill=(11, 15, 20, 175))
     im.alpha_composite(capa)
     d = ImageDraw.Draw(im)
     marca = Image.open(RAIZ / "fuentes" / "marca.png").convert("RGBA")
     marca = marca.resize((306, round(306 * marca.height / marca.width)), Image.Resampling.LANCZOS)
     im.alpha_composite(marca, (46, 44))
     d.text((46, 166), hora, font=_letra(60), fill=(255, 255, 255), anchor="lm")
-    d.text((46, 222), dia, font=_letra(32), fill=(245, 234, 214), anchor="lm")
+    d.text((46, 222), dia, font=_letra(32), fill=(225, 230, 236), anchor="lm")
 
     pie = "Radar de Senamhi y satélite GOES-19 · No es un aviso oficial"
     d.text((28, ALTO - 26), pie, font=_letra(20), fill=(200, 210, 222), anchor="lm",
