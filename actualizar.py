@@ -40,6 +40,7 @@ import rayos
 import movimiento
 import paquetes
 import vista_previa
+import historial
 
 RAIZ = Path(__file__).parent
 SALIDA = Path(os.environ.get("SALIDA", "_site"))
@@ -286,6 +287,10 @@ def main():
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
+        try:
+            historial.actualizar(DATOS, VENTANA, log)
+        except Exception as e:                              # noqa: BLE001
+            log(f"No pude guardar el historial (se reintenta en la próxima): {type(e).__name__}: {e}")
     return 0
 
 
