@@ -83,14 +83,18 @@ window.Acumulado = (function () {
   const dia = h => new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "short", day: "numeric" });
   const cuando = (h, ref) => reloj(h) + (dia(h) === dia(ref) ? "" : " (" + dia(h) + ")");
   const horas = n => n + (n === 1 ? " hora" : " horas");
+  // Las dos lecturas del mismo día (7 a. m. a 7 a. m.), una debajo de la otra: arriba la manual, que es la que manda en el mapa
+  const fila = (nombre, color, valor) => '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:28px"><span style="color:' + color + '">' + nombre + "</span><b>" + valor + "</b></div>";
+  const delDia = o => dia(o.f - 24) + ", 7 a. m. a " + dia(o.f) + ", 7 a. m.";
+  const lecturas = o => fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm") +
+    (o.duda ? "Automática: dato en duda" : o.faltan && o.faltan < 24 ? "Automática: " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "");
   function texto(e, s, h) {
     const lugar = "Estación " + e.n + (e.n === e.d ? "" : ", " + e.d);
-    const o = s.of, delDia = o && "del " + dia(o.f - 24) + ", de 7 a. m. a 7 a. m.";
-    if (o && o.manda) return "<b>" + uno(o.mm) + " mm ✓</b><br>" + lugar + "<br>Total oficial " + delDia + "<br>(lectura manual de Senamhi)" +
-      "<br>La automática marcó " + uno(o.auto) + " mm" + (o.duda ? ": dato en duda" : o.faltan ? ", con " + horas(o.faltan) + " sin dato" : "") +
-      (s.mm && s.inicio <= o.f ? "<br>Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
+    const o = s.of;
+    if (o && o.manda) return "<b>" + e.n + "</b>" + (e.n === e.d ? "" : "<br>" + e.d) + "<br>" + delDia(o) + '<div style="margin-top:6px">' + lecturas(o) + "</div>" +
+      (s.mm && s.inicio <= o.f ? "Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
     if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas" +
-      (o ? "<br>Total oficial " + delDia + ": " + uno(o.mm) + " mm" : "");
+      (o ? '<div style="margin-top:6px">' + delDia(o) + lecturas(o) + "</div>" : "");
     const l = [];
     if (s.previa) l.push("<b>" + (s.dia ? uno(s.dia) : "0") + " mm</b>", lugar, "Lluvia anterior: " + (s.previa.faltan ? "al menos " : "") + uno(s.previa.mm) + " mm, hasta " + cuando(s.previa.fin, h));
     else if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
@@ -101,8 +105,7 @@ window.Acumulado = (function () {
     }
     l.push("Última hora: " + uno(s.hora) + " mm (" + reloj(s.ultimo - 1) + " a " + reloj(s.ultimo) + ")");
     l.push("Desde las 7 a. m." + (dia(s.siete) === dia(h) ? "" : " (" + dia(s.siete) + ")") + ": " + uno(s.dia) + " mm" + (s.diaFaltan ? ", faltan " + horas(s.diaFaltan) : ""));
-    if (o) l.push("Total oficial " + delDia + ": " + uno(o.mm) + " mm");
-    return l.join("<br>") + "<br>Estación automática de Senamhi";
+    return l.join("<br>") + (o ? '<div style="margin-top:6px">' + delDia(o) + lecturas(o) + "</div>" : "<br>Estación automática de Senamhi");
   }
 
   // ---------------------------------------------------------------- Dibujo
