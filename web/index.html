@@ -119,6 +119,10 @@
   .nota a { color: var(--suave); }
 
   :root[data-tema="claro"] #panel .clase canvas { background: #10151c; border-radius: 4px; }   /* las estelas son claras */
+  @media (min-width: 901px) {                      /* las horas y la temperatura se apoyan en la misma línea que las letras del logo */
+    header h1, #cab { align-self: baseline; } header h1 { line-height: 0; }
+    header h1 svg { display: inline-block; margin-bottom: -4.85px; }      /* lo que baja la "p" */
+  }
   @media (min-width: 901px) and (max-width: 1250px) { #clima small { display: none; } }
   @media (max-width: 900px) {
     header { gap: 4px 14px; align-items: center; padding: 8px 14px; }
