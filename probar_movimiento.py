@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import movimiento as mv
+import probar_crecimiento
 import r2_sync
 
 DIAS = int(os.environ.get("DIAS") or 14)
@@ -115,7 +116,7 @@ def main():
     print(f"{len(claves)} cuadros en el archivo.", flush=True)
 
     # Día por día (con una hora antes y después), para no tener todo en memoria
-    filas = []
+    filas, crecen = [], []
     for dia in sorted({t.date() for t in claves}):
         ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
         fin, borde = ini + timedelta(days=1), timedelta(minutes=80)
@@ -125,9 +126,10 @@ def main():
             mallas = {t: mv.leer(b) for t, b in zip(horas, datos)}
         nuevas = [f for f in evaluar(mallas) if ini <= f["t"] < fin]
         filas += nuevas
+        crecen += [f for f in probar_crecimiento.evaluar(mallas, cercano) if ini <= f["t"] < fin]
         print(f"{dia}: {len(horas)} cuadros, {len(nuevas)} manchas", flush=True)
 
-    texto = informe(filas)
+    texto = informe(filas) + "\n" + probar_crecimiento.informe(crecen)
     print(texto)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
