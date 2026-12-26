@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import movimiento as mv
 import probar_crecimiento
+import probar_zonas
 import r2_sync
 
 DIAS = int(os.environ.get("DIAS") or 14)
@@ -116,7 +117,7 @@ def main():
     print(f"{len(claves)} cuadros en el archivo.", flush=True)
 
     # Día por día (con una hora antes y después), para no tener todo en memoria
-    filas, crecen = [], []
+    filas, crecen, zonas = [], [], []
     for dia in sorted({t.date() for t in claves}):
         ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
         fin, borde = ini + timedelta(days=1), timedelta(minutes=80)
@@ -127,9 +128,10 @@ def main():
         nuevas = [f for f in evaluar(mallas) if ini <= f["t"] < fin]
         filas += nuevas
         crecen += [f for f in probar_crecimiento.evaluar(mallas, cercano) if ini <= f["t"] < fin]
+        zonas += [f for f in probar_zonas.evaluar(mallas, cercano) if ini <= f["t"] < fin]
         print(f"{dia}: {len(horas)} cuadros, {len(nuevas)} manchas", flush=True)
 
-    texto = informe(filas) + "\n" + probar_crecimiento.informe(crecen)
+    texto = informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
     print(texto)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
