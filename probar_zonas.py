@@ -16,11 +16,28 @@ BLOQUES = [(0, 6, "12 a 6 a. m."), (6, 12, "6 a. m. a 12"), (12, 18, "12 a 6 p. 
 RUMBOS = ["E", "SE", "S", "SO", "O", "NO", "N", "NE"]
 MIN_BORDE = 3                                 # celdas de borde para que valga la pena dibujar
 PIURA = (-5.194, -80.632)
+# Comportamiento conocido en el norte (Rollenbeck y otros, 2022; estaciones de Senamhi, dic-2026): la lluvia nace por la tarde en
+# la sierra y su pie, crece y baja hacia la costa y el mar por la noche. La prueba no lo da por hecho: mide cada rumbo aparte.
+TIPICOS = ("SO", "O", "NO")
+LUGARES = ["Sierra y pie de sierra", "Este (Chulucanas, Tambogrande)", "Costa (Piura, Sullana, Sechura)", "Mar"]
+COSTA = np.array([(-7.4, -79.55), (-6.85, -79.94), (-6.5, -80.4), (-6.05, -81.1), (-5.8, -81.05), (-5.5, -80.9), (-5.1, -81.1), (-4.6, -81.3),
+                  (-4.25, -81.25), (-4.1, -81.05), (-3.7, -80.7), (-3.4, -80.3), (-2.9, -80.1)])      # [lat, lon], aproximada
 NORTE, SUR, OESTE, ESTE = -2.919, -7.4152, -82.9373, -78.4411
 
 
 def _celda(lat, lon):
     return mv.MARGEN + (NORTE - lat) / (NORTE - SUR) * mv.N, mv.MARGEN + (lon - OESTE) / (ESTE - OESTE) * mv.N
+
+
+def _lugar(y, x):
+    """Índice en LUGARES de cada celda (y, x)."""
+    lat = NORTE - (np.asarray(y) - mv.MARGEN) / mv.N * (NORTE - SUR)
+    lon = OESTE + (np.asarray(x) - mv.MARGEN) / mv.N * (ESTE - OESTE)
+    return np.select([lon < np.interp(lat, COSTA[:, 0], COSTA[:, 1]), lon < -80.45, lon < -79.95], [3, 2, 1], 0)
+
+
+def _rumbo(f):
+    return RUMBOS[round(math.atan2(f["vy"], f["vx"]) / (math.pi / 4)) % 8]
 
 
 def evaluar(mallas, cercano):
@@ -41,6 +58,7 @@ def evaluar(mallas, cercano):
         # Hacia dónde fue de verdad en la media hora siguiente: el mismo cálculo, con el cuadro de 30 min después
         real = zonas.medir(luego[30], {30: c, 15: q}) if luego[30] and (q := cercano(cuadros, t + timedelta(minutes=15))) else None
         ahora = defaultdict(set)
+        filas.append({"t": t, "regla": None, "area": np.bincount(_lugar(*np.nonzero(c.lluvia)), minlength=4) * mv.KM ** 2})
         for regla in REGLAS:
             vx, vy, clara = zonas.direcciones(serie, *regla)
             for i, j in zip(*np.nonzero(con & clara)):
@@ -50,7 +68,7 @@ def evaluar(mallas, cercano):
                 if len(x) < MIN_BORDE:
                     continue
                 ahora[regla].add((i, j))
-                f = {"t": t, "regla": regla, "kmh": kmh, "vx": vx[i, j], "vy": vy[i, j], "y": y.mean(), "x": x.mean(),
+                f = {"t": t, "regla": regla, "kmh": kmh, "vx": vx[i, j], "vy": vy[i, j], "y": y.mean(), "x": x.mean(), "lugar": int(_lugar(y.mean(), x.mean())),
                      "nueva": (i, j) not in antes[regla]}
                 for h, q in luego.items():     # ¿ya llueve a la mitad de lo que habría avanzado?
                     if q:
@@ -123,13 +141,32 @@ def informe(filas):
         for a, b, nombre in BLOQUES:
             s.append(_fila(nombre, [f for f in q if a <= _local(f["t"]).hour < b], len({f["t"] for f in filas if a <= _local(f["t"]).hour < b})))
         s.append(f"\nAparecen de nuevo (no estaban en el cuadro anterior): {_pct([f['nueva'] for f in q])}.")
+    s += ["\n### ¿Se cumple el patrón? Lluvia media por lugar y hora (km² con lluvia en el radar)\n",
+          "| Hora | " + " | ".join(LUGARES) + " |", "|---" * 5 + "|"]
+    for h in range(0, 24, 3):
+        a = [f["area"] for f in filas if "area" in f and h <= _local(f["t"]).hour < h + 3]
+        if a:
+            s.append(f"| {h} a {h + 3} h | " + " | ".join(f"{v:.0f}" for v in np.mean(a, 0)) + " |")
+    s += ["\n### Rumbos típicos (al oeste, suroeste y noroeste) frente a los demás\n", "Si los demás fallan más, se les puede pedir más claridad.\n", *CABEZA]
+    for g in (.1, .2, .3):
+        q = [f for f in con if f["regla"] == (g, 10)]
+        s.append(_fila(f"Típicos, {g:.0%}", [f for f in q if _rumbo(f) in TIPICOS], n))
+        s.append(_fila(f"Los demás, {g:.0%}", [f for f in q if _rumbo(f) not in TIPICOS], n))
+    q = [f for f in con if f["regla"] == (.2, 10)]
+    s += ["\n### Por rumbo (20 % y 10 km/h)\n", *CABEZA] + [_fila(r, [f for f in q if _rumbo(f) == r], n) for r in RUMBOS]
+    s += ["\n### Por lugar y hora (20 % y 10 km/h)\n", *CABEZA]
+    for k, lugar in enumerate(LUGARES):
+        for a, b, nombre in BLOQUES:
+            d = [f for f in q if f["lugar"] == k and a <= _local(f["t"]).hour < b]
+            if d:
+                s.append(_fila(f"{lugar}, {nombre}", d, len({f["t"] for f in filas if a <= _local(f["t"]).hour < b})))
     py, px = _celda(*PIURA)
     s += ["\n### Señales a menos de 50 km de Piura (20 % y 10 km/h)\n", "Para revisar el caso del 25-12, cerca de las 8:30 p. m.\n",
           "| Día y hora | Desde Piura | Rumbo | km/h | La lluvia avanzó, 30 min |", "|---|---|---|---|---|"]
     cerca = [f for f in con if f["regla"] == (.2, 10) and math.hypot(f["y"] - py, f["x"] - px) * mv.KM < 50]
     for f in cerca[-60:]:
         lado = RUMBOS[round(math.atan2(f["y"] - py, f["x"] - px) / (math.pi / 4)) % 8]
-        rumbo = RUMBOS[round(math.atan2(f["vy"], f["vx"]) / (math.pi / 4)) % 8]
+        rumbo = _rumbo(f)
         s.append(f"| {_local(f['t']):%d-%m %H:%M} | {math.hypot(f['y'] - py, f['x'] - px) * mv.KM:.0f} km al {lado} | {rumbo} | {f['kmh']:.0f} | "
                  + (f"{f['llego30']:.0%} |" if "llego30" in f else "- |"))
     return "\n".join(s)
