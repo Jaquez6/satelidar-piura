@@ -1,6 +1,6 @@
 /* Movimiento de la lluvia: estelas que salen del borde por donde avanzó cada mancha en los últimos 45 minutos.
    Lo mide movimiento.py y llega en estado.js: MOVIMIENTO = { radar_utc: [[vx, vy, [x, y, x, y, ...]], ...] },
-   con vx al este y vy al sur en km/h, y los puntos en una malla de 241 x 241 sobre la imagen del radar.
+   con vx al este y vy al sur en km/h, y los puntos en una malla de 241 x 241 (Piura) sobre la imagen del radar.
    Más larga y más veloz = la lluvia fue más rápido. No es un pronóstico.
    MOVIMIENTO.quietas = { radar_utc: [[x, y, ...], ...] }: contorno de las manchas que casi no se mueven; ahí van puntos que laten.
    MOVIMIENTO.crecio = { radar_utc: [[cuántos, x, y, rumbo, ...], ...] }: borde de las manchas que crecieron en los últimos 30
@@ -8,11 +8,11 @@
    rumbo de 0 a 31, 0 = este, 8 = sur. Con el mapa completo bastan los primeros "cuántos". */
 window.Movimiento = (function () {
   "use strict";
-  const MALLA = 241, VIDA = 2700, PAUSA = 45;       // cada estela dura 2,7 s; unos 20 dibujos por segundo
+  const MALLA = RADAR.malla, VIDA = 2700, PAUSA = 45;       // cada estela dura 2,7 s; unos 20 dibujos por segundo
   const MAX_MANCHA = 30, MAX_TOTAL = 90, LATIDO = 4000;
   // [desde km/h, largo en px, avance en px por segundo, nombre, rango]
   const TRAMOS = [[0, 7, 5.5, "Lenta", "10 a 15 km/h"], [15, 14, 9.5, "Media", "15 a 30 km/h"], [30, 22, 14.5, "Rápida", "más de 30 km/h"]];
-  const FINA = 964, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
+  const FINA = MALLA * 4, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   const lienzos = [];
   let P = null, ver = true, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;
@@ -278,7 +278,6 @@ window.Movimiento = (function () {
 
   function iniciar(compartido) {
     P = compartido;
-    if (!RADAR.movimiento) { ver = false; return; }      // sin medida de movimiento no hay botón ni leyenda
     lienzos.push(crear(P.A.map), crear(P.B.map));
     const b = document.createElement("button");
     b.id = "btnMovimiento"; b.className = "activo"; b.title = "Hacia dónde se movió la lluvia y cuál creció";
@@ -292,7 +291,7 @@ window.Movimiento = (function () {
       '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>Creció</b><span>en los últimos 30 min</span></div>' +
       '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>Casi quieta</b><span>puntos que laten</span></div>' +
       '<p class="nota" style="margin-top:4px">Las estelas salen por el lado hacia donde se movió la lluvia en los últimos 45 minutos. En una tormenta grande pueden salir solo en la parte que avanza. No indican hasta dónde llegará ni si seguirá lloviendo. Las estelas cortas alrededor marcan la lluvia que ocupa más área que hace 30 minutos, sin un rumbo claro: puede seguir creciendo o achicarse. Los puntos rodean la lluvia que casi no se mueve: puede seguir cayendo en la misma zona. ' +
-      "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir; en la imagen, el video y el GIF sí salen.</p>";
+      "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir; en la imagen, el video y el GIF sí salen." + RADAR.movimiento + "</p>";
     document.getElementById("clases").after(l);
     l.querySelectorAll("canvas").forEach((q, i) => { const x = q.getContext("2d"); x.scale(2, 2);
       if (i === TRAMOS.length) { x.fillStyle = "#ffe000"; punto(x, 18, 10, 3, 1); x.globalAlpha = 1; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, u = Math.cos(a), v = Math.sin(a); trazar(x, 18 + u * 9.5, 10 + v * 9.5, u, v, 5.5, 1, 1.5); } return; }

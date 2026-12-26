@@ -80,7 +80,7 @@ window.Cabecera = (function () {
   // Al publicar uno, agregarlo también a la lista del primer <script> de index.html
   const RADARES = [
     { id: "piura", nombre: "Piura", zona: "Costa y sierra del norte", ruta: "/", publicado: true },
-    { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: false }
+    { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: true }
   ];
   function prepararRadares() {
     const b = el("btnRadar"), lista = el("listaRadar"), a = RADARES.filter(r => r.publicado || r.id === RADAR.id);

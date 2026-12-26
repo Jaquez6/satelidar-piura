@@ -37,6 +37,7 @@ from pathlib import Path
 import procesar_cuadro as pc
 import radar_extract as rx
 import satelite_extract as sx
+import cerros
 import r2_sync
 import rayos
 import movimiento
@@ -246,7 +247,7 @@ def lista_con_el_ultimo():
         time.sleep(CADA)
 
 
-def archivar_nivel(base, sufijo):
+def archivar_nivel(base, sufijo, temperaturas):
     """Guarda en archivo/ los niveles (dBZ) de otro ángulo del radar, para compararlos después. No van a la página."""
     urls = json.loads(pedir(f"{base}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))["data"]["images"]["urls"]
     nombres = sorted(u.rsplit("/", 1)[1] for u in urls if u.endswith(sufijo + ".png") and _hora_radar(u))
@@ -259,7 +260,13 @@ def archivar_nivel(base, sufijo):
         ruta = DESCARGAS / "radar" / nombre
         ruta.parent.mkdir(parents=True, exist_ok=True)
         ruta.write_bytes(pedir(f"{base}/imagen?f={nombre}", cabeceras={"X-Clave": RELAY_CLAVE}))
-        pc.guardar_dbz(rx.extraer(ruta)[1], ruta.stem, DATOS)
+        dbz = rx.extraer(ruta)[1]
+        pc.guardar_dbz(dbz, ruta.stem, DATOS)
+        if ACTUAL.aprender:
+            ruta_nc = sx.descargar_cercano(_hora_radar(nombre), DESCARGAS / "goes")
+            if str(ruta_nc) not in temperaturas:
+                temperaturas[str(ruta_nc)] = pc.leer_temperatura(ruta_nc)
+            cerros.anotar(sufijo, dbz, temperaturas[str(ruta_nc)])
     log(f"Nivel {sufijo}: {len(faltan)} cuadros archivados.")
 
 
@@ -307,6 +314,8 @@ def main():
             hora_s = sx._hora_de_nombre(Path(ruta_nc).name)
             pc.generar(ruta_radar, temperaturas[clave], Path(ruta_nc).name,
                        hora_s.isoformat() if hora_s else None, DATOS)
+            if ACTUAL.aprender:
+                cerros.anotar(ACTUAL.sufijo, rx.extraer(ruta_radar)[1], temperaturas[clave])
             hechos += 1
             log(f"  listo {nombre}")
         except Exception as e:                               # noqa: BLE001
@@ -314,7 +323,7 @@ def main():
 
     for otro, sufijo in ACTUAL.otros_niveles if RELAY_URL else ():
         try:
-            archivar_nivel(RELAY_URL.rsplit("/", 1)[0] + "/" + otro, sufijo)
+            archivar_nivel(RELAY_URL.rsplit("/", 1)[0] + "/" + otro, sufijo, temperaturas)
         except Exception as e:                               # noqa: BLE001
             log(f"No pude archivar el nivel {sufijo}: {type(e).__name__}: {e}")
 
@@ -343,6 +352,10 @@ def main():
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
+        try:
+            cerros.guardar(log)
+        except Exception as e:                              # noqa: BLE001
+            log(f"No pude guardar la cuenta de cerros: {type(e).__name__}: {e}")
         # Una hora guardada ya no se rehace: con topes, primero hay que ponerse al día
         if ACTUAL.tope_rayos and (len(nuevos) > ACTUAL.tope_cuadros or rayos_faltan > 15):
             log(f"Poniéndose al día: faltan {len(nuevos) - hechos} cuadros y {rayos_faltan} archivos de rayos.")

@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const PAGINAS = {
   piura: { ruta: "/", datos: "datos/", limites: "limites.js", nombre: "Piura", publicado: true },      // lluvia.pe/piura: siempre Piura, para compartir
-  ica: { ruta: "/ica", datos: "datos/ica/", limites: "limites-ica.js", nombre: "Ica", publicado: false }      // false: que los buscadores no lo muestren todavía
+  ica: { ruta: "/ica", datos: "datos/ica/", limites: "limites-ica.js", nombre: "Ica", publicado: true }      // false: que los buscadores no lo muestren todavía
 };
 const base = readFileSync(new URL("web/index.html", import.meta.url), "utf8");
 
