@@ -2,81 +2,17 @@
 Prueba cuándo conviene señalar que una mancha de lluvia creció, y qué le pasó después, según la hora del día.
 La llama probar_movimiento.py con los cuadros guardados en archivo/ de R2. Solo lee: no cambia nada de la página.
 """
-import math
 from collections import defaultdict
 from datetime import timedelta
 
-import numpy as np
-
 import movimiento as mv
+from crecimiento import Mapa, crecio
 
-SUBE_30, SUBE_15 = 1.3, 1.1                   # área frente a la de hace 30 y 15 minutos
-NO_BAJA = 0.97                                # frente al cuadro anterior: si se achica, la señal se quita
-LADOS, PARTE = 3, 0.12                        # lados con al menos 12 % de lo que creció
-KM_BORDE, MAX_BORDE = 238, 0.25               # lluvia que entra por el límite del radar (250 km) no es crecimiento
 KM2 = mv.KM ** 2
 NORTE, SUR, OESTE, ESTE = -2.919, -7.4152, -82.9373, -78.4411      # recuadro del radar de Piura
 BLOQUES = [("12 a 3 a. m.", 0, 3), ("3 a 6 a. m.", 3, 6), ("6 a 10 a. m.", 6, 10), ("10 a. m. a 2 p. m.", 10, 14),
            ("2 a 6 p. m.", 14, 18), ("6 p. m. a 12", 18, 24)]
 REGLAS = [(50, 1), (130, 2), (130, 4), (350, 2), (350, 4)]         # (km² mínimos, cuadros seguidos)
-
-
-class Mapa:
-    """Las manchas de un cuadro, numeradas desde 1. La lluvia separada por 4 celdas o menos es una sola."""
-
-    def __init__(self, malla):
-        c = mv.Cuadro(malla)
-        self.lluvia, self.nro, self.celdas = c.lluvia, np.zeros(c.lluvia.shape, np.int32), [None]
-        for y, x in zip(*np.nonzero(c.lluvia)):
-            if self.nro[y, x]:
-                continue
-            n, pila, celdas = len(self.celdas), [(y, x)], []
-            self.nro[y, x] = n
-            while pila:
-                j, i = pila.pop()
-                if c.lluvia[j, i]:
-                    celdas.append((j, i))
-                for q in ((j + 1, i), (j - 1, i), (j, i + 1), (j, i - 1)):
-                    if c.cerca[q] and not self.nro[q]:
-                        self.nro[q] = n
-                        pila.append(q)
-            self.celdas.append(tuple(np.array(celdas).T))
-
-    def area(self, nros):
-        return sum(len(self.celdas[n][0]) for n in nros)
-
-    def tocan(self, otro, nros):
-        """Qué manchas de este cuadro se superponen con esas manchas de otro cuadro."""
-        r = set()
-        for n in nros:
-            r.update(np.unique(self.nro[otro.celdas[n]]).tolist())
-        return r - {0}
-
-
-def razon(m, antes, n):
-    """Área frente a la de antes. Cuenta juntas las manchas que se unieron o se partieron. inf = antes no había nada."""
-    a = antes.tocan(m, {n})
-    return (m.area(m.tocan(antes, a) | {n}) / antes.area(a), a) if a else (math.inf, a)
-
-
-def crecio(m, m5, m15, m30, n):
-    """¿La mancha n creció hacia varios lados en la última media hora?"""
-    r30, viejas = razon(m, m30, n)
-    if r30 < SUBE_30 or razon(m, m15, n)[0] < SUBE_15 or razon(m, m5, n)[0] < NO_BAJA:
-        return False
-    y, x = m.celdas[n]
-    nueva = ~m30.lluvia[y, x]
-    y, x = y[nueva], x[nueva]
-    if not len(x):
-        return False
-    medio = mv.MARGEN + (mv.N - 1) / 2
-    if (np.hypot(y - medio, x - medio) * mv.KM > KM_BORDE).mean() > MAX_BORDE:
-        return False
-    if not viejas:
-        return True
-    vy, vx = (np.concatenate([m30.celdas[k][c] for k in viejas]).mean() for c in (0, 1))
-    lado = ((np.arctan2(y - vy, x - vx) + math.pi) // (math.pi / 2)).astype(int) % 4
-    return bool((np.bincount(lado, minlength=4) / len(x) >= PARTE).sum() >= LADOS)
 
 
 def despues(m, luego, n):
@@ -86,7 +22,7 @@ def despues(m, luego, n):
 
 def evaluar(mallas, cercano):
     """{hora_utc: malla} -> una fila por mancha y por regla cumplida. 'nueva': la señal no estaba en el cuadro anterior."""
-    mapas = {t: Mapa(m) for t, m in mallas.items()}
+    mapas = {t: Mapa(mv.Cuadro(m)) for t, m in mallas.items()}
     filas, racha, dadas = [], {}, defaultdict(set)      # racha: (hora, mancha) -> cuadros seguidos creciendo
     for t, m in sorted(mapas.items()):
         m5, m15, m30 = (cercano(mapas, t - timedelta(minutes=k)) for k in (5, 15, 30))

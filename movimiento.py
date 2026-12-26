@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 import numpy as np
 from PIL import Image
 
+import crecimiento
 from procesar_cuadro import clases_de, maximo_3x3
 
 LADO_PNG, PASO = 964, 4
@@ -22,7 +23,7 @@ ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se 
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
 MIN_CALCE, MAX_DIFERENCIA = 0.6, 16
 SEGUIDOS, MIN_ACUERDO, MIN_KMH = 4, 0.85, 10   # cuadros seguidos que deben coincidir, y avance mínimo
-REGLA = 4                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
+REGLA = 5                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
 MARGEN = 40                                   # celdas de borde vacías: 60 km/h durante 60 min son 29
 
 _v = np.arange(-60, 61, 4)
@@ -148,6 +149,7 @@ def direcciones(serie):
 # ------------------------------------------------------------------ Para la página ---
 MAX_PUNTOS = 24                               # puntos de borde que se envían por mancha
 MAX_PUNTOS_QUIETA = 36
+MAX_PUNTOS_CRECE = 24
 
 
 def borde(cuadro, mancha, m):
@@ -164,8 +166,10 @@ def borde(cuadro, mancha, m):
     return np.stack([x, y], 1).ravel().tolist()
 
 
-def contorno(cuadro, mancha):
-    """Puntos separados alrededor de toda la mancha, justo afuera. -> [x, y, x, y, ...]"""
+def contorno(cuadro, mancha, antes=None):
+    """Puntos separados alrededor de toda la mancha, justo afuera. -> [x, y, x, y, ...]
+    Con antes (dónde llovía hace 30 min), solo los del borde que avanzó y con su rumbo hacia afuera, de 0 a 31:
+    [x, y, rumbo, ...]. 0 = este, 8 = sur."""
     y, x = mancha
     gy = cuadro.suave[y + 1, x] - cuadro.suave[y - 1, x]
     gx = cuadro.suave[y, x + 1] - cuadro.suave[y, x - 1]
@@ -174,17 +178,22 @@ def contorno(cuadro, mancha):
     ux, uy = -gx / np.where(ok, largo, 1), -gy / np.where(ok, largo, 1)      # hacia donde hay menos lluvia
     for d in (1.5, 2.5, 3.5, 4.5, 5.5):
         ok &= ~cuadro.lluvia[np.rint(y + uy * d).astype(int), np.rint(x + ux * d).astype(int)]
+    maximo = MAX_PUNTOS_QUIETA if antes is None else MAX_PUNTOS_CRECE
+    if antes is not None and (ok & ~antes[y, x]).sum() >= 8:
+        ok &= ~antes[y, x]
     puntos = np.stack([np.rint(x + ux * 1.5), np.rint(y + uy * 1.5)], 1)[ok].astype(int) - MARGEN
-    puntos = puntos[((puntos >= 0) & (puntos < N)).all(1)]
+    if antes is not None:
+        puntos = np.column_stack([puntos, np.rint(np.arctan2(uy, ux)[ok] / math.pi * 16).astype(int) % 32])
+    puntos = puntos[((puntos[:, :2] >= 0) & (puntos[:, :2] < N)).all(1)]
     separa = 4
     while True:
         elegidos = []
         for p in puntos:
             if all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 >= separa ** 2 for q in elegidos):
                 elegidos.append(p)
-                if len(elegidos) > MAX_PUNTOS_QUIETA:
+                if len(elegidos) > maximo:
                     break
-        if len(elegidos) <= MAX_PUNTOS_QUIETA:
+        if len(elegidos) <= maximo:
             return [int(v) for p in elegidos for v in p]
         separa += 1
 
@@ -199,6 +208,7 @@ def actualizar(datos, log=print):
     previo = previo if previo.get("regla") == REGLA else {}
     hechos = {k: v for k, v in previo.items() if k in cuadros}
     quietas = {k: v for k, v in previo.get("quietas", {}).items() if k in cuadros}      # aparte: contorno de cada una
+    crecen = {k: v for k, v in previo.get("crecen", {}).items() if k in cuadros}      # borde que avanzó, con su rumbo
     horas = {datetime.fromisoformat(k): k for k in cuadros}
 
     def cercano(t):                           # el cuadro a 3 minutos o menos
@@ -216,17 +226,35 @@ def actualizar(datos, log=print):
             faltan[t] = serie
     medir_en = {h for serie in faltan.values() for h in serie}
     usados = medir_en | {p for h in medir_en for p in antes(h).values()}
+
+    def hace(h, minutos):                     # para crecimiento.py: solo cuadros ya leídos
+        q = cercano(h - timedelta(minutes=minutos))
+        return q if q in usados and q != h else None
     png = paquetes._contenidos(sorted(cuadros[horas[h]] for h in usados), datos) if usados else {}
     listos = {h: Cuadro(leer(png[cuadros[horas[h]]], finos=True)) for h in usados}
     medidas = {h: medir_todas(listos[h], {a: listos[p] for a, p in antes(h).items()}) for h in medir_en}
+    mapas = {}
+
+    def mapa(h):
+        if h not in mapas:
+            mapas[h] = crecimiento.Mapa(listos[h])
+        return mapas[h]
+
     for t, serie in faltan.items():
         hechos[horas[t]] = []
+        crecieron = crecimiento.que_crecieron(mapa, t, hace)
         for mancha, _, d, quieta in direcciones([medidas[h] for h in serie]):
+            # Una sola señal por mancha: manda el rumbo; después, si creció; al final, si está casi quieta
+            if not d and int(mapa(t).nro[mancha[0][0], mancha[1][0]]) in crecieron:
+                puntos = contorno(listos[t], mancha, listos[hace(t, 30)].lluvia)
+                if puntos:
+                    crecen.setdefault(horas[t], []).append(puntos)
+                    continue
             if quieta:
                 quietas.setdefault(horas[t], []).append(contorno(listos[t], mancha))
             puntos = borde(listos[t], mancha, d) if d else []
             if puntos:
                 hechos[horas[t]].append([round(d["vx"]), round(d["vy"]), puntos])
-    hechos.update(regla=REGLA, quietas=quietas)
+    hechos.update(regla=REGLA, quietas=quietas, crecen=crecen)
     ruta.write_text("window.MOVIMIENTO = " + json.dumps(hechos, separators=(",", ":")) + ";\n", encoding="utf-8")
     log(f"Movimiento: {len(faltan)} cuadros medidos.")
