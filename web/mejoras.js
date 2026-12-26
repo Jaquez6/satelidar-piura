@@ -429,7 +429,7 @@ window.Mejoras = (function () {
     }
     ctx.fillStyle = "#9ba5af"; ctx.font = "12px system-ui, sans-serif";
     if (explicar && Acumulado.visible()) {
-      ctx.fillText("mm: lluvia acumulada · ✓ total oficial (7 a. m. a 7 a. m.) · gota ámbar: faltan datos", 16, y + 50); y += 17;
+      ctx.fillText("mm: lluvia acumulada en esa estación · ✓ total oficial del día (7 a. m. a 7 a. m.)", 16, y + 50); y += 17;
     }
     if (conEstelas) {
       ctx.fillText(conEstelas, 16, y + 50); y += 17;

@@ -119,29 +119,13 @@ window.Acumulado = (function () {
   // Lugar exacto de la estación, cuando su etiqueta va corrida. Se dibujan antes que todas las etiquetas para no taparlas
   function punto(ctx, x, y, t, activo) {
     ctx.save();
-    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = t.endsWith("✓") ? "#34d399" : t === "faltan datos" ? "#ffb454" : activo ? "#5fc3ff" : "#8c99a8"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = t.endsWith("✓") ? "#34d399" : activo ? "#5fc3ff" : "#8c99a8"; ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#10151c"; ctx.stroke();
     ctx.restore();
   }
-  // Sin una cifra que mostrar va solo la gota, con el mismo fondo y contorno de las etiquetas: ámbar si faltan datos,
-  // gris si hay 0 mm, gris y hueca si no reporta. El detalle sale al tocarla
-  const SIN_CIFRA = ["faltan datos", "0 mm", "s/d"], MEDIO = ALTO / 2, TOQUE = 14;
-  function gotaSola(ctx, x, y, t) {
-    const falta = t === "faltan datos", hueca = t === "s/d";
-    ctx.save();
-    const a = x - MEDIO, b = y - MEDIO, c = x + MEDIO, d = y + MEDIO, r = 6.5;      // cuadrado de esquinas redondeadas
-    ctx.beginPath(); ctx.moveTo(x, b);
-    ctx.arcTo(c, b, c, d, r); ctx.arcTo(c, d, a, d, r); ctx.arcTo(a, d, a, b, r); ctx.arcTo(a, b, c, b, r); ctx.closePath();
-    ctx.fillStyle = "rgba(28,34,42,.9)"; ctx.fill();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = falta ? "#ffb454" : "#66727f"; ctx.stroke();
-    gota(ctx, x, y + .5, 4.6, hueca ? "transparent" : falta ? "#ffb454" : "#8c99a8");
-    if (hueca) { ctx.lineWidth = 1.3; ctx.strokeStyle = "#8c99a8"; ctx.stroke(); }
-    ctx.restore();
-  }
-  const dibujar = (ctx, x, y, q) => q.sola ? gotaSola(ctx, x, y + q.dy, q.t) : etiqueta(ctx, x, y, q.dy, q.t, q.s.llueve, q.nombre);
   function etiqueta(ctx, x, y, dy, t, activo, nombre) {
     const w = ancho(t, nombre), alto = nombre ? ALTO_CON_NOMBRE : ALTO, r = nombre ? 9 : ALTO / 2, a = x - w / 2, b = y + dy - alto / 2;
-    const oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : activo ? "#5fc3ff" : "#66727f";
+    const falta = t === "faltan datos", oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
     ctx.beginPath(); ctx.moveTo(a + r, b);
     ctx.arcTo(a + w, b, a + w, b + alto, r); ctx.arcTo(a + w, b + alto, a, b + alto, r); ctx.arcTo(a, b + alto, a, b, r); ctx.arcTo(a, b, a + w, b, r); ctx.closePath();
@@ -154,33 +138,33 @@ window.Acumulado = (function () {
     ctx.fillText(t, a + (nombre ? 22 : 20), b + (nombre ? 23 : alto / 2 + 1));
     ctx.restore();
   }
-  // Elige qué etiquetas caben. Primero las que tienen cifra, la lluvia de ahora y la mayor cantidad. Esquiva los números de rayos y,
+  // Elige qué etiquetas caben. Primero la lluvia de ahora y la mayor cantidad. Esquiva los números de rayos y,
   // si puede, los nombres de ciudades. El nombre de la estación sale desde el primer acercamiento y solo si hay lluvia que
-  // contar: con el mapa completo cargaría el mapa (al tocarlas sí se ve).
+  // contar: con el mapa completo, o en las de 0 mm, cargaría el mapa (al tocarlas sí se ve).
   const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
-    datos.estaciones.map(e => { const s = situacion(e, h), t = corto(s); return { e, s, t, sola: SIN_CIFRA.includes(t) }; })
+    datos.estaciones.map(e => ({ e, s: situacion(e, h) }))
       .filter(q => acerc >= TODAS || q.s.valor >= 1)
-      .sort((a, b) => a.sola - b.sola || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
+      .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
-        const p = xy(q.e.la, q.e.lo), t = q.t, nombre = acerc >= CON_NOMBRE && !q.sola ? q.e.n : "";
-        const w = q.sola ? MEDIO + 2 : ancho(t, nombre) / 2 + 2, m = q.sola ? MEDIO + 2 : (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+        const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "0 mm" && t !== "s/d" ? q.e.n : "";
+        const w = ancho(t, nombre) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
         const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
         if (!libres.length) return;
         const dy = libres.find(k => !choca(caja(k), ciudades)) ?? libres[0];
-        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w: q.sola ? TOQUE : w, m: q.sola ? TOQUE : m, dy, nombre, sola: q.sola });
+        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre });
       });
-    return r.sort((a, b) => b.sola - a.sola);        // las gotas solas se dibujan antes: si se rozan al tocar, gana la cifra
+    return r;
   }
   const Marca = L.CircleMarker.extend({
     _updatePath() {
       const R = this._renderer, o = this.options;
       if (!R._drawing || this._empty()) return;
       if (o.punto) punto(R._ctx, this._point.x, this._point.y, o.q.t, o.q.s.llueve);
-      else dibujar(R._ctx, this._point.x, this._point.y, o.q);
+      else etiqueta(R._ctx, this._point.x, this._point.y, o.q.dy, o.q.t, o.q.s.llueve, o.q.nombre);
     },
     _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= q.m + 1; }
   });
@@ -217,7 +201,7 @@ window.Acumulado = (function () {
     if (!ver || !datos) return;
     const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas);
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
-    lista.forEach(q => dibujar(ctx, q.p[0], q.p[1], q));
+    lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre));
   }
 
   // ---------------------------------------------------------------- Datos e inicio
@@ -245,7 +229,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="156" height="60" style="width:78px;height:30px;flex:none"></canvas><span>lluvia acumulada, medida en ese punto</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "Solo la gota, sin número: en ámbar, faltan datos (Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total); en gris, 0 mm; hueca, la estación no reporta. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Se actualiza cada hora, con cierto retraso. Toca el número o la gota para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Se actualiza cada hora, con cierto retraso. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 39, 15, 0, "40 mm", true);
 
