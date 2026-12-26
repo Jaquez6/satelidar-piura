@@ -7,6 +7,7 @@ window.RADAR = {
   id: "piura", nombre: "Piura", mapa: "mapa/", movimiento: true,
   vista: [[-7.4152, -82.9373], [-2.9190, -78.4411]],
   lat: -5.1671, lon: -80.6892, km: 250, gradoLon: 250 / 482 * 214.4, gradoLat: 250 / 482 * 214.4,      // km por grado en la imagen de Senamhi
+  kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
   noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.",
   limites: "sobre todo en la sierra y lejos de Piura", limpieza: "",

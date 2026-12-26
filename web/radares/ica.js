@@ -7,6 +7,7 @@ window.RADAR = {
   id: "ica", nombre: "Ica", mapa: "mapa/ica/", movimiento: false,      // el movimiento está calibrado solo para Piura
   vista: [[-16.3637, -78.0697], [-11.7303, -73.4363]],
   lat: -14.0490, lon: -75.7514, km: 250, gradoLon: 250 / 495.5 * 214.1, gradoLat: 250 / 483.8 * 214.1,
+  kmTemperatura: 21,                                // la estación más cercana a la ciudad de Ica, Beta Santiago, está a 20,3 km
   fuera: [-81, -9, -70, -19],
   noVe: "Este radar ve bien solo la costa, de Cañete a Marcona, y una franja del mar. En la zona rayada (Huancavelica, Ayacucho, Huancayo y casi todo el mar) puede estar lloviendo sin que aparezca aquí.",
   limites: "sobre todo en la sierra y en el mar",
