@@ -338,12 +338,13 @@ window.Mejoras = (function () {
     });
   }
 
-  // Al lado del logo: el lugar con su temperatura, o "Zona de..." si no hay una estación cerca. La temperatura es la última
-  // medida: no va en un cuadro de más de 2 h antes o después, y en el video lleva su hora porque ahí la hora va cambiando
-  function rotulo(pos, hasta, enVideo) {
-    const s = Cabecera.estacion(pos.lugar), min = s && s.t[1] * 60000;
-    if (!s || Math.abs(hasta - min) > 2 * 3600000) return pos.zona;
-    return pos.lugar[0] + " · " + s.t[0].toFixed(1) + " °C" + (enVideo ? " a las " + hora(min) : "");
+  // Al lado del logo: el lugar con la temperatura que hacía en ese cuadro, o "Zona de..." si no hay una estación cerca. En el
+  // video y el GIF cambia junto con la hora. El último cuadro lleva la misma que se ve arriba en la página
+  function rotulo(pos, c) {
+    const s = pos.estacion = pos.estacion === undefined ? Cabecera.estacion(pos.lugar) : pos.estacion;
+    if (!s) return pos.zona;
+    const cuadros = P.estado().cuadros, t = c === cuadros[cuadros.length - 1] ? s.t[0] : Cabecera.temperaturaEn(s, Date.parse(c.radar_utc));
+    return pos.lugar[0] + (t === null ? "" : " · " + t.toFixed(1) + " °C");
   }
 
   // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
@@ -390,10 +391,8 @@ window.Mejoras = (function () {
     ctx.fillText(document.title, 16, 25);
     marca = marca || [["gota", "#6cc4ff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
     ctx.save(); ctx.translate(16, 37); ctx.scale(ALTO_MARCA / 590, ALTO_MARCA / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
-    pos.rotulo = pos.rotulo ?? rotulo(pos, tramo ? tramo[1] : Date.parse(c.radar_utc), !!tramo);
-    if (pos.rotulo) {                                        // sobre la misma línea de base que las letras del logo
-      ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.fillText("· " + pos.rotulo, 16 + ANCHO_MARCA + 7, BASE_MARCA);
-    }
+    // Sobre la misma línea de base que las letras del logo
+    ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.fillText("· " + rotulo(pos, c), 16 + ANCHO_MARCA + 7, BASE_MARCA);
     ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
     ctx.fillText(hora(c.radar_utc), W - 16, 25);
     ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);

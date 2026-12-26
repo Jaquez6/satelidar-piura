@@ -30,6 +30,13 @@ window.Cabecera = (function () {
     return s && lejos(s) <= MAX_KM ? s : null;
   }
 
+  // Lo que marcaba esa estación en un momento pasado (ms): su última lectura hasta ahí, de no más de MAX_HORAS antes. null si no hay
+  function temperaturaEn(s, momento) {
+    const i = Math.floor(momento / 3600000) - window.Acumulado.datos().desdeT;
+    for (let k = i; k > i - MAX_HORAS; k--) { const t = (s.h || [])[k]; if (t !== null && t !== undefined) return t; }
+    return null;
+  }
+
   function pintar() {
     if (!P || !window.Acumulado.datos()) return;
     const c = lugar(), s = estacion(c);
@@ -82,5 +89,5 @@ window.Cabecera = (function () {
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
   function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }
-  return { iniciar, revisar, hora, lugar, estacion };
+  return { iniciar, revisar, hora, lugar, estacion, temperaturaEn };
 })();
