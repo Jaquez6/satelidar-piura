@@ -10,6 +10,7 @@
 // Códigos y lugares: https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/ (23-dic-2026) y el Observatorio (26-dic-2026).
 // [código, categoría para el gráfico, nombre, distrito, latitud, longitud]
 import { traerOficial } from "./oficial.js";
+import { OTROS } from "./radares.js";
 const ESTACIONES = [
     ["105134", "EMA", "Piura", "Castilla", -5.19323, -80.62098],
     ["105112", "EMA", "Miraflores", "Castilla", -5.17528, -80.61654],
@@ -86,6 +87,7 @@ const ESTACIONES = [
     ["472B3006", "", "Cumba", "Toribio Casanova", -5.94135, -78.66413],
     ["472B55E0", "", "Puente Salinas Amojao", "Santa Rosa", -5.45096, -78.4894]
 ];
+const DE_PIURA = new Set(ESTACIONES.map(e => e[0]));
 const SERVICIO = "https://servicios.senamhi.gob.pe/api/station/variables/";
 const RELLENOS = 6, RESCATE = 10;       // gráficos por pasada: para rellenar huecos, y cuando el servicio no responde
 const SIN_SERVICIO = 3;          // fallas seguidas del servicio (15 min) para pasar a los gráficos
@@ -185,14 +187,14 @@ export function espera(v, sinServicio) {
   return !huecos.length ? 0 : huecos.at(-1) >= dia.length - 6 ? 60 : 240;
 }
 
-// Guarda la respuesta tal cual, con las estaciones de todo el Perú, en archivo/estaciones/AAAA-MM-DD/HH.json (UTC): sirve para
-// los radares que se sumen. Un archivo por hora, que se renueva cada 15 min; lo que una estación publica tarde queda en el siguiente
-// (cada valor trae su propia hora en lastValidAt, en hora de Perú). No se interpreta nada, para no gastar CPU.
+// Guarda la respuesta tal cual, con las estaciones de todo el Perú, en archivo/estaciones/AAAA-MM-DD/HH.json (UTC). De ahí salen los
+// mm de los otros radares (actualizarOtros), sin volver a preguntarle a Senamhi. Un archivo por hora, que se renueva cada 5 min; lo que
+// una estación publica tarde queda en el siguiente (cada valor trae su propia hora en lastValidAt, en hora de Perú).
+const archivoPais = ahora => { const h = new Date(ahora).toISOString(); return `archivo/estaciones/${h.slice(0, 10)}/${h.slice(11, 13)}.json`; };
 async function guardarPais(env, crudo, ahora) {
   if (!crudo.LLUVIA && !crudo.TEMPERATURA) return;
-  const h = new Date(ahora).toISOString();
-  await env.DATOS.put(`archivo/estaciones/${h.slice(0, 10)}/${h.slice(11, 13)}.json`,
-    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null}}`,
+  await env.DATOS.put(archivoPais(ahora),
+    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null},"oficial":${JSON.stringify(crudo.oficial || {})}}`,
     { httpMetadata: { contentType: "application/json; charset=utf-8" } }).catch(e => console.log("No pude guardar las estaciones del país: " + e.message));
 }
 
@@ -235,9 +237,16 @@ export async function actualizar(env, ahora = Date.now()) {
     }));
   }
   for (const e of estaciones) e.t = resumenT(e.h, desdeT);
-  if (minuto % 15 < 5) await guardarPais(env, crudo, ahora);
 
-  const oficial = await traerOficial(previo.oficial, ESTACIONES, ahora, UA);      // decide sola cuándo consultar
+  // Decide sola cuándo consultar. Trae las de todos los radares de una vez: aquí quedan las de Piura y el resto va al archivo del país
+  const oficial = await traerOficial(previo.oficial, ESTACIONES.concat(...Object.values(OTROS)), ahora, UA);
+  crudo.oficial = {};
+  for (const cierre in oficial) {
+    const mias = Object.entries(oficial[cierre]).filter(([c]) => DE_PIURA.has(c)), otras = Object.entries(oficial[cierre]).filter(([c]) => !DE_PIURA.has(c));
+    if (otras.length) crudo.oficial[cierre] = Object.fromEntries(otras);
+    if (mias.length) oficial[cierre] = Object.fromEntries(mias); else delete oficial[cierre];
+  }
+  await guardarPais(env, crudo, ahora);
   // "lectura": [consultas, fallas] de esta pasada, para los avisos del vigilante
   const lectura = rescate ? [porAbrir.length || 1, porAbrir.length ? fallos : 1] : [1, sinServicio ? 1 : 0];
   const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.lectura, o.sinServicio, o.estaciones]);
@@ -247,4 +256,34 @@ export async function actualizar(env, ahora = Date.now()) {
   await env.DATOS.put(CLAVE, JSON.stringify(nuevo),
     { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });
   console.log(`Lluvia guardada. Gráficos abiertos: ${porAbrir.length}, con falla: ${fallos}.`);
+}
+
+// mm y temperatura de los otros radares, en datos/{radar}/lluvia.json, con el mismo formato que el de Piura. Corre en otro turno
+// (wrangler.jsonc), un minuto después: así cada uno tiene su propio tiempo de CPU. Lee lo que ya se guardó del país; no consulta a Senamhi.
+export async function actualizarOtros(env, ahora = Date.now()) {
+  const o = await env.DATOS.get(archivoPais(ahora));
+  if (!o || ahora - o.uploaded.getTime() > 600000) return console.log("Otros radares: no hay lectura nueva del país.");
+  const pais = await o.json();
+  const lluvia = pais.lluvia ? leerServicio(pais.lluvia, 0, MAX_MM, ahora) : new Map(), temperatura = pais.temperatura ? leerServicio(pais.temperatura, -10, 50, ahora) : new Map();
+  const hasta = Math.floor(ahora / 3600000), desde = hasta - HORAS + 1, desdeT = hasta - HORAS_T + 1;
+  for (const [radar, lista] of Object.entries(OTROS)) {
+    const clave = `datos/${radar}/lluvia.json`, guardado = await env.DATOS.get(clave), previo = guardado ? await guardado.json() : { desde: 0, desdeT: 0, estaciones: [] };
+    const viejas = new Map(previo.estaciones.map(e => [e.c, e]));
+    const armar = (l, antes, inicio, n, q) => Array.from({ length: n }, (_, i) => q && q[0] === inicio + i ? q[1] : (l || [])[inicio + i - antes] ?? null);
+    const estaciones = lista.map(([c, , n, d, la, lo]) => {
+      const e = viejas.get(c) || {}, h = armar(e.h, previo.desdeT, desdeT, HORAS_T, temperatura.get(c));
+      return { c, n, d, la, lo, v: armar(e.v, previo.desde, desde, HORAS, lluvia.get(c)), t: resumenT(h, desdeT), h };
+    });
+    const suyas = new Set(lista.map(e => e[0])), oficial = {};
+    for (const origen of [previo.oficial || {}, pais.oficial || {}]) for (const cierre in origen) {
+      if (hasta - cierre >= HORAS) continue;
+      const q = Object.entries(origen[cierre]).filter(([c]) => suyas.has(c));
+      if (q.length) oficial[cierre] = Object.fromEntries(q);
+    }
+    const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, estaciones };
+    const contenido = x => JSON.stringify([x.desde, x.desdeT, x.oficial, x.estaciones]);
+    if (contenido(nuevo) === contenido(previo) && nuevo.hecho - previo.hecho < 840) continue;
+    await env.DATOS.put(clave, JSON.stringify(nuevo),
+      { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });
+  }
 }

@@ -245,7 +245,7 @@ window.Acumulado = (function () {
     if (ocupado || document.hidden) return;
     ocupado = true; pedido = Date.now();
     try {
-      const r = await Paquetes.bajar("datos/lluvia.json", { cache: "no-cache" });
+      const r = await Paquetes.bajar(CARPETA + "lluvia.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
       const d = await r.json(), nuevo = !datos || d.hecho !== datos.hecho;
       if (nuevo) { datos = d; avisar(); }
@@ -271,7 +271,7 @@ window.Acumulado = (function () {
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
       "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
-    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, "Piura", pegada(2));   // 9 p. m., de ejemplo
+    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
 
     traer();
     document.addEventListener("visibilitychange", ponerAlDia);

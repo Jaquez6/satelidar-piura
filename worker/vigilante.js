@@ -109,25 +109,26 @@ async function avisar(env, [titulo, texto]) {
 }
 
 // ¿Sigue saliendo el radar? Mira la hora del último cuadro publicado y cuándo corrió el proceso que los arma
-async function revisarRadar(env, e, ahora) {
-  const o = await env.DATOS.get("datos/estado.js");
+// campo: dónde se recuerda el aviso de ese radar
+async function revisarRadar(env, e, ahora, nombre = "", archivo = "datos/estado.js", campo = "radar", ruta = "lluvia.pe") {
+  const o = await env.DATOS.get(archivo);
   if (!o) return;
-  const ultimo = Math.max(...[...(await o.text()).matchAll(/"radar_utc":"([^"]+)"/g)].map(q => Date.parse(q[1])));
+  const ultimo = Math.max(...[...(await o.text()).matchAll(/"radar_utc": ?"([^"]+)"/g)].map(q => Date.parse(q[1])));
   if (!Number.isFinite(ultimo)) return;
   const edad = ahora - ultimo, min = Math.round(edad / MINUTO), hace = min < 120 ? `${min} minutos` : `${Math.round(min / 60)} horas`;
-  const s = e.radar;
+  const s = e[campo];
   if (edad >= RADAR_VIEJO) {
     if (s && ahora - s.recordado < RECORDAR_RADAR) return;
     const corre = ahora - o.uploaded.getTime() < 15 * MINUTO;
-    await avisar(env, [s ? "El radar sigue sin actualizarse" : "El radar de lluvia.pe dejó de actualizarse",
+    await avisar(env, [s ? `El radar${nombre} sigue sin actualizarse` : `El radar${nombre || " de lluvia.pe"} dejó de actualizarse`,
       `El último cuadro es de las ${hora(ultimo)}, hace ${hace}.\n` + (corre
         ? "Tu proceso sí está corriendo, así que lo más probable es que Senamhi no esté publicando, o que falle el intermediario. Suele volver solo."
         : `Tu proceso no publica nada desde las ${hora(o.uploaded)}. Revisa GitHub, pestaña Actions: puede haber fallado, o puede haber vencido el token que lo dispara.`) +
-      "\nLa página sigue abierta y muestra el aviso naranja con la hora del último cuadro."]);
-    e.radar = { desde: s ? s.desde : ultimo, recordado: ahora };
+      `\n${ruta} sigue abierta y muestra el aviso naranja con la hora del último cuadro.`]);
+    e[campo] = { desde: s ? s.desde : ultimo, recordado: ahora };
   } else if (s) {
-    await avisar(env, ["El radar de lluvia.pe volvió", `Ya hay un cuadro de las ${hora(ultimo)}. Estuvo sin cuadros nuevos desde las ${hora(s.desde)}.`]);
-    e.radar = null;
+    await avisar(env, [`El radar${nombre || " de lluvia.pe"} volvió`, `Ya hay un cuadro de las ${hora(ultimo)}. Estuvo sin cuadros nuevos desde las ${hora(s.desde)}.`]);
+    e[campo] = null;
   }
 }
 
@@ -169,7 +170,7 @@ async function revisarMm(env, e, ahora) {
 
 export async function vigilar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : {};
-  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, mm: null, servicio: false, ...previo };
+  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, ica: null, mm: null, servicio: false, ...previo };
   try {
     if (env.TELEGRAM_CHAT && e.chat !== env.TELEGRAM_CHAT) {                              // sirve de prueba al cambiar de chat o grupo
       if (e.activo) await avisar(env, ["Los avisos de lluvia.pe llegan aquí", "Este chat recibirá los avisos de mucha gente, posibles ataques y radar sin actualizar."]);
@@ -177,6 +178,9 @@ export async function vigilar(env, ahora = Date.now()) {
     }
     await revisarRadar(env, e, ahora);
   } catch (err) { console.log("Radar: " + err.message); }
+  try {                                                                                    // los demás, cada 15 min
+    if (Math.floor(ahora / (5 * MINUTO)) % 3 === 1) await revisarRadar(env, e, ahora, " de Ica", "datos/ica/index.js", "ica", "lluvia.pe/ica");
+  } catch (err) { console.log("Radar de Ica: " + err.message); }
   try { await revisarMm(env, e, ahora); } catch (err) { console.log("mm: " + err.message); }
   try { if (env.CF_TOKEN_LECTURA) await revisarGente(env, e, ahora); } finally {
     if (JSON.stringify(e) !== JSON.stringify(previo)) await env.DATOS.put(CLAVE, JSON.stringify(e), { httpMetadata: { contentType: "application/json" } });

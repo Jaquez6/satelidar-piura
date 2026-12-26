@@ -11,13 +11,12 @@ window.Cabecera = (function () {
   const km = (a, b, c, d) => Math.hypot(a - c, (b - d) * Math.cos(a * Math.PI / 180)) * 111.2;
   let P = null, visto = null, texto = "";
 
-  // El lugar más cercano al centro del mapa; con el mapa completo, Piura
+  // El lugar más cercano al centro del mapa; con el mapa completo, la ciudad del radar
   function lugar() {
-    const e = P.estado(), map = (e.lado ? P.B : P.A).map, acerc = map.getZoom() - map.getMinZoom(), z = window.CIUDADES_ZOOM || {};
-    const piura = P.CIUDADES.find(c => c[0] === "Piura");
-    if (acerc < DE_CERCA) return piura;
+    const e = P.estado(), map = (e.lado ? P.B : P.A).map, acerc = map.getZoom() - map.getMinZoom(), z = window.RADAR;
+    if (acerc < DE_CERCA) return P.CIUDADES.find(c => c[0] === RADAR.nombre);
     const c = map.getCenter();
-    return P.CIUDADES.concat(acerc >= CERCA && z.cerca || [], acerc >= MAS_CERCA && z.masCerca || [])
+    return P.CIUDADES.concat(acerc >= CERCA ? z.cerca : [], acerc >= MAS_CERCA ? z.masCerca : [])
       .reduce((a, b) => km(c.lat, c.lng, b[1], b[2]) < km(c.lat, c.lng, a[1], a[2]) ? b : a);
   }
 
@@ -76,8 +75,34 @@ window.Cabecera = (function () {
     if (guardar) try { localStorage.setItem("tema", claro ? "claro" : "oscuro"); } catch (e) { /* sin permiso: dura esta visita */ }
   }
 
+  // ---------------------------------------------------------------- Elegir el radar
+  // Cada radar es una dirección aparte: así se baja solo el elegido. "publicado: false" = solo se ve entrando a su dirección.
+  // Al publicar uno, agregarlo también a la lista del primer <script> de index.html
+  const RADARES = [
+    { id: "piura", nombre: "Piura", zona: "Costa y sierra del norte", ruta: "/", publicado: true },
+    { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: false }
+  ];
+  function prepararRadares() {
+    const b = el("btnRadar"), lista = el("listaRadar"), a = RADARES.filter(r => r.publicado || r.id === RADAR.id);
+    if (a.length < 2) return;
+    b.querySelector("span").textContent = RADAR.nombre;
+    b.setAttribute("aria-label", "Radar de " + RADAR.nombre + ". Cambiar de radar");
+    lista.innerHTML = a.map(r => '<a href="' + r.ruta + '" data-id="' + r.id + '"' + (r.id === RADAR.id ? ' aria-current="page"' : "") + "><b>" + r.nombre + "</b><small>" + r.zona + "</small></a>").join("");
+    const abrir = si => { lista.hidden = !si; b.setAttribute("aria-expanded", si); };
+    b.onclick = () => abrir(lista.hidden);
+    lista.onclick = ev => {                                   // la próxima vez, lluvia.pe abre el último que se eligió
+      const q = ev.target.closest("a");
+      if (q) { try { localStorage.setItem("radar", q.dataset.id); } catch (e) { /* sin permiso: no se recuerda */ } abrir(false); }
+    };
+    document.addEventListener("pointerdown", e => { if (!e.target.closest("#marcaRadar")) abrir(false); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !lista.hidden) { abrir(false); b.focus(); } });
+    b.hidden = false;
+    document.querySelector("header").classList.add("conRadar");
+  }
+
   function iniciar(compartido) {
     P = compartido;
+    prepararRadares();
     const esClaro = () => document.documentElement.dataset.tema === "claro";
     tema(esClaro());
     el("btnTema").onclick = () => tema(!esClaro(), true);

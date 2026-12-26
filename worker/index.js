@@ -1,14 +1,15 @@
 // Entrega los datos (cuadros e índices) guardados en R2.
 // La página (carpeta web/) la sirve Cloudflare directo como archivos estáticos;
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
-import { actualizar } from "./estaciones.js";
+import { actualizar, actualizarOtros } from "./estaciones.js";
 import { vigilar } from "./vigilante.js";
 
-const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async scheduled(evento, env) {
     if (evento.cron.startsWith("*/5")) return vigilar(env);      // cada 5 min: avisa si hay mucha gente o un ataque
+    if (evento.cron.startsWith("2-")) return actualizarOtros(env);      // mm y temperatura de los demás radares
     await actualizar(env);      // también cada 5 min, un minuto después: milímetros y temperatura de las estaciones de Senamhi
   },
   async fetch(request, env) {

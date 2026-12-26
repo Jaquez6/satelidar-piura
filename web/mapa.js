@@ -5,7 +5,7 @@
 window.Mapa = (function () {
   "use strict";
   const MEDIO = 1.3, CERCA = 3.2;                  // desde qué acercamiento aparece cada nivel
-  const RUTA = "mapa/";
+  const RUTA = window.RADAR.mapa;
   const CREDITO = '© <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   const archivos = new Map(), avisar = new Set();  // nombre -> datos (null mientras llega)
   let indice = null;
@@ -72,23 +72,21 @@ window.Mapa = (function () {
   }
 
   // ---------------------------------------------------------------- Zona que el radar no ve bien
-  // Sacada de las imágenes de Senamhi ("topografía interceptada" y "región obstruida", ángulo 0.5°, dic 2026).
-  // [azimut inicial, [distancia en km desde la que está tapado, cada medio grado]]
-  const TAPADO = [[35.5,[154,154]],[42.5,[86,85,132,132]],[45.5,[84,86]],[49.5,[139,138,138,137,135,135,93,90,81,79,80,78,79,74,75,78,76,79,80,78,77,72,66,63,72,65,69,73,73,73,76,77,79,76,76,73,73,71,71,68,68,69,75,76,78,74,74,72,72,69,69,69,76,76,75,69,74,75,72,72,78,80,76,81,83,83,83,83,83,83,84,84,90,89,89,89,88,88,84,98,106,109,113,113,121,120,120,120,121,121,122,117,117,117,122,122,121,121,120,121,125,124,124,124,127,128,130,127,127,127,136,134,137,137,136,136,136,136,137,137,136,135,132,132,136,136,137,136,136,135,135,135,134,130,130,130,135,135,140,140,146,153,157,157]],[123.5,[162,162]],[125.5,[184,183,175,175,175,175,180,180]],[293.5,[8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8]],[332.5,[67,65,66,64,65,66]],[337.5,[67,67,67,67,67,67,68,68,68,68]]];
-  const RADAR = { lat: -5.1671, lon: -80.6892, km: 250, grado: 250 / 482 * 214.4 };      // km por grado en la imagen de Senamhi
-  const puntoRadar = (az, km) => { const a = az * Math.PI / 180; return [U(RADAR.lon + km * Math.sin(a) / RADAR.grado), V(RADAR.lat + km * Math.cos(a) / RADAR.grado)]; };
+  const { tapado: TAPADO } = window.RADAR, R0 = window.RADAR;             // sus datos están en radares/
+  const puntoRadar = (az, km) => { const a = az * Math.PI / 180; return [U(R0.lon + km * Math.sin(a) / R0.gradoLon), V(R0.lat + km * Math.cos(a) / R0.gradoLat)]; };
   let sombra = null;
   function formasSombra() {
     if (sombra) return sombra;
     sombra = TAPADO.map(([az, d]) => {
       const p = [];
       d.forEach((km, i) => p.push(puntoRadar(az + i * .5, km), puntoRadar(az + i * .5 + .5, km)));
-      for (let a = az + d.length * .5; a >= az; a -= .5) p.push(puntoRadar(a, RADAR.km));
+      for (let a = az + d.length * .5; a >= az; a -= .5) p.push(puntoRadar(a, R0.km));
       return p;
     });
     const aro = [];
-    for (let a = 360; a > 0; a -= 2) aro.push(puntoRadar(a, RADAR.km));
-    sombra.push([[U(-86), V(0)], [U(-75), V(0)], [U(-75), V(-10)], [U(-86), V(-10)]], aro);   // fuera del alcance
+    for (let a = 360; a > 0; a -= 2) aro.push(puntoRadar(a, R0.km));
+    const [o, n, e, s] = R0.fuera;
+    sombra.push([[U(o), V(n)], [U(e), V(n)], [U(e), V(s)], [U(o), V(s)]], aro);   // fuera del alcance
     return sombra;
   }
   function sombrear(ctx, t, vista) {
@@ -177,7 +175,7 @@ window.Mapa = (function () {
   }
 
   // Nombres de ríos, vías, avenidas y drenes: solo los que caben sin pisarse
-  const AVISO = { o: {}, n: [[-5.42, -78.93], [-4.5, -79.02], [-5.12, -79.18], [-4.72, -79.55], [-5.6, -79.2], [-4.26, -82.03]].map(q => ({ t: "s", s: "Radar tapado", u: U(q[1]), v: V(q[0]) })) };
+  const AVISO = { o: {}, n: R0.avisos.map(q => ({ t: "s", s: "Radar tapado", u: U(q[1]), v: V(q[0]) })) };
   const TIPOS = { s: [0, "#c3c6cf", "italic 600 "], r: [MEDIO, "#a8e6ff", "italic 600 "], v: [1.8, "#ffe9b8", "600 "], a: [3.9, "#ffe9b8", "600 "], k: [4.1, "#a8e6ff", "italic 600 "] };
   function rotular(ctx, piezas, t, vista, acerc, ocupado, pantalla) {
     const cajas = ocupado.slice(), puestos = [];

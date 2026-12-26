@@ -50,6 +50,7 @@ class Radar:
     previa: tuple
     previa_ciudades: tuple
     previa_grandes: tuple         # las que van con letra más grande
+    limites: str = "limites.js"   # fronteras, en web/datos/
 
 
 RADARES = {r.id: r for r in (
@@ -92,9 +93,16 @@ RADARES = {r.id: r for r in (
             (0, 1210, 1101, 1256),   # etiquetas de longitud
         ),
         ventana=(-78.0696, -73.4362, -16.3637, -11.7303),
-        datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, limpiar=True, publico=False,
+        datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, limpiar=True, publico=True,
         tope_cuadros=6, tope_rayos=240, otros_niveles=(),
-        kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
+        kmh_por_rumbo=(),
+        previa=(-78.05, -12.93, 300),
+        previa_ciudades=(
+            ("Ica", -14.0641, -75.7291, "d"), ("Pisco", -13.7100, -76.2030, "d"), ("Chincha", -13.4176, -76.1326, "d"),
+            ("Cañete", -13.0778, -76.3875, "d"), ("Nasca", -14.8277, -74.9371, "d"), ("Palpa", -14.5337, -75.1852, "d"),
+            ("Ayacucho", -13.1604, -74.2257, "i"), ("Puquio", -14.6940, -74.1242, "i")),
+        previa_grandes=("Ica", "Pisco"),
+        limites="limites-ica.js",
     ),
     # Lima es del IGP: alcance corto, sin filtrar (muestra ecos de cerros e interferencias) y con otro ritmo.
     # El nivel de 0.0° ve más bajo hacia la costa; el de 2.0° queda menos tapado por los cerros: se guardan los dos.

@@ -1,5 +1,7 @@
 _site/
 _site-*/
+web/ica.html
+web/piura.html
 descargas/
 __pycache__/
 *.pyc

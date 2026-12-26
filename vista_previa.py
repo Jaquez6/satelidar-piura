@@ -57,7 +57,7 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     im.alpha_composite(lluvia)
 
     d = ImageDraw.Draw(im)
-    texto = (RAIZ / "web" / "datos" / "limites.js").read_text(encoding="utf-8")
+    texto = (RAIZ / "web" / "datos" / ACTUAL.limites).read_text(encoding="utf-8")
     limites = json.loads(texto[texto.index("=") + 1:].strip().rstrip(";"))
     for tipo, color, grosor in (("dep", (195, 204, 216), 1), ("pais", (255, 255, 255), 2)):
         for linea in limites[tipo]:                    # filo oscuro: así se lee también sobre nubes blancas

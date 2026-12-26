@@ -9,10 +9,12 @@
     { "pattern": "www.lluvia.pe", "custom_domain": true }
   ],
   "workers_dev": true,
+  // Antes de publicar arma web/ica.html y web/piura.html a partir de web/index.html
+  "build": { "command": "node generar_paginas.mjs" },
   "assets": {
     "directory": "./web"
   },
-  "triggers": { "crons": ["1-56/5 * * * *", "*/5 * * * *"] },
+  "triggers": { "crons": ["1-56/5 * * * *", "2-57/5 * * * *", "*/5 * * * *"] },
   // Correo de los avisos. Solo puede escribir a direcciones ya verificadas en Cloudflare.
   "send_email": [{ "name": "CORREO" }],
   "r2_buckets": [

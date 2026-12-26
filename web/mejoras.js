@@ -69,7 +69,7 @@ window.Mejoras = (function () {
   // Elige qué nombres caben sin chocar. xy(lat, lon) da píxeles; acerc = niveles de zoom desde el mapa completo.
   // Devuelve [nombre, lat, lon, lado del texto]. Las primeras de la lista tienen prioridad.
   function elegirCiudades(xy, acerc, fuente) {
-    const z = window.CIUDADES_ZOOM || { cerca: [], masCerca: [] };
+    const z = window.RADAR;
     const lista = P.CIUDADES.concat(acerc >= 0.7 ? z.cerca : [], acerc >= 1.5 ? z.masCerca : []);
     const ocupado = [], salida = [];
     medidor.font = fuente;
@@ -618,7 +618,7 @@ window.Mejoras = (function () {
   }
   function nombreDe(ms) {                                    // con la hora de Perú
     const f = new Date(ms - 5 * 3600000).toISOString();
-    return "lluvia-piura-" + f.slice(0, 10) + "-" + f.slice(11, 16).replace(":", "");
+    return "lluvia-" + RADAR.id + "-" + f.slice(0, 10) + "-" + f.slice(11, 16).replace(":", "");
   }
 
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
@@ -729,7 +729,7 @@ window.Mejoras = (function () {
     const leyenda = document.createElement("div");
     leyenda.innerHTML = '<h3>Donde el radar no ve bien</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leySombra" width="72" height="40" style="width:36px;height:20px;border-radius:5px;flex:none"></canvas>' +
       "<span>tapado por cerros o fuera de alcance</span></div>" +
-      '<p class="nota" style="margin-top:4px">En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.</p>' +
+      '<p class="nota" style="margin-top:4px">' + RADAR.noVe + "</p>" +
       '<h3>Rayos · satélite</h3><div style="display:flex;align-items:center;gap:10px"><canvas id="leyRayos" width="116" height="60" style="width:58px;height:30px;flex:none"></canvas>' +
       "<span>rayos en esa zona, en 5 minutos</span></div>" +
       '<p class="nota" style="margin-top:4px">Toca el número para ver la hora del último y si va subiendo. Si te acercas mucho, los ves uno por uno. ' +
@@ -745,9 +745,9 @@ window.Mejoras = (function () {
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
-      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en Piura, reconstruida por colores; no es el dato original. " +
+      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en " + RADAR.nombre + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
       "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas.</p>" +
-      "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, sobre todo en la sierra y lejos de Piura. " +
+      "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
       '<p><b>En una emergencia</b>, guíate por los avisos de <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">Senamhi</a>, ' +

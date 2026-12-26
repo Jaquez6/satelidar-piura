@@ -278,6 +278,7 @@ window.Movimiento = (function () {
 
   function iniciar(compartido) {
     P = compartido;
+    if (!RADAR.movimiento) { ver = false; return; }      // sin medida de movimiento no hay botón ni leyenda
     lienzos.push(crear(P.A.map), crear(P.B.map));
     const b = document.createElement("button");
     b.id = "btnMovimiento"; b.className = "activo"; b.title = "Hacia dónde se movió la lluvia y cuál creció";

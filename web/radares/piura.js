@@ -1,8 +1,19 @@
-/* Ciudades y distritos que aparecen al acercar el mapa. Las de siempre siguen en index.html (CIUDADES).
-   Formato: [nombre, lat, lon]. "cerca" sale con el primer acercamiento; "masCerca", con el segundo.
-   Si dos nombres chocan, se muestra el que está primero en la lista.
-   Coordenadas: GeoNames (CC BY 4.0) y Wikidata (CC0). */
-window.CIUDADES_ZOOM = {
+/* Radar de Piura: todo lo que la página necesita saber de él. Lo demás del código es común a todos los radares.
+   ciudades: siempre a la vista. cerca y masCerca: salen al acercar el mapa. [nombre, lat, lon]. Si dos chocan, gana la primera.
+   Coordenadas: GeoNames (CC BY 4.0) y Wikidata (CC0).
+   tapado: dónde no ve bien, según las imágenes de Senamhi ("topografía interceptada" y "región obstruida", 0.5°, dic 2026).
+   [azimut inicial, [distancia en km desde la que está tapado, cada medio grado]] */
+window.RADAR = {
+  id: "piura", nombre: "Piura", mapa: "mapa/", movimiento: true,
+  vista: [[-7.4152, -82.9373], [-2.9190, -78.4411]],
+  lat: -5.1671, lon: -80.6892, km: 250, gradoLon: 250 / 482 * 214.4, gradoLat: 250 / 482 * 214.4,      // km por grado en la imagen de Senamhi
+  fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
+  noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.",
+  limites: "sobre todo en la sierra y lejos de Piura", limpieza: "",
+  ciudades: [["Tumbes",-3.5669,-80.4515],["Máncora",-4.1031,-81.0453],["Talara",-4.5772,-81.2719],
+    ["Paita",-5.0892,-81.1144],["Sullana",-4.9039,-80.6853],["Piura",-5.1945,-80.6328],["Sechura",-5.5569,-80.8222],
+    ["Chulucanas",-5.0956,-80.1625],["Ayabaca",-4.6403,-79.7153],["Huancabamba",-5.2383,-79.4506],
+    ["Jaén",-5.7083,-78.8083],["Chiclayo",-6.7714,-79.8409]],
   cerca: [
     ["Castilla",-5.2016,-80.6225],["Catacaos",-5.2653,-80.6750],["Tambogrande",-4.9269,-80.3447],
     ["La Unión",-5.4020,-80.7420],["Lambayeque",-6.7010,-79.9060],["Las Lomas",-4.6530,-80.2470],
@@ -41,5 +52,7 @@ window.CIUDADES_ZOOM = {
     ["Guadalupe",-7.2500,-79.4830],["Pacanga",-7.1670,-79.5000],["Pacasmayo",-7.4010,-79.5710],
     ["Bagua",-5.6330,-78.5340],["Bellavista",-5.6640,-78.6770],["Chirinos",-5.3050,-78.8980],
     ["Pomahuaca",-5.9290,-79.2260],["Chota",-6.5500,-78.6500],["Bambamarca",-6.6830,-78.5330]
-  ]
+  ],
+  avisos: [[-5.42, -78.93], [-4.5, -79.02], [-5.12, -79.18], [-4.72, -79.55], [-5.6, -79.2], [-4.26, -82.03]],
+  tapado: [[35.5,[154,154]],[42.5,[86,85,132,132]],[45.5,[84,86]],[49.5,[139,138,138,137,135,135,93,90,81,79,80,78,79,74,75,78,76,79,80,78,77,72,66,63,72,65,69,73,73,73,76,77,79,76,76,73,73,71,71,68,68,69,75,76,78,74,74,72,72,69,69,69,76,76,75,69,74,75,72,72,78,80,76,81,83,83,83,83,83,83,84,84,90,89,89,89,88,88,84,98,106,109,113,113,121,120,120,120,121,121,122,117,117,117,122,122,121,121,120,121,125,124,124,124,127,128,130,127,127,127,136,134,137,137,136,136,136,136,137,137,136,135,132,132,136,136,137,136,136,135,135,135,134,130,130,130,135,135,140,140,146,153,157,157]],[123.5,[162,162]],[125.5,[184,183,175,175,175,175,180,180]],[293.5,[8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8]],[332.5,[67,65,66,64,65,66]],[337.5,[67,67,67,67,67,67,68,68,68,68]]]
 };
