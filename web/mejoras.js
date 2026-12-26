@@ -389,7 +389,7 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
     ctx.fillStyle = "#ebeff3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
     ctx.fillText(document.title, 16, 25);
-    marca = marca || [["gota", "#6cc4ff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
+    marca = marca || [["gota", "#27a4f2"], ["pixel", "#ffffff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
     ctx.save(); ctx.translate(16, 37); ctx.scale(ALTO_MARCA / 590, ALTO_MARCA / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
     // Sobre la misma línea de base que las letras del logo
     ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.fillText("· " + rotulo(pos, c), 16 + ANCHO_MARCA + 7, BASE_MARCA);
