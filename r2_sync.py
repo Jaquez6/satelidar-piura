@@ -1,7 +1,7 @@
 """
 Sincroniza los datos del sitio con Cloudflare R2 (API compatible con S3).
 
-- bajar(): trae de R2 la ventana vigente (datos/) para seguir trabajando sobre ella.
+- bajar(): trae de R2 la ventana vigente (datos/, o la carpeta de su radar) para seguir trabajando sobre ella.
 - subir(): sube lo nuevo, reemplaza los índices, borra de datos/ lo que salió de la
   ventana y guarda una copia permanente del radar en archivo/AAAA-MM-DD/.
 
@@ -25,11 +25,13 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 
+from radares import ACTUAL
+
 HILOS = 24                 # transferencias a la vez
 GRACIA = timedelta(minutes=15)   # lo reemplazado no se borra enseguida: alguien puede tener todavía el índice anterior
 
-PREFIJO = "datos/"
-ARCHIVO = "archivo/"
+PREFIJO = ACTUAL.datos              # "datos/" en Piura
+ARCHIVO = ACTUAL.guardado           # "archivo/" en Piura
 SUBCARPETAS = ("radar/", "sat/", "paq/")
 INDICES = ("index.js", "extra.js", "rayos.js", "estado.js", "movimiento.js", "previa.jpg")
 TIPOS = {".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json",
@@ -68,7 +70,7 @@ def _cache_indice():
     return "public, max-age=0, s-maxage=60" if _con_cache() else "no-cache"
 
 
-def renovar_cache(rutas=("datos/estado.js",)):
+def renovar_cache(rutas=(PREFIJO + "estado.js",)):
     """Le pide a Cloudflare que suelte su copia del índice, para que el cuadro nuevo se vea al instante."""
     pedido = urllib.request.Request(
         f"https://api.cloudflare.com/client/v4/zones/{os.environ['CF_ZONA']}/purge_cache",
@@ -148,7 +150,7 @@ def subir(carpeta_datos: Path):
             continue
         nuevos.append((PREFIJO + rel, f))
         subidos += 1
-        if rel.startswith("radar/"):
+        if ACTUAL.copia_pintada and rel.startswith("radar/"):
             m = re.search(r"_(\d{4})(\d{2})(\d{2})-\d{4}_", f.name)
             if m:
                 nuevos.append((f"{ARCHIVO}{m.group(1)}-{m.group(2)}-{m.group(3)}/{f.name}", f))

@@ -1,6 +1,6 @@
 """
-Extrae la capa de lluvia (dBZ) de una imagen PNG del radar de Piura (Senamhi,
-producto HRef_QC, PPI 0.5°) y la convierte en:
+Extrae la capa de lluvia (dBZ) de una imagen PNG del radar de Senamhi
+(el de Piura, si no se indica otro en la variable RADAR) y la convierte en:
   - un PNG RGBA transparente solo con la lluvia
   - un JSON con los límites geográficos (lat/lon) y metadatos
 
@@ -19,22 +19,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# --- Geometría de la imagen (medida sobre imágenes de 1204x1296) -------------
-REF_W, REF_H = 1204, 1296
-RADAR_LON, RADAR_LAT = -80.6892, -5.1671   # indicado en la propia imagen
-CX, CY = 564.0, 679.0                      # centro del radar en píxeles
-PX_PER_DEG = 214.4                         # mapa plano: mismo valor en lon y lat
-R_PX = 482.0                               # radio de 250 km en píxeles
+from radares import ACTUAL
 
-# Zonas con texto/logo cuyos colores pueden confundirse con la paleta de dBZ
-# (x0, y0, x1, y1) en píxeles de la imagen de referencia
-EXCLUIR = [
-    (840, 168, 1072, 275),   # logo Senamhi
-    (55, 180, 290, 275),     # leyenda de regiones
-    (55, 1085, 330, 1210),   # fecha y hora grandes
-    (0, 195, 60, 1090),      # etiquetas de latitud (3° S ... 7° S)
-    (0, 1210, 1072, 1248),   # etiquetas de longitud (83° W ... 79° W)
-]
+# --- Geometría de la imagen: la de cada radar está en radares.py -------------
+REF_W, REF_H = ACTUAL.tamano
+RADAR_LON, RADAR_LAT = ACTUAL.lon, ACTUAL.lat
+CX, CY = ACTUAL.centro                     # centro del radar en píxeles
+PX_PER_DEG = ACTUAL.px_por_grado
+R_PX = ACTUAL.radio_px                     # el alcance del radar, en píxeles
+EXCLUIR = ACTUAL.excluir                   # textos y logos cuyos colores pueden confundirse con la paleta de dBZ
+LADO = int(CX + R_PX) - int(CX - R_PX)     # lado del recorte: 964 puntos en Piura
 
 # Paleta de la barra de colores: (límite inferior dBZ, RGB) según la leyenda
 PALETA = [
@@ -91,7 +85,7 @@ def extraer(ruta_png, min_dbz=2.0):
     es_lluvia = mejor <= TOLERANCIA
     dbz = np.array([d for d, _ in PALETA], dtype=np.float32)[idx]
 
-    # Solo dentro del círculo de 250 km
+    # Solo dentro del círculo que alcanza el radar
     yy, xx = np.mgrid[0:REF_H, 0:REF_W]
     es_lluvia &= (xx - CX) ** 2 + (yy - CY) ** 2 <= R_PX ** 2
 
@@ -114,7 +108,7 @@ def extraer(ruta_png, min_dbz=2.0):
     oeste, norte = px_a_lonlat(x0, y0)
     este, sur = px_a_lonlat(x1, y1)
     meta = {
-        "radar": {"lon": RADAR_LON, "lat": RADAR_LAT, "alcance_km": 250},
+        "radar": {"lon": RADAR_LON, "lat": RADAR_LAT, "alcance_km": ACTUAL.alcance_km},
         "limites": {"oeste": oeste, "este": este, "sur": sur, "norte": norte},
         "pixeles_lluvia": int(mask.sum()),
         "dbz_max": float(np.nanmax(dbz_c)) if mask.any() else None,

@@ -42,21 +42,23 @@ import movimiento
 import paquetes
 import vista_previa
 import historial
+from radares import ACTUAL
 
 RAIZ = Path(__file__).parent
 SALIDA = Path(os.environ.get("SALIDA", "_site"))
-DATOS = SALIDA / "datos"
+DATOS = SALIDA / ACTUAL.datos
 DESCARGAS = Path(os.environ.get("DESCARGAS", "descargas"))
 VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
 SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
 MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
 MAX_DIF_SAT = timedelta(minutes=20)
-CICLO, DEMORA = 300, 218                   # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
+CICLO, DEMORA = ACTUAL.ciclo, ACTUAL.demora               # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
 LISTADO = 15                               # y aparece en la lista 18 a 31 s después de eso: antes de 15 no vale la pena preguntar
 PACIENCIA, CADA = 90, 4                    # si aún no salió, cuánto se le espera y cada cuánto se vuelve a preguntar
 
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
-CAMPOS = {"localidad": "PIU", "producto": "HRef_QC", "nivel": "E00p5"}
+CAMPOS = {"localidad": ACTUAL.localidad, "producto": ACTUAL.producto, "nivel": ACTUAL.nivel}
+PATRON = rf"Radar{ACTUAL.archivo}_(\d{{8}})-(\d{{4}})_{ACTUAL.sufijo}\.png$"
 UA = "radar-piura-proyecto-personal/1.0 (consulta cada 5 min; datos de Senamhi con crédito)"
 RELAY_URL = os.environ.get("RELAY_URL", "").rstrip("/")
 RELAY_CLAVE = os.environ.get("RELAY_CLAVE", "")
@@ -72,6 +74,10 @@ def pedir(url, datos=None, cabeceras=None, timeout=60):
         return r.read()
 
 
+def nombre_cuadro(t):
+    return f"Radar{ACTUAL.archivo}_{t:%Y%m%d-%H%M}_{ACTUAL.sufijo}"
+
+
 def lista_radar():
     """Pide a Senamhi la lista de imágenes -> [(hora_utc, url_relativa)]."""
     if RELAY_URL:
@@ -80,7 +86,7 @@ def lista_radar():
             raise RuntimeError(f"El intermediario respondió algo inesperado: {str(j)[:200]}")
         salida = []
         for u in j["data"]["images"]["urls"]:
-            m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
+            m = re.search(PATRON, u)
             if m:
                 t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
                 salida.append((t, u))
@@ -98,7 +104,7 @@ def lista_radar():
         raise RuntimeError(f"Senamhi respondió algo inesperado: {str(j)[:200]}")
     salida = []
     for u in j["data"]["images"]["urls"]:
-        m = re.search(r"RadarPIU_(\d{8})-(\d{4})_HRef_E00p5_QC\.png$", u)
+        m = re.search(PATRON, u)
         if m:
             t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
             salida.append((t, u))
@@ -130,7 +136,7 @@ def restaurar():
         log("Sin sitio anterior (primera vez o ejecución local): se empieza de cero.")
         return
     try:
-        texto = pedir(base + "datos/index.js").decode("utf-8")
+        texto = pedir(base + ACTUAL.datos + "index.js").decode("utf-8")
         cuadros = json.loads(re.search(r"=\s*(\[.*\])\s*;", texto, re.S).group(1))
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude leer el sitio anterior ({e}); se empieza de cero.")
@@ -152,7 +158,7 @@ def restaurar():
         except Exception as e:                               # noqa: BLE001
             log(f"  no pude recuperar {c['radar']}: {e}")
     try:
-        _bajar(base, "datos/extra.js", SALIDA)
+        _bajar(base, ACTUAL.datos + "extra.js", SALIDA)
     except Exception:                                        # noqa: BLE001
         pass
     log(f"Recuperados {n} cuadros del sitio anterior.")
@@ -194,9 +200,9 @@ def reconstruir_indice():
         if sat:
             usados.add(sat[1].name[:-len("_sat.png")])
         cuadros.append({
-            "radar_utc": t.isoformat(), "radar": f"datos/radar/{p.name}", "radar_limites": _limites(p),
+            "radar_utc": t.isoformat(), "radar": f"{ACTUAL.datos}radar/{p.name}", "radar_limites": _limites(p),
             "sat_utc": sat[0].isoformat() if sat else None,
-            "sat": f"datos/sat/{sat[1].name}" if sat else None,
+            "sat": f"{ACTUAL.datos}sat/{sat[1].name}" if sat else None,
             "sat_limites": _limites(sat[1]) if sat else None,
         })
 
@@ -261,13 +267,13 @@ def main():
         lista = []
     lista = [(t, u) for t, u in lista if t >= ahora - VENTANA]
     nuevos = [(t, u) for t, u in lista
-              if not (DATOS / "radar" / f"RadarPIU_{t:%Y%m%d-%H%M}_HRef_E00p5_QC_lluvia.png").exists()]
+              if not (DATOS / "radar" / f"{nombre_cuadro(t)}_lluvia.png").exists()]
     log(f"Senamhi: {len(lista)} cuadros en la ventana, {len(nuevos)} nuevos.")
 
     temperaturas = {}      # archivo .nc -> matriz (para no leer dos veces el mismo satélite)
     hechos = 0
     for t, url in nuevos[-MAX_NUEVOS:]:
-        nombre = f"RadarPIU_{t:%Y%m%d-%H%M}_HRef_E00p5_QC.png"
+        nombre = f"{nombre_cuadro(t)}.png"
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
             ruta_radar.parent.mkdir(parents=True, exist_ok=True)

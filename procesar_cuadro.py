@@ -35,6 +35,7 @@ from netCDF4 import Dataset
 
 import radar_extract as rx
 import satelite_extract as sx
+from radares import ACTUAL
 
 # ------------------------------------------------------------------ Estilo ---
 MIN_DBZ = 12.0   # la lluvia más débil que esto no se dibuja (limpia el ruido)
@@ -177,7 +178,7 @@ def repintar(im, modo, png_dbz=None):
 
 # ---------------------------------------------------------------- Satélite ---
 def leer_temperatura(ruta_nc):
-    """Archivo GOES-19 -> matriz de temperatura (°C) sobre la grilla de Piura."""
+    """Archivo GOES-19 -> matriz de temperatura (°C) sobre la grilla del radar."""
     lons = np.arange(sx.OESTE + sx.PASO_GRADOS / 2, sx.ESTE, sx.PASO_GRADOS)
     lats = np.arange(sx.NORTE - sx.PASO_GRADOS / 2, sx.SUR, -sx.PASO_GRADOS)
     LON, LAT = np.meshgrid(lons, lats)
@@ -189,7 +190,7 @@ def leer_temperatura(ruta_nc):
         ix = np.where((x_arr >= xt.min()) & (x_arr <= xt.max()))[0]
         iy = np.where((y_arr >= yt.min()) & (y_arr <= yt.max()))[0]
         if len(ix) < 2 or len(iy) < 2:
-            raise RuntimeError("El archivo no cubre la ventana de Piura.")
+            raise RuntimeError("El archivo no cubre la ventana del radar.")
         i0, i1 = max(ix.min() - 3, 0), min(ix.max() + 4, len(x_arr))
         j0, j1 = max(iy.min() - 3, 0), min(iy.max() + 4, len(y_arr))
         cmi = np.ma.filled(ds["CMI"][j0:j1, i0:i1].astype(np.float32), np.nan)
@@ -228,10 +229,10 @@ def calcular_dato(temp_c, dbz):
     lats = sx.NORTE - (np.arange(n_lat) + 0.5) * sx.PASO_GRADOS
     LON, LAT = np.meshgrid(lons, lats)
 
-    # Dentro del círculo de 250 km del radar
+    # Dentro del círculo del radar
     dist_km = np.hypot((LON - rx.RADAR_LON) * 111.19 * math.cos(math.radians(rx.RADAR_LAT)),
                        (LAT - rx.RADAR_LAT) * 111.19)
-    dentro = dist_km <= 250.0
+    dentro = dist_km <= ACTUAL.alcance_km
 
     # Lluvia (máximo en una ventana 3x3 del radar) muestreada en cada celda del satélite
     d = np.nan_to_num(dbz, nan=0.0)

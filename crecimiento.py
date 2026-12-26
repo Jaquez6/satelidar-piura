@@ -9,11 +9,13 @@ import math
 
 import numpy as np
 
-KM = 250 / 482 * 4                            # km por celda, como en movimiento.py
+from radares import ACTUAL
+
+KM = ACTUAL.alcance_km / ACTUAL.radio_px * 4  # km por celda, como en movimiento.py
 SUBE_30, SUBE_15 = 1.3, 1.1                   # área frente a la de hace 30 y 15 minutos
 NO_BAJA = 0.97                                # frente al cuadro anterior: si se achica, la señal se quita
 LADOS, PARTE = 3, 0.12                        # lados con al menos 12 % de lo que creció
-KM_BORDE, MAX_BORDE = 238, 0.25               # lluvia que entra por el límite del radar (250 km) no es crecimiento
+KM_BORDE, MAX_BORDE = ACTUAL.alcance_km - 12, 0.25      # lluvia que entra por el límite del radar no es crecimiento
 SEGUIDOS = 2                                  # cuadros seguidos que debe cumplirse
 KM2_DE_DIA, KM2_DE_NOCHE = 130, 350           # tamaño mínimo: de 10 a. m. a medianoche, y de medianoche a 10 a. m.
 

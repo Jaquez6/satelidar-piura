@@ -1,7 +1,7 @@
 """
 Arma la imagen que sale al compartir el enlace (WhatsApp, Facebook, etc.): datos/previa.jpg
 
-Junta el último cuadro de radar y satélite, acercado a Piura, con el logo, el nombre y la
+Junta el último cuadro de radar y satélite, acercado a la ciudad principal, con el logo, el nombre y la
 fecha y hora. La hora va grande a propósito: en un chat la imagen queda fija aunque pase el tiempo.
 """
 import io
@@ -12,17 +12,15 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import paquetes
+from radares import ACTUAL
 
 RAIZ = Path(__file__).parent
 ANCHO, ALTO = 1200, 630                       # medida que usan WhatsApp y Facebook
-OESTE, NORTE, PX_GRADO = -82.55, -4.02, 330   # esquina de arriba a la izquierda y acercamiento
+OESTE, NORTE, PX_GRADO = ACTUAL.previa         # esquina de arriba a la izquierda y acercamiento
 LIMA = timezone(timedelta(hours=-5))
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"]
-CIUDADES = [("Piura", -5.1945, -80.6328, "d"), ("Sullana", -4.9039, -80.6853, "d"),
-            ("Talara", -4.5772, -81.2719, "d"), ("Paita", -5.0892, -81.1144, "i"),
-            ("Sechura", -5.5569, -80.8222, "d"), ("Chulucanas", -5.0956, -80.1625, "d"),
-            ("Ayabaca", -4.6403, -79.7153, "d"), ("Huancabamba", -5.2383, -79.4506, "d")]
+CIUDADES = ACTUAL.previa_ciudades
 
 
 def _letra(tam):
@@ -69,7 +67,7 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
 
     for nombre, lat, lon, lado in CIUDADES:
         x, y = _punto(lat, lon)
-        letra = _letra(30 if nombre in ("Piura", "Sullana") else 22)
+        letra = _letra(30 if nombre in ACTUAL.previa_grandes else 22)
         d.ellipse((x - 5, y - 5, x + 5, y + 5), fill="white", outline=(11, 15, 20), width=2)
         d.text((x + (11 if lado == "d" else -11), y), nombre, font=letra, fill="white",
                anchor="lm" if lado == "d" else "rm", stroke_width=3, stroke_fill=(11, 15, 20))

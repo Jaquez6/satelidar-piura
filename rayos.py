@@ -2,7 +2,7 @@
 Rayos reales de GOES-19 (sensor GLM) -> datos/rayos.js
 
 GLM publica un archivo cada 20 segundos con los destellos de todo el disco. Aquí se bajan
-solo los que faltan desde la última vez, se recorta la ventana de Piura y se guarda la lista.
+solo los que faltan desde la última vez, se recorta la ventana del radar y se guarda la lista.
 
 Cada rayo es: [hora (segundos Unix, UTC), lat, lon, brillo (fJ), duración (ms), extensión (km²)]
 
@@ -69,7 +69,7 @@ def _real(ds, nombre):
 
 
 def leer(contenido):
-    """Bytes de un archivo GLM -> lista de rayos dentro de la ventana de Piura."""
+    """Bytes de un archivo GLM -> lista de rayos dentro de la ventana del radar."""
     with Dataset("glm.nc", memory=contenido) as ds:
         lat = np.ma.filled(ds["flash_lat"][:], np.nan)
         lon = np.ma.filled(ds["flash_lon"][:], np.nan)

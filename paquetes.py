@@ -36,7 +36,7 @@ def _leer_js(ruta):
 
 
 def _modo(nombre):
-    if nombre.startswith("datos/radar/"):
+    if nombre.startswith(r2_sync.PREFIJO + "radar/"):
         return "lluvia"
     return "gris" if nombre.endswith("_sat_gris.png") else "senamhi" if nombre.endswith("_sat_senamhi.png") else "azul"
 
@@ -66,7 +66,7 @@ def _contenidos(archivos, datos):
     s3 = r2_sync._cliente() if r2_sync.configurado() else None
 
     def leer(nombre):                                   # nombre: "datos/radar/..."
-        f = datos / nombre[len("datos/"):]
+        f = datos / nombre[len(r2_sync.PREFIJO):]
         if f.exists() and f.stat().st_size:
             crudo = f.read_bytes()
         elif s3:
@@ -109,7 +109,7 @@ def actualizar(datos, log=print):
         if hora == primera:                                      # la hora más vieja solo pierde cuadros:
             previo = [e for e in existentes if e.startswith(f"{tipo}-{hora}-e{pc.ESTILO}")]
             nombre = previo[0] if previo else nombre             # sirve el paquete que ya estaba
-        indice[tipo][hora] = "datos/paq/" + nombre
+        indice[tipo][hora] = r2_sync.PREFIJO + "paq/" + nombre
         if nombre not in existentes:
             faltan[nombre] = lista
 

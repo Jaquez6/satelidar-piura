@@ -14,6 +14,7 @@ import math
 import numpy as np
 
 import movimiento as mv
+from radares import ACTUAL
 
 BLOQUE = 12                                   # celdas (unos 25 km). Cada zona mide 2 x 2 bloques y se corre de bloque en bloque
 LADO = (mv.N + 2 * mv.MARGEN) // BLOQUE       # bloques por lado
@@ -22,9 +23,9 @@ MIN_BORDE = 3                                 # celdas de borde para que valga l
 MIN_LLUVIA = 40                               # celdas de lluvia que debe tener la zona
 MAX_ERROR = 0.45                              # diferencia aceptada entre los cuadros, frente a la lluvia de la zona
 GANA = 0.2                                    # cuánto debe bajar el error frente a suponerla quieta
-KMH_POR_RUMBO = [None, 15, 15, 10, 10, 10, 15, None]      # E, SE, S, SO, O, NO, N, NE: avance mínimo. None = no se muestra
+KMH_POR_RUMBO = ACTUAL.kmh_por_rumbo          # E, SE, S, SO, O, NO, N, NE: avance mínimo. None = no se muestra
 KMH_SIGUE, GIRO_SIGUE = 7, 45                 # para no parpadear: con esto le basta a la que ya se mostraba
-KM_BORDE = 225                                # más lejos, la lluvia entra y sale por el límite del radar
+KM_BORDE = ACTUAL.alcance_km - 25             # más lejos, la lluvia entra y sale por el límite del radar
 VEL = np.array(sorted(mv.VELOCIDADES.tolist(), key=lambda v: math.hypot(*v)), np.float32)      # si empatan, gana la más lenta
 
 

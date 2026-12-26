@@ -36,9 +36,10 @@ import numpy as np
 from netCDF4 import Dataset
 from PIL import Image
 
-# --- Ventana de Piura: la misma que cubre el radar (círculo de 250 km) -------
-OESTE, ESTE = -82.9373, -78.4411
-SUR, NORTE = -7.4152, -2.9190
+from radares import ACTUAL
+
+# --- Ventana: la misma que cubre el radar (radares.py) ------------------------
+OESTE, ESTE, SUR, NORTE = ACTUAL.ventana
 PASO_GRADOS = 0.01          # ~1.1 km por píxel de salida (el satélite es de 2 km)
 
 BUCKET = "noaa-goes19"
@@ -175,7 +176,7 @@ def procesar(ruta_nc, solo_frio=None):
         ix = np.where((x_arr >= xt.min()) & (x_arr <= xt.max()))[0]
         iy = np.where((y_arr >= yt.min()) & (y_arr <= yt.max()))[0]
         if len(ix) < 2 or len(iy) < 2:
-            raise RuntimeError("El archivo no cubre la ventana de Piura.")
+            raise RuntimeError("El archivo no cubre la ventana del radar.")
         i0, i1 = max(ix.min() - 3, 0), min(ix.max() + 4, len(x_arr))
         j0, j1 = max(iy.min() - 3, 0), min(iy.max() + 4, len(y_arr))
 

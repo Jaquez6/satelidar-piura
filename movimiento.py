@@ -13,11 +13,14 @@ import numpy as np
 from PIL import Image
 
 import crecimiento
+import radar_extract as rx
 from procesar_cuadro import clases_de, maximo_3x3
+from radares import ACTUAL
 
-LADO_PNG, PASO = 964, 4
-N = LADO_PNG // PASO                          # malla de 241 x 241
-KM = 250 / 482 * PASO                         # km por celda
+PASO = 4                                      # puntos de la imagen por celda
+N = rx.LADO // PASO                           # malla de 241 x 241 en Piura
+LADO_PNG = N * PASO
+KM = ACTUAL.alcance_km / ACTUAL.radio_px * PASO      # km por celda
 MIN_CELDAS_QUIETA, MAX_KMH_QUIETA = 80, 6     # casi quieta: solo manchas grandes (unos 350 km²)
 ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se compara
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
