@@ -87,7 +87,6 @@ const ESTACIONES = [
     ["472B55E0", "", "Puente Salinas Amojao", "Santa Rosa", -5.45096, -78.4894]
 ];
 const SERVICIO = "https://servicios.senamhi.gob.pe/api/station/variables/";
-const PASADA = 5;                // minutos entre pasadas
 const RELLENOS = 6, RESCATE = 10;       // gráficos por pasada: para rellenar huecos, y cuando el servicio no responde
 const SIN_SERVICIO = 3;          // fallas seguidas del servicio (15 min) para pasar a los gráficos
 const CLAVE = "datos/lluvia.json", HORAS = 96, HORAS_T = 30, MAX_MM = 200;      // más de 200 mm en una hora no es creíble
@@ -223,7 +222,7 @@ export async function actualizar(env, ahora = Date.now()) {
   }
   for (const e of estaciones) e.t = resumenT(e.h, desdeT);
 
-  const oficial = Math.floor(minuto % 60 / PASADA) === 10 ? await traerOficial(previo.oficial, ESTACIONES, ahora, UA) : previo.oficial || {};      // una vez por hora
+  const oficial = await traerOficial(previo.oficial, ESTACIONES, ahora, UA);      // decide sola cuándo consultar
   // "lectura": [consultas, fallas] de esta pasada, para los avisos del vigilante
   const lectura = rescate ? [porAbrir.length || 1, porAbrir.length ? fallos : 1] : [1, sinServicio ? 1 : 0];
   const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.lectura, o.sinServicio, o.estaciones]);

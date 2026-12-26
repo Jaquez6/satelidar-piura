@@ -10,9 +10,10 @@ export async function traerOficial(previo, estaciones, ahora, agente) {
   const oficial = { ...previo };
   const hora = Math.floor(ahora / 3600000), cierre = Math.floor((hora - 12) / 24) * 24 + 12;   // últimas 7 a. m. (12 UTC)
   for (const h of Object.keys(oficial)) if (cierre - h >= DIAS * 24) delete oficial[h];
-  // Si falta, se intenta cada hora; si ya está, se repasa hasta mediodía y a las 6 p. m. por si agregan o corrigen
-  const pasadas = hora - cierre;
-  if (oficial[cierre] && pasadas > 5 && pasadas !== 11) return oficial;
+  // Se llama cada 5 minutos. De 7 a. m. a mediodía, que es cuando sale y se completa, consulta cada 10; después, una vez por hora:
+  // hasta las 6 p. m. si ya está, por si corrigen algo, y sin parar si todavía falta
+  const pasadas = hora - cierre, turno = Math.floor(ahora / 300000) % 12;
+  if (pasadas < 5 ? turno % 2 : turno !== 10 || (oficial[cierre] && pasadas > 11)) return oficial;
   try {
     const fecha = new Date((cierre - 24) * 3600000).toISOString().slice(0, 10);
     const r = await fetch(SERVICIO + fecha, { headers: { "User-Agent": agente }, signal: AbortSignal.timeout(20000) });
