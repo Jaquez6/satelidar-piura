@@ -23,7 +23,7 @@ ATRASOS = (10, 15, 20, 30)                    # minutos hacia atrás con que se 
 MIN_CELDAS = 12                               # manchas más chicas (unos 50 km²) no se miden
 MIN_CALCE, MAX_DIFERENCIA = 0.6, 16
 SEGUIDOS, MIN_ACUERDO, MIN_KMH = 4, 0.85, 10   # cuadros seguidos que deben coincidir, y avance mínimo
-REGLA = 5                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
+REGLA = 6                                     # subirla cuando cambie la regla: vuelve a medir lo publicado
 MARGEN = 40                                   # celdas de borde vacías: 60 km/h durante 60 min son 29
 
 _v = np.arange(-60, 61, 4)
@@ -149,7 +149,8 @@ def direcciones(serie):
 # ------------------------------------------------------------------ Para la página ---
 MAX_PUNTOS = 24                               # puntos de borde que se envían por mancha
 MAX_PUNTOS_QUIETA = 36
-MAX_PUNTOS_CRECE = 24
+MIN_PUNTOS_CRECE, MAX_PUNTOS_CRECE = 8, 56      # con menos de 8 parecen palos sueltos: no se señala
+SEPARA_LEJOS, SEPARA_CERCA = 13, 7            # en puntos de la imagen (0,5 km): con el mapa completo y de cerca
 
 
 def borde(cuadro, mancha, m):
@@ -166,34 +167,66 @@ def borde(cuadro, mancha, m):
     return np.stack([x, y], 1).ravel().tolist()
 
 
-def contorno(cuadro, mancha, antes=None):
-    """Puntos separados alrededor de toda la mancha, justo afuera. -> [x, y, x, y, ...]
-    Con antes (dónde llovía hace 30 min), solo los del borde que avanzó y con su rumbo hacia afuera, de 0 a 31:
-    [x, y, rumbo, ...]. 0 = este, 8 = sur."""
+def _hacia_afuera(cuadro, mancha, libre):
+    """Por celda de la mancha: hacia dónde hay menos lluvia (ux, uy) y si a esas distancias ya no llueve."""
     y, x = mancha
     gy = cuadro.suave[y + 1, x] - cuadro.suave[y - 1, x]
     gx = cuadro.suave[y, x + 1] - cuadro.suave[y, x - 1]
     largo = np.hypot(gx, gy)
     ok = largo > 0
-    ux, uy = -gx / np.where(ok, largo, 1), -gy / np.where(ok, largo, 1)      # hacia donde hay menos lluvia
-    for d in (1.5, 2.5, 3.5, 4.5, 5.5):
+    ux, uy = -gx / np.where(ok, largo, 1), -gy / np.where(ok, largo, 1)
+    for d in libre:
         ok &= ~cuadro.lluvia[np.rint(y + uy * d).astype(int), np.rint(x + ux * d).astype(int)]
-    maximo = MAX_PUNTOS_QUIETA if antes is None else MAX_PUNTOS_CRECE
-    if antes is not None and (ok & ~antes[y, x]).sum() >= 8:
+    return ux, uy, ok
+
+
+def borde_que_crecio(cuadro, mancha, antes, png):
+    """Puntos pegados al borde por donde avanzó la mancha desde antes (dónde llovía hace 30 min), con su rumbo hacia afuera.
+    -> [cuántos bastan con el mapa completo, x, y, rumbo, x, y, rumbo, ...], o vacío si son pocos.
+    x, y en puntos de la imagen (964 x 964). rumbo de 0 a 31: 0 = este, 8 = sur. Van ordenados para que los
+    primeros ya queden repartidos por todo el borde."""
+    y, x = mancha
+    ux, uy, ok = _hacia_afuera(cuadro, mancha, (1.5, 2.5))
+    if (ok & ~antes[y, x]).sum() >= MIN_PUNTOS_CRECE:
         ok &= ~antes[y, x]
+    if not ok.any():
+        return []
+    ux, uy = ux[ok], uy[ok]
+    px, py = ((q[ok] - MARGEN) * PASO + (PASO - 1) / 2 for q in (x, y))
+    llueve = clases_de(Image.open(io.BytesIO(png)).convert("RGBA")) > 0
+    paso = np.arange(3 * PASO)[:, None]                 # se sale de la lluvia paso a paso, en la imagen fina
+    fx, fy = (np.clip(np.rint(p + u * paso).astype(int), 0, LADO_PNG - 1) for p, u in ((px, ux), (py, uy)))
+    ultimo = np.where(llueve[fy, fx], paso, 0).max(0) + 1
+    p = np.rint(np.stack([px + ux * ultimo, py + uy * ultimo], 1)).astype(int)
+    rumbo = np.rint(np.arctan2(uy, ux) / math.pi * 16).astype(int) % 32
+    # El siguiente es siempre el más lejano de los ya elegidos
+    orden, lejos, bastan = [0], np.hypot(*(p - p[0]).T), 0
+    while len(orden) < MAX_PUNTOS_CRECE and lejos.max() >= SEPARA_CERCA:
+        k = int(lejos.argmax())
+        if lejos[k] < SEPARA_LEJOS and not bastan:
+            bastan = len(orden)
+        orden.append(k)
+        lejos = np.minimum(lejos, np.hypot(*(p - p[k]).T))
+    if len(orden) < MIN_PUNTOS_CRECE:
+        return []
+    return [max(bastan or len(orden), MIN_PUNTOS_CRECE)] + [int(v) for k in orden for v in (*p[k], rumbo[k])]
+
+
+def contorno(cuadro, mancha):
+    """Puntos separados alrededor de toda la mancha, justo afuera. -> [x, y, x, y, ...]"""
+    y, x = mancha
+    ux, uy, ok = _hacia_afuera(cuadro, mancha, (1.5, 2.5, 3.5, 4.5, 5.5))
     puntos = np.stack([np.rint(x + ux * 1.5), np.rint(y + uy * 1.5)], 1)[ok].astype(int) - MARGEN
-    if antes is not None:
-        puntos = np.column_stack([puntos, np.rint(np.arctan2(uy, ux)[ok] / math.pi * 16).astype(int) % 32])
-    puntos = puntos[((puntos[:, :2] >= 0) & (puntos[:, :2] < N)).all(1)]
+    puntos = puntos[((puntos >= 0) & (puntos < N)).all(1)]
     separa = 4
     while True:
         elegidos = []
         for p in puntos:
             if all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 >= separa ** 2 for q in elegidos):
                 elegidos.append(p)
-                if len(elegidos) > maximo:
+                if len(elegidos) > MAX_PUNTOS_QUIETA:
                     break
-        if len(elegidos) <= maximo:
+        if len(elegidos) <= MAX_PUNTOS_QUIETA:
             return [int(v) for p in elegidos for v in p]
         separa += 1
 
@@ -208,7 +241,7 @@ def actualizar(datos, log=print):
     previo = previo if previo.get("regla") == REGLA else {}
     hechos = {k: v for k, v in previo.items() if k in cuadros}
     quietas = {k: v for k, v in previo.get("quietas", {}).items() if k in cuadros}      # aparte: contorno de cada una
-    crecen = {k: v for k, v in previo.get("crecen", {}).items() if k in cuadros}      # borde que avanzó, con su rumbo
+    crecen = {k: v for k, v in previo.get("crecio", {}).items() if k in cuadros}      # borde que avanzó, con su rumbo
     horas = {datetime.fromisoformat(k): k for k in cuadros}
 
     def cercano(t):                           # el cuadro a 3 minutos o menos
@@ -246,7 +279,7 @@ def actualizar(datos, log=print):
         for mancha, _, d, quieta in direcciones([medidas[h] for h in serie]):
             # Una sola señal por mancha: manda el rumbo; después, si creció; al final, si está casi quieta
             if not d and int(mapa(t).nro[mancha[0][0], mancha[1][0]]) in crecieron:
-                puntos = contorno(listos[t], mancha, listos[hace(t, 30)].lluvia)
+                puntos = borde_que_crecio(listos[t], mancha, listos[hace(t, 30)].lluvia, png[cuadros[horas[t]]])
                 if puntos:
                     crecen.setdefault(horas[t], []).append(puntos)
                     continue
@@ -255,6 +288,6 @@ def actualizar(datos, log=print):
             puntos = borde(listos[t], mancha, d) if d else []
             if puntos:
                 hechos[horas[t]].append([round(d["vx"]), round(d["vy"]), puntos])
-    hechos.update(regla=REGLA, quietas=quietas, crecen=crecen)
+    hechos.update(regla=REGLA, quietas=quietas, crecio=crecen)
     ruta.write_text("window.MOVIMIENTO = " + json.dumps(hechos, separators=(",", ":")) + ";\n", encoding="utf-8")
     log(f"Movimiento: {len(faltan)} cuadros medidos.")

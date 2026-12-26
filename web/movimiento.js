@@ -3,18 +3,19 @@
    con vx al este y vy al sur en km/h, y los puntos en una malla de 241 x 241 sobre la imagen del radar.
    Más larga y más veloz = la lluvia fue más rápido. No es un pronóstico.
    MOVIMIENTO.quietas = { radar_utc: [[x, y, ...], ...] }: contorno de las manchas que casi no se mueven; ahí van puntos que laten.
-   MOVIMIENTO.crecen = { radar_utc: [[x, y, rumbo, ...], ...] }: borde de las manchas que crecieron en los últimos 30 minutos sin
-   rumbo claro; ahí van estelas cortas hacia afuera. rumbo: de 0 a 31, 0 = este, 8 = sur. */
+   MOVIMIENTO.crecio = { radar_utc: [[cuántos, x, y, rumbo, ...], ...] }: borde de las manchas que crecieron en los últimos 30
+   minutos sin rumbo claro; ahí van estelas cortas hacia afuera, pegadas a la lluvia. x, y en puntos de la imagen (964 x 964);
+   rumbo de 0 a 31, 0 = este, 8 = sur. Con el mapa completo bastan los primeros "cuántos". */
 window.Movimiento = (function () {
   "use strict";
   const MALLA = 241, VIDA = 2700, PAUSA = 45;       // cada estela dura 2,7 s; unos 20 dibujos por segundo
   const MAX_MANCHA = 30, MAX_TOTAL = 90, LATIDO = 4000;
   // [desde km/h, largo en px, avance en px por segundo, nombre, rango]
   const TRAMOS = [[0, 7, 5.5, "Lenta", "10 a 15 km/h"], [15, 14, 9.5, "Media", "15 a 30 km/h"], [30, 22, 14.5, "Rápida", "más de 30 km/h"]];
-  const CRECE = [0, 5, 2.6], MAX_CRECE = 40;        // estelas cortas de la lluvia que creció: largo y avance, como en TRAMOS
+  const FINA = 964, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   const lienzos = [];
-  let P = null, ver = true, animando = false, estelas = [], puntos = [], activo = -1, reloj = 0, espera = 0;
+  let P = null, ver = true, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;
 
   const tramo = v => TRAMOS.filter(t => v >= t[0]).pop();
 
@@ -32,11 +33,15 @@ window.Movimiento = (function () {
     linea("225,244,255", alfa, grosor);
   }
 
-  // La lluvia que creció: rayita de un solo tono. Se distingue de las estelas de rumbo y cuesta menos dibujarla (sin degradado)
-  function rayita(ctx, x, y, ux, uy, largo, alfa, grosor) {
-    ctx.beginPath(); ctx.moveTo(x - ux * largo, y - uy * largo); ctx.lineTo(x, y); ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(8,12,18," + alfa * .7 + ")"; ctx.lineWidth = grosor + 2; ctx.stroke();
-    ctx.strokeStyle = "rgba(225,244,255," + alfa + ")"; ctx.lineWidth = grosor; ctx.stroke();
+  // Estela corta de la lluvia que creció: toma color enseguida, para que se vea de qué parte del borde sale
+  function trazarCorta(ctx, x, y, ux, uy, largo, alfa) {
+    const x0 = x - ux * largo, y0 = y - uy * largo;
+    [["8,12,18", .75, 4.2], ["225,244,255", 1, 2]].forEach(([color, a, ancho]) => {
+      const g = ctx.createLinearGradient(x0, y0, x, y);
+      [[0, .1], [.35, .7], [1, 1]].forEach(([d, b]) => g.addColorStop(d, "rgba(" + color + "," + alfa * a * b + ")"));
+      ctx.strokeStyle = g; ctx.lineWidth = ancho; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
+    });
   }
 
   function punto(ctx, x, y, r, alfa) {
@@ -52,24 +57,26 @@ window.Movimiento = (function () {
   }
 
   const quietasDe = c => ((window.MOVIMIENTO || {}).quietas || {})[c.radar_utc] || [];
-  // Borde de cada mancha que creció: [x, y, hacia dónde (ux, uy)] por punto
-  const crecenDe = c => (((window.MOVIMIENTO || {}).crecen || {})[c.radar_utc] || []).map(p => {
-    const r = [];
-    for (let i = 0; i < p.length; i += 3) { const a = p[i + 2] * Math.PI / 16; r.push([p[i], p[i + 1], Math.cos(a), Math.sin(a)]); }
+  // Borde de cada mancha que creció: por punto, [lat, lon, hacia dónde (ux, uy)]. Con el mapa completo, menos puntos
+  const crecioDe = (c, acerc) => (((window.MOVIMIENTO || {}).crecio || {})[c.radar_utc] || []).map(p => {
+    const l = c.radar_limites, r = [], n = acerc < 1 ? p[0] : (p.length - 1) / 3;
+    for (let i = 1; l && r.length < n; i += 3) {
+      const a = p[i + 2] * Math.PI / 16;
+      r.push([l.norte - (p[i + 1] + .5) / FINA * (l.norte - l.sur), l.oeste + (p[i] + .5) / FINA * (l.este - l.oeste), Math.cos(a), Math.sin(a)]);
+    }
     return r;
   });
+  // Su largo casi no crece al acercarse (8 a 15 px), para que sigan pegadas a la lluvia. e: de 0 (nace) a 1 (se apaga)
+  const largoCrece = acerc => Math.min(15, 8 + 3.5 * Math.max(0, acerc));
+  const alfaCrece = e => Math.min(1, Math.sin(Math.PI * e) * 2);
+  const puntaCrece = (largo, e) => largo * (e * .3 + Math.min(1, .35 + e * 1.6));
   const lugar = (l, x, y) => [l.norte - (y + .5) / MALLA * (l.norte - l.sur), l.oeste + (x + .5) / MALLA * (l.este - l.oeste)];
 
   function preparar(c) {                            // las estelas y puntos de este cuadro, en latitud y longitud
     const l = c.radar_limites, manchas = (window.MOVIMIENTO || {})[c.radar_utc] || [];
-    estelas = []; puntos = [];
+    estelas = []; puntos = []; bordes = null; cuadro = c;
     if (!l) return;
     for (const p of quietasDe(c)) for (let i = 0; i < p.length; i += 2) puntos.push({ q: L.latLng(lugar(l, p[i], p[i + 1])), fase: i / 2 * .618 % 1 });
-    const crecen = crecenDe(c).flat(), salto = Math.max(1, crecen.length / MAX_CRECE);      // si son muchas, una de cada tantas
-    for (let i = 0; i < crecen.length; i += salto) {
-      const [x, y, ux, uy] = crecen[Math.floor(i)];
-      estelas.push({ p: [x, y], l, ux, uy, largo: CRECE[1], avance: CRECE[2], fase: Math.random(), vuelta: -1, orden: 0, hay: false, lat: 0, lon: 0, crece: true });
-    }
     for (const [vx, vy, p] of manchas) {
       const v = Math.hypot(vx, vy), t = tramo(v), n = Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)));
       if (!v || !p.length) continue;
@@ -79,9 +86,7 @@ window.Movimiento = (function () {
   }
   // Nace justo delante de un punto del borde, al azar entre los que se están viendo
   function nacer(s, map, z, corrido) {
-    const d = s.crece ? -.5 : 1;                    // las cortas salen pegadas al borde y siempre del mismo punto
-    if (s.crece) corrido = 0;
-    const donde = i => [s.l.norte - (s.p[i + 1] + .5 + s.uy * d) / MALLA * (s.l.norte - s.l.sur), s.l.oeste + (s.p[i] + .5 + s.ux * d) / MALLA * (s.l.este - s.l.oeste)];
+    const donde = i => [s.l.norte - (s.p[i + 1] + .5 + s.uy) / MALLA * (s.l.norte - s.l.sur), s.l.oeste + (s.p[i] + .5 + s.ux) / MALLA * (s.l.este - s.l.oeste)];
     const vistos = [];
     for (let i = 0; i < s.p.length; i += 2) {
       const q = donde(i), c = map.latLngToContainerPoint(q);
@@ -108,9 +113,10 @@ window.Movimiento = (function () {
         salida.push([q[0] + ux * a, q[1] + uy * a, ux, uy, t[1] * f]);
       }
     }
-    for (const [x, y, ux, uy] of crecenDe(c).flat()) {
-      const q = pos(...lugar(l, x - ux * .5, y - uy * .5)), a = CRECE[1] * f;
-      if (q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3]) salida.push([q[0] + ux * a * 1.3, q[1] + uy * a * 1.3, ux, uy, a, 1]);      // el sexto dato: creció
+    const corto = largoCrece(pos.acerc);
+    for (const [lat, lon, ux, uy] of crecioDe(c, pos.acerc).flat()) {
+      const q = pos(lat, lon);
+      if (q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3]) salida.push([q[0] + ux * corto, q[1] + uy * corto, ux, uy, corto, 1]);      // el sexto dato: creció
     }
     for (const p of quietasDe(c)) for (let i = 0; i < p.length; i += 2) {
       const q = pos(...lugar(l, p[i], p[i + 1]));
@@ -120,7 +126,7 @@ window.Movimiento = (function () {
   }
   function dibujarEnImagen(ctx, lista, acerc) {
     ctx.fillStyle = "#e1f4ff";
-    lista.forEach(s => s.length === 6 ? rayita(ctx, s[0], s[1], s[2], s[3], s[4], 1, Math.min(2.6, 1.6 + .4 * acerc)) : s.length > 2 ? trazar(ctx, s[0], s[1], s[2], s[3], s[4], 1, Math.min(2.8, 1.5 + .6 * acerc), 1)
+    lista.forEach(s => s.length === 6 ? trazarCorta(ctx, s[0], s[1], s[2], s[3], s[4], 1) : s.length > 2 ? trazar(ctx, s[0], s[1], s[2], s[3], s[4], 1, Math.min(2.8, 1.5 + .6 * acerc), 1)
       : punto(ctx, s[0], s[1], Math.min(2.6, 1.6 + .4 * acerc), .9));
     ctx.globalAlpha = 1;
   }
@@ -148,15 +154,15 @@ window.Movimiento = (function () {
         }
         if (bordes.length) g.push({ bordes, ux, uy, t, n: Math.min(MAX_MANCHA, Math.max(4, Math.round(p.length * .6)), bordes.length * 3) });
       }
-      if (l) for (const p of crecenDe(c)) {
-        const bordes = p.map(([x, y, ux, uy]) => [...pos(...lugar(l, x - ux * .5, y - uy * .5)), ux, uy]).filter(dentro);
-        if (bordes.length) g.push({ bordes, t: CRECE, n: bordes.length * 1.3 });
+      for (const p of crecioDe(c, pos.acerc)) {
+        const orillas = p.map(([lat, lon, ux, uy]) => [...pos(lat, lon), ux, uy]).filter(dentro);
+        if (orillas.length) g.push({ bordes: orillas, crece: true, n: orillas.length * 1.2 });
       }
       if (l) for (const p of quietasDe(c)) for (let i = 0; i < p.length; i += 2) { const q = pos(...lugar(l, p[i], p[i + 1])); if (dentro(q)) fijos.push(q); }
       const suma = g.reduce((a, m) => a + m.n, 0), k = Math.min(1, MAX_TOTAL / (suma || 1));
       cuna.set(c, { g: g.map(m => ({ ...m, n: m.n * k })), fijos });
     });
-    const todas = [...cuna.values()], texto = textoPie(todas.some(m => m.g.some(g => g.t !== CRECE)), todas.some(m => m.fijos.length), todas.some(m => m.g.some(g => g.t === CRECE)));
+    const todas = [...cuna.values()], texto = textoPie(todas.some(m => m.g.some(g => !g.crece)), todas.some(m => m.fijos.length), todas.some(m => m.g.some(g => g.crece)));
     if (!texto) return null;
     const vivas = [], al = a => a[Math.floor(Math.random() * a.length)], corrido = 600 / MALLA * f * .5;
     let antes = null;
@@ -164,7 +170,8 @@ window.Movimiento = (function () {
       const cuantas = n => { const x = n * s / DURA; return Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); }, m = cuna.get(c);
       m.g.forEach(g => { for (let i = cuantas(g.n); i > 0; i--) {
         const q = al(g.bordes), r = () => (Math.random() - .5) * corrido;
-        vivas.push({ x: q[0] + r(), y: q[1] + r(), ux: q[2] ?? g.ux, uy: q[3] ?? g.uy, largo: g.t[1] * f, avance: g.t[2] * f, edad: edad(), crece: g.t === CRECE });
+        if (g.crece) { vivas.push({ x: q[0], y: q[1], ux: q[2], uy: q[3], largo: largoCrece(pos.acerc), edad: edad(), crece: true }); continue; }
+        vivas.push({ x: q[0] + r(), y: q[1] + r(), ux: g.ux, uy: g.uy, largo: g.t[1] * f, avance: g.t[2] * f, edad: edad() });
       } });
       for (let i = cuantas(m.fijos.length * .8); i > 0; i--) { const q = al(m.fijos); vivas.push({ x: q[0], y: q[1], largo: 0, edad: edad() }); }
     };
@@ -180,7 +187,7 @@ window.Movimiento = (function () {
           const e = q.edad / DURA, alfa = Math.min(1, Math.sin(Math.PI * e) * 1.4);
           if (!q.largo) return punto(ctx, q.x, q.y, Math.min(2.6, 1.6 + .4 * pos.acerc), alfa * .9);
           ctx.globalAlpha = 1;
-          if (q.crece) { const r = q.avance * q.edad + q.largo; return rayita(ctx, q.x + q.ux * r, q.y + q.uy * r, q.ux, q.uy, q.largo, alfa, grosor); }
+          if (q.crece) { const r = puntaCrece(q.largo, e); return trazarCorta(ctx, q.x + q.ux * r, q.y + q.uy * r, q.ux, q.uy, q.largo * Math.min(1, .35 + e * 1.6), alfaCrece(e)); }
           const a = q.avance * q.edad;              // crece al nacer y avanza un poco más rápido que la lluvia
           trazar(ctx, q.x + q.ux * (a + q.largo * .5), q.y + q.uy * (a + q.largo * .5), q.ux, q.uy, q.largo * Math.min(1, .4 + e * 2.5), alfa, grosor, .8);
         });
@@ -188,10 +195,38 @@ window.Movimiento = (function () {
       } };
   }
 
+  // Las estelas cortas de lo que creció. Se dibuja una sola vez en un sello y se repite girada: con degradado propio pesaban el doble
+  let sello = null;
+  const hayCrecio = () => !!(cuadro && ((window.MOVIMIENTO || {}).crecio || {})[cuadro.radar_utc]);
+  function pintarCrecio(k, z, d, acerc, ahora) {
+    const largo = largoCrece(acerc), cerca = acerc >= 1, clave = largo.toFixed(1) + "/" + d;
+    if (!sello || sello.clave !== clave) {
+      const s = document.createElement("canvas"), x = s.getContext("2d");
+      s.width = Math.ceil((largo + 6) * d); s.height = Math.ceil(6 * d); x.scale(d, d);
+      trazarCorta(x, largo + 3, 3, 1, 0, largo, 1);
+      sello = { clave, s };
+    }
+    if (!bordes || bordes.cerca !== cerca) {
+      bordes = crecioDe(cuadro, acerc).flat().map(([lat, lon, ux, uy], i) => ({ q: L.latLng(lat, lon), ux, uy, fase: i * .618 % 1 }));
+      bordes.cerca = cerca;
+    }
+    let van = 0;
+    for (const s of bordes) {
+      const q = k.map.latLngToContainerPoint(s.q);
+      if (q.x < -20 || q.y < -20 || q.x > z.x + 20 || q.y > z.y + 20) continue;
+      if (++van > MAX_CRECE) break;
+      const e = quieto.matches ? .5 : (ahora / VIDA + s.fase) % 1, tam = Math.min(1, .35 + e * 1.6), r = puntaCrece(largo, e) - largo * tam;
+      k.ctx.globalAlpha = alfaCrece(e);
+      k.ctx.setTransform(s.ux * d, s.uy * d, -s.uy * d, s.ux * d, (q.x + s.ux * r) * d, (q.y + s.uy * r) * d);
+      k.ctx.drawImage(sello.s, -3 * tam, -3, (largo + 6) * tam, 6);
+    }
+    k.ctx.setTransform(d, 0, 0, d, 0, 0); k.ctx.globalAlpha = 1;
+  }
+
   function limpiar(k) { k.ctx.setTransform(1, 0, 0, 1, 0, 0); k.ctx.clearRect(0, 0, k.lienzo.width, k.lienzo.height); }
   function pintarCuadro(ahora) {
     const k = lienzos[activo];
-    if (!k || !(estelas.length || puntos.length)) return;
+    if (!k || !(estelas.length || puntos.length || hayCrecio())) return;
     const z = k.map.getSize(), d = Math.min(2, window.devicePixelRatio || 1), W = Math.round(z.x * d), H = Math.round(z.y * d);
     if (k.lienzo.width !== W || k.lienzo.height !== H) {
       k.lienzo.width = W; k.lienzo.height = H; k.lienzo.style.width = z.x + "px"; k.lienzo.style.height = z.y + "px";
@@ -208,9 +243,9 @@ window.Movimiento = (function () {
       if (!s.hay) continue;
       const q = k.map.latLngToContainerPoint([s.lat, s.lon]), a = s.avance * f * e * VIDA / 1000;
       if (q.x < -120 || q.y < -120 || q.x > z.x + 120 || q.y > z.y + 120) { s.vuelta = -1; continue; }   // quedó fuera: nace en lo que se ve
-      if (s.crece) { const r = a + s.largo * f; rayita(k.ctx, q.x + s.ux * r, q.y + s.uy * r, s.ux, s.uy, s.largo * f, Math.min(1, Math.sin(Math.PI * e) * 2), Math.max(1.6, grosor * .9)); continue; }
       trazar(k.ctx, q.x + s.ux * a, q.y + s.uy * a, s.ux, s.uy, Math.min(s.largo * f, a), Math.min(1, Math.sin(Math.PI * e) * (1 + borde)), grosor, borde);
     }
+    if (hayCrecio()) pintarCrecio(k, z, d, acerc, ahora);
     k.ctx.fillStyle = "#e1f4ff";
     const radio = Math.min(2.6, 1.4 + .4 * acerc);
     for (const s of puntos) {                       // laten despacio y sin moverse
@@ -233,9 +268,9 @@ window.Movimiento = (function () {
     lienzos.forEach(limpiar);
     const oculto = !ver || animando || !c || +document.getElementById("opRad").value === 0;
     activo = lado ? 1 : 0;                          // lado a lado: el mapa izquierdo es solo satélite
-    if (oculto) { estelas = []; puntos = []; return; }
+    if (oculto) { estelas = []; puntos = []; cuadro = null; return; }
     preparar(c);
-    if (!(estelas.length || puntos.length)) return;
+    if (!(estelas.length || puntos.length || hayCrecio())) return;
     if (quieto.matches) pintarCuadro(performance.now()); else reloj = requestAnimationFrame(seguir);
   }
   function repintar() { if (P) { const e = P.estado(); pintar(e.cuadros[e.indice], e.lado); } }
@@ -259,7 +294,7 @@ window.Movimiento = (function () {
       "Si no hay estelas ni puntos, todavía no es claro. Se ocultan al reproducir; en la imagen, el video y el GIF sí salen.</p>";
     document.getElementById("clases").after(l);
     l.querySelectorAll("canvas").forEach((q, i) => { const x = q.getContext("2d"); x.scale(2, 2);
-      if (i === TRAMOS.length) { x.fillStyle = "#ffe000"; punto(x, 18, 10, 3, 1); x.globalAlpha = 1; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, u = Math.cos(a), v = Math.sin(a); rayita(x, 18 + u * 9, 10 + v * 9, u, v, 3, 1, 1.4); } return; }
+      if (i === TRAMOS.length) { x.fillStyle = "#ffe000"; punto(x, 18, 10, 3, 1); x.globalAlpha = 1; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, u = Math.cos(a), v = Math.sin(a); trazar(x, 18 + u * 9.5, 10 + v * 9.5, u, v, 5.5, 1, 1.5); } return; }
       if (!TRAMOS[i]) { x.fillStyle = "#e1f4ff"; [[9, 7, 1], [18, 13, .5], [27, 7, .8]].forEach(p => punto(x, p[0], p[1], 1.6, p[2])); return; }
       trazar(x, 18 + TRAMOS[i][1] / 2, 10, 1, 0, TRAMOS[i][1], 1); });
   }
