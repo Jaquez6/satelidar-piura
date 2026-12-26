@@ -1,0 +1,38 @@
+// Intermediario de los radares de Ica y Lima: Senamhi no responde a los servidores de GitHub, pero sí a Cloudflare.
+// Solo lee, solo estos radares, y solo con la clave (cabecera X-Clave; se guarda con: npx wrangler secret put CLAVE).
+//   /{radar}/lista                 lista de imágenes, con la misma forma que el intermediario de Piura
+//   /{radar}/imagen?f={archivo}    una imagen de esa lista
+const SERVICIO = "https://servicios.senamhi.gob.pe/api/";
+const UA = "lluvia.pe/1.0 (proyecto personal; consulta cada 5 minutos; datos de Senamhi con credito)";
+const RADARES = {
+  "ica": { consulta: "station=ICA&product=HRef_QC&level=E00p5", carpeta: "ICA/HRef/PPI/00p5", nombre: /^RadarICA_\d{8}-\d{4}_HRef_E00p5_QC\.png$/ },
+  "lima": { consulta: "station=LIM&product=HRef&level=E00p0", carpeta: "LIM/HRef/PPI/00p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E00p0\.png$/ },
+  "lima-2": { consulta: "station=LIM&product=HRef&level=E02p0", carpeta: "LIM/HRef/PPI/02p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E02p0\.png$/ },
+};
+const error = (texto, codigo) => new Response(texto, { status: codigo });
+const pedir = ruta => fetch(SERVICIO + ruta, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(25000) });
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "GET") return error("Método no permitido", 405);
+    if (!env.CLAVE || request.headers.get("X-Clave") !== env.CLAVE) return error("Sin permiso", 403);
+    const url = new URL(request.url), [, id, accion, ...resto] = url.pathname.split("/");
+    const radar = Object.hasOwn(RADARES, id) && !resto.length ? RADARES[id] : null;
+    try {
+      if (radar && accion === "lista") {
+        const r = await pedir("meteorology/radars/images?" + radar.consulta);
+        if (!r.ok) return error("Senamhi respondió " + r.status, 502);
+        const { data } = await r.json();
+        const urls = (data || []).map(x => x.url).filter(u => radar.nombre.test(u.split("/").pop()));
+        return Response.json({ status: "OK", data: { images: { urls } } });
+      }
+      const archivo = url.searchParams.get("f") || "";
+      if (radar && accion === "imagen" && radar.nombre.test(archivo)) {
+        const r = await pedir("remote-sensing/sat/radar/" + radar.carpeta + "/" + archivo);
+        if (!r.ok) return error("Senamhi respondió " + r.status, 502);
+        return new Response(r.body, { headers: { "Content-Type": "image/png" } });
+      }
+    } catch (e) { return error("Senamhi no respondió: " + e.message, 502); }
+    return error("No encontrado", 404);
+  },
+};

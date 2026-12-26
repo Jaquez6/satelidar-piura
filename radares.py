@@ -2,7 +2,8 @@
 Lo propio de cada radar: dónde está, cómo viene su imagen, qué recorte del satélite le toca y dónde se guarda.
 El resto del código no nombra ningún radar: agregar uno debería ser agregar datos aquí.
 
-Cada proceso trabaja con un solo radar, el de la variable de entorno RADAR ("piura" si no se indica).
+Cada proceso trabaja con un solo radar, el de la variable de entorno RADAR ("piura" si no se indica). todos.py los lanza.
+Medidas de Ica y Lima: tomadas el 26-dic-2026 de sus imágenes (borde del alcance y marcas de grados).
 """
 import os
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ class Radar:
     producto: str
     nivel: str
     sufijo: str
-    ciclo: int                    # segundos entre cuadros
+    ciclo: int                    # segundos entre cuadros. 0 = irregular: no se espera al que toca
     demora: int                   # segundos desde la hora del cuadro hasta que Senamhi lo publica
     # --- Ubicación, y geometría de la imagen en píxeles
     lat: float
@@ -26,7 +27,8 @@ class Radar:
     tamano: tuple                 # (ancho, alto)
     centro: tuple                 # (x, y) del radar
     px_por_grado: float           # mapa plano: mismo valor en lon y lat
-    radio_px: float               # el alcance, en píxeles
+    radios: tuple                 # el alcance en píxeles, a lo ancho y a lo alto: lejos del ecuador se ve como un óvalo
+    medio: float                  # medio lado del recorte cuadrado que se usa; el lado debe ser múltiplo de 4
     excluir: tuple                # (x0, y0, x1, y1): textos y logos cuyos colores se confunden con la lluvia
     # --- Recorte del satélite y de los rayos (oeste, este, sur, norte)
     ventana: tuple
@@ -34,9 +36,16 @@ class Radar:
     datos: str
     guardado: str
     copia_pintada: bool           # guardar además cada imagen suelta ya coloreada (repite lo que hay en dbz/ e historial/)
+    publico: bool                 # False = se guarda en silencio: sin aviso de caché
+    # --- Topes por corrida, para que ponerse al día la primera vez no choque con el límite de tiempo de todos.py
+    tope_cuadros: int
+    tope_rayos: int               # archivos de 20 segundos; 0 = sin tope
+    # --- Otros niveles que solo se archivan: (nombre en el intermediario, sufijo)
+    otros_niveles: tuple
     # --- Movimiento: avance mínimo en km/h hacia E, SE, S, SO, O, NO, N, NE. None = no se muestra
+    # Vacío = no se mide: la regla se calibró con tormentas de Piura y con cuadros cada 5 minutos exactos
     kmh_por_rumbo: tuple
-    # --- Imagen al compartir el enlace: esquina oeste y norte, píxeles por grado y ciudades (nombre, lat, lon, lado del texto)
+    # --- Imagen al compartir el enlace: esquina oeste y norte, píxeles por grado y ciudades (nombre, lat, lon, lado del texto). Vacío = no se arma
     previa: tuple
     previa_ciudades: tuple
     previa_grandes: tuple         # las que van con letra más grande
@@ -48,7 +57,7 @@ RADARES = {r.id: r for r in (
         localidad="PIU", archivo="PIU", producto="HRef_QC", nivel="E00p5", sufijo="HRef_E00p5_QC",
         ciclo=300, demora=218,
         lat=-5.1671, lon=-80.6892, alcance_km=250,          # indicado en la propia imagen
-        tamano=(1204, 1296), centro=(564.0, 679.0), px_por_grado=214.4, radio_px=482.0,
+        tamano=(1204, 1296), centro=(564.0, 679.0), px_por_grado=214.4, radios=(482.0, 482.0), medio=482.0,
         excluir=(
             (840, 168, 1072, 275),   # logo Senamhi
             (55, 180, 290, 275),     # leyenda de regiones
@@ -57,7 +66,8 @@ RADARES = {r.id: r for r in (
             (0, 1210, 1072, 1248),   # etiquetas de longitud (83° W ... 79° W)
         ),
         ventana=(-82.9373, -78.4411, -7.4152, -2.9190),
-        datos="datos/", guardado="archivo/", copia_pintada=True,
+        datos="datos/", guardado="archivo/", copia_pintada=True, publico=True,
+        tope_cuadros=40, tope_rayos=0, otros_niveles=(),
         kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None),
         previa=(-82.55, -4.02, 330),
         previa_ciudades=(
@@ -66,6 +76,45 @@ RADARES = {r.id: r for r in (
             ("Sechura", -5.5569, -80.8222, "d"), ("Chulucanas", -5.0956, -80.1625, "d"),
             ("Ayabaca", -4.6403, -79.7153, "d"), ("Huancabamba", -5.2383, -79.4506, "d")),
         previa_grandes=("Piura", "Sullana"),
+    ),
+    Radar(
+        id="ica",
+        localidad="ICA", archivo="ICA", producto="HRef_QC", nivel="E00p5", sufijo="HRef_E00p5_QC",
+        ciclo=300, demora=218,
+        lat=-14.0490, lon=-75.7514, alcance_km=250,
+        tamano=(1237, 1296), centro=(578.34, 679.43), px_por_grado=214.1, radios=(495.5, 483.8), medio=496.0,
+        excluir=(
+            (865, 168, 1101, 275),   # logo Senamhi
+            (55, 180, 295, 275),     # leyenda de regiones
+            (55, 1085, 335, 1210),   # fecha y hora grandes
+            (0, 195, 60, 1110),      # etiquetas de latitud
+            (0, 1210, 1101, 1256),   # etiquetas de longitud
+        ),
+        ventana=(-78.0696, -73.4362, -16.3637, -11.7303),
+        datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, publico=False,
+        tope_cuadros=6, tope_rayos=240, otros_niveles=(),
+        kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
+    ),
+    # Lima es del IGP: alcance corto, sin filtrar (muestra ecos de cerros e interferencias) y con otro ritmo.
+    # El nivel de 0.0° ve más bajo hacia la costa; el de 2.0° queda menos tapado por los cerros: se guardan los dos.
+    Radar(
+        id="lima",
+        localidad="LIM", archivo="Lima", producto="HRef", nivel="E00p0", sufijo="HRef_E00p0",
+        ciclo=0, demora=0,
+        lat=-11.9639, lon=-76.5425, alcance_km=60,
+        tamano=(1226, 1296), centro=(571.90, 687.62), px_por_grado=890.3, radios=(490.6, 482.9), medio=492.0,
+        excluir=(
+            (860, 168, 1092, 275),   # logo Senamhi
+            (55, 180, 295, 275),     # leyenda de regiones
+            (55, 1085, 335, 1210),   # fecha y hora grandes
+            (0, 195, 60, 1110),      # etiquetas de latitud
+            (0, 1210, 1092, 1256),   # etiquetas de longitud
+            (900, 1110, 1092, 1185),  # logo IGP
+        ),
+        ventana=(-77.0961, -75.9909, -12.5159, -11.4106),
+        datos="datos/lima/", guardado="archivo/lima/", copia_pintada=False, publico=False,
+        tope_cuadros=6, tope_rayos=240, otros_niveles=(("lima-2", "HRef_E02p0"),),
+        kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
     ),
 )}
 

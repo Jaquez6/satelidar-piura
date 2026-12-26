@@ -35,12 +35,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import procesar_cuadro as pc
+import radar_extract as rx
 import satelite_extract as sx
 import r2_sync
 import rayos
 import movimiento
 import paquetes
-import vista_previa
 import historial
 from radares import ACTUAL
 
@@ -50,7 +50,6 @@ DATOS = SALIDA / ACTUAL.datos
 DESCARGAS = Path(os.environ.get("DESCARGAS", "descargas"))
 VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
 SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
-MAX_NUEVOS = 40        # tope de cuadros nuevos por ejecución
 MAX_DIF_SAT = timedelta(minutes=20)
 CICLO, DEMORA = ACTUAL.ciclo, ACTUAL.demora               # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
 LISTADO = 15                               # y aparece en la lista 18 a 31 s después de eso: antes de 15 no vale la pena preguntar
@@ -232,6 +231,8 @@ def lista_con_el_ultimo():
 
     Solo cuando Senamhi viene al día: si ya faltaba el cuadro anterior hay un corte, y esperar no sirve.
     """
+    if not CICLO:                             # ritmo irregular: no se sabe cuál toca
+        return lista_radar()
     # El que ya debería estar, o el que sale en los próximos 40 segundos
     toca = datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
     limite = toca.timestamp() + DEMORA + PACIENCIA
@@ -243,6 +244,23 @@ def lista_con_el_ultimo():
             return lista
         log(f"Aún no sale el cuadro de las {toca:%H:%M}; vuelvo a preguntar en {CADA} s.")
         time.sleep(CADA)
+
+
+def archivar_nivel(base, sufijo):
+    """Guarda en archivo/ los niveles (dBZ) de otro ángulo del radar, para compararlos después. No van a la página."""
+    urls = json.loads(pedir(f"{base}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))["data"]["images"]["urls"]
+    nombres = sorted(u.rsplit("/", 1)[1] for u in urls if u.endswith(sufijo + ".png") and _hora_radar(u))
+    ya = set()
+    if r2_sync.configurado() and nombres:
+        for dia in {f"{_hora_radar(n):%Y-%m-%d}" for n in nombres}:
+            ya |= {k.rsplit("/", 1)[1] for k in r2_sync._listar(r2_sync._cliente(), f"{r2_sync.ARCHIVO}dbz/{dia}/")}
+    faltan = [n for n in nombres if n[:-4] + "_dbz.png" not in ya][-ACTUAL.tope_cuadros:]
+    for nombre in faltan:
+        ruta = DESCARGAS / "radar" / nombre
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(pedir(f"{base}/imagen?f={nombre}", cabeceras={"X-Clave": RELAY_CLAVE}))
+        pc.guardar_dbz(rx.extraer(ruta)[1], ruta.stem, DATOS)
+    log(f"Nivel {sufijo}: {len(faltan)} cuadros archivados.")
 
 
 # ---------------------------------------------------------------- Principal ---
@@ -272,7 +290,7 @@ def main():
 
     temperaturas = {}      # archivo .nc -> matriz (para no leer dos veces el mismo satélite)
     hechos = 0
-    for t, url in nuevos[-MAX_NUEVOS:]:
+    for t, url in nuevos[-ACTUAL.tope_cuadros:]:
         nombre = f"{nombre_cuadro(t)}.png"
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
@@ -294,27 +312,41 @@ def main():
         except Exception as e:                               # noqa: BLE001
             log(f"  FALLÓ {nombre}: {type(e).__name__}: {e}")
 
+    for otro, sufijo in ACTUAL.otros_niveles if RELAY_URL else ():
+        try:
+            archivar_nivel(RELAY_URL.rsplit("/", 1)[0] + "/" + otro, sufijo)
+        except Exception as e:                               # noqa: BLE001
+            log(f"No pude archivar el nivel {sufijo}: {type(e).__name__}: {e}")
+
     cuadros = reconstruir_indice()
     log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución).")
     if not cuadros:
         log("No hay ningún cuadro que publicar.")
         return 1
+    rayos_faltan = 0
     try:
-        rayos.actualizar(DATOS, VENTANA, log)
+        rayos_faltan = rayos.actualizar(DATOS, VENTANA, log, ACTUAL.tope_rayos)
     except Exception as e:                                  # noqa: BLE001
         log(f"No pude actualizar los rayos: {e}")        
-    try:
-        movimiento.actualizar(DATOS, log)
-    except Exception as e:                                  # noqa: BLE001
-        log(f"No pude medir el movimiento: {e}")
+    if ACTUAL.kmh_por_rumbo:
+        try:
+            movimiento.actualizar(DATOS, log)
+        except Exception as e:                              # noqa: BLE001
+            log(f"No pude medir el movimiento: {e}")
     paquetes.actualizar(DATOS, log)
-    try:
-        vista_previa.actualizar(DATOS, log)
-    except Exception as e:                                  # noqa: BLE001
-        log(f"No pude armar la vista previa: {e}")
+    if ACTUAL.previa:
+        try:
+            import vista_previa              # aquí, porque necesita los datos de "previa"
+            vista_previa.actualizar(DATOS, log)
+        except Exception as e:                              # noqa: BLE001
+            log(f"No pude armar la vista previa: {e}")
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
+        # Una hora guardada ya no se rehace: con topes, primero hay que ponerse al día
+        if ACTUAL.tope_rayos and (len(nuevos) > ACTUAL.tope_cuadros or rayos_faltan > 15):
+            log(f"Poniéndose al día: faltan {len(nuevos) - hechos} cuadros y {rayos_faltan} archivos de rayos.")
+            return 0
         try:
             historial.actualizar(DATOS, VENTANA, log)
         except Exception as e:                              # noqa: BLE001

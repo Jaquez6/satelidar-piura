@@ -1,0 +1,7 @@
+{
+  // Worker aparte del de la página: si este falla, Piura y lluvia.pe siguen igual.
+  "name": "radares-senamhi",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true
+}

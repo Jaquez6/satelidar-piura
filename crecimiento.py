@@ -11,7 +11,7 @@ import numpy as np
 
 from radares import ACTUAL
 
-KM = ACTUAL.alcance_km / ACTUAL.radio_px * 4  # km por celda, como en movimiento.py
+KM = ACTUAL.alcance_km / math.sqrt(ACTUAL.radios[0] * ACTUAL.radios[1]) * 4      # km por celda, como en movimiento.py
 SUBE_30, SUBE_15 = 1.3, 1.1                   # área frente a la de hace 30 y 15 minutos
 NO_BAJA = 0.97                                # frente al cuadro anterior: si se achica, la señal se quita
 LADOS, PARTE = 3, 0.12                        # lados con al menos 12 % de lo que creció

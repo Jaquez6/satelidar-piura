@@ -165,10 +165,12 @@ export function leerServicio(json, minimo, maximo, ahora) {
   }
   return m;
 }
-async function pedirServicio(variable, minimo, maximo, ahora) {
+async function pedirServicio(variable, minimo, maximo, ahora, crudo) {
   const r = await fetch(SERVICIO + variable + "/stations", { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error("HTTP " + r.status);
-  return leerServicio(await r.json(), minimo, maximo, ahora);
+  const texto = await r.text(), leido = leerServicio(JSON.parse(texto), minimo, maximo, ahora);
+  crudo[variable] = texto;
+  return leido;
 }
 
 // Cada cuántos minutos conviene abrir el gráfico de una estación, o 0 si no hace falta. v: sus horas, hasta "hasta"
@@ -183,6 +185,17 @@ export function espera(v, sinServicio) {
   return !huecos.length ? 0 : huecos.at(-1) >= dia.length - 6 ? 60 : 240;
 }
 
+// Guarda la respuesta tal cual, con las estaciones de todo el Perú, en archivo/estaciones/AAAA-MM-DD/HH.json (UTC): sirve para
+// los radares que se sumen. Un archivo por hora, que se renueva cada 15 min; lo que una estación publica tarde queda en el siguiente
+// (cada valor trae su propia hora en lastValidAt, en hora de Perú). No se interpreta nada, para no gastar CPU.
+async function guardarPais(env, crudo, ahora) {
+  if (!crudo.LLUVIA && !crudo.TEMPERATURA) return;
+  const h = new Date(ahora).toISOString();
+  await env.DATOS.put(`archivo/estaciones/${h.slice(0, 10)}/${h.slice(11, 13)}.json`,
+    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null}}`,
+    { httpMetadata: { contentType: "application/json; charset=utf-8" } }).catch(e => console.log("No pude guardar las estaciones del país: " + e.message));
+}
+
 export async function actualizar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : { desde: 0, desdeT: 0, estaciones: [] };
   const hasta = Math.floor(ahora / 3600000), desde = hasta - HORAS + 1, desdeT = hasta - HORAS_T + 1, minuto = Math.floor(ahora / 60000);
@@ -194,7 +207,8 @@ export async function actualizar(env, ahora = Date.now()) {
   });
   const poner = (l, inicio, hora, valor) => { if (hora >= inicio && hora - inicio < l.length) l[hora - inicio] = valor; };
 
-  const [lluvia, temperatura] = await Promise.allSettled([pedirServicio("LLUVIA", 0, MAX_MM, ahora), pedirServicio("TEMPERATURA", -10, 50, ahora)]);
+  const crudo = {};
+  const [lluvia, temperatura] = await Promise.allSettled([pedirServicio("LLUVIA", 0, MAX_MM, ahora, crudo), pedirServicio("TEMPERATURA", -10, 50, ahora, crudo)]);
   if (lluvia.status === "fulfilled") for (const e of estaciones) { const q = lluvia.value.get(e.c); if (q) poner(e.v, desde, ...q); }
   else console.log("Servicio de lluvia: " + lluvia.reason.message);
   if (temperatura.status === "fulfilled") for (const e of estaciones) { const q = temperatura.value.get(e.c); if (q) poner(e.h, desdeT, ...q); }
@@ -221,6 +235,7 @@ export async function actualizar(env, ahora = Date.now()) {
     }));
   }
   for (const e of estaciones) e.t = resumenT(e.h, desdeT);
+  if (minuto % 15 < 5) await guardarPais(env, crudo, ahora);
 
   const oficial = await traerOficial(previo.oficial, ESTACIONES, ahora, UA);      // decide sola cuándo consultar
   // "lectura": [consultas, fallas] de esta pasada, para los avisos del vigilante

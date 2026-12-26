@@ -37,11 +37,12 @@ jobs:
         run: python -m venv venv && venv/bin/pip install -r requirements.txt
 
       - name: Procesar radar y satélite
-        run: venv/bin/python actualizar.py
+        run: venv/bin/python todos.py
         env:
           VENTANA_HORAS: "6"
           RELAY_URL: ${{ secrets.RELAY_URL }}
           RELAY_CLAVE: ${{ secrets.RELAY_CLAVE }}
+          RADARES_CLAVE: ${{ secrets.RADARES_CLAVE }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

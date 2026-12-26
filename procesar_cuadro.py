@@ -237,8 +237,8 @@ def calcular_dato(temp_c, dbz):
     # Lluvia (máximo en una ventana 3x3 del radar) muestreada en cada celda del satélite
     d = np.nan_to_num(dbz, nan=0.0)
     dmax = maximo_3x3(d)
-    px = np.rint((LON - rx.RADAR_LON) * rx.PX_PER_DEG + rx.R_PX).astype(int)   # columna en el recorte
-    py = np.rint(-(LAT - rx.RADAR_LAT) * rx.PX_PER_DEG + rx.R_PX).astype(int)  # fila en el recorte
+    px = np.rint((LON - rx.RADAR_LON) * rx.PX_PER_DEG + rx.CX - rx.X0).astype(int)   # columna en el recorte
+    py = np.rint(-(LAT - rx.RADAR_LAT) * rx.PX_PER_DEG + rx.CY - rx.Y0).astype(int)  # fila en el recorte
     ok = (px >= 0) & (px < dmax.shape[1]) & (py >= 0) & (py < dmax.shape[0])
     lluvia = np.zeros_like(dentro)
     lluvia[ok] = dmax[py[ok], px[ok]] >= MIN_DBZ
@@ -266,15 +266,18 @@ def hora_radar(nombre):
     return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
 
 
+def guardar_dbz(dbz, base, carpeta_datos):
+    d_dbz = carpeta_datos / "dbz"
+    d_dbz.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.nan_to_num(dbz, nan=0.0).astype(np.uint8)).save(d_dbz / f"{base}_dbz.png")
+
+
 def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     ruta_radar = Path(ruta_radar)
     _, dbz_todo, meta_r = rx.extraer(ruta_radar, 2.0)
 
     # --- archivo para calcular mm: los 16 niveles, sin engordar (0 = sin lluvia) ---
-    d_dbz = carpeta_datos / "dbz"
-    d_dbz.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(np.nan_to_num(dbz_todo, nan=0.0).astype(np.uint8)).save(
-        d_dbz / f"{ruta_radar.stem}_dbz.png")
+    guardar_dbz(dbz_todo, ruta_radar.stem, carpeta_datos)
 
     # La página sigue igual que antes: solo desde MIN_DBZ
     visible = np.nan_to_num(dbz_todo, nan=0.0) >= MIN_DBZ

@@ -14,6 +14,7 @@ Ojo con los datos:
 Prueba suelta en tu PC (última hora):  py rayos.py
 """
 import json
+import os
 import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -52,6 +53,24 @@ def _claves(desde, hasta):
 
 
 def _bajar(clave):
+    carpeta = os.environ.get("RAYOS_COMPARTIDOS")      # la pone todos.py: cada archivo se baja una vez para todos los radares
+    if not carpeta:
+        return _pedir(clave)
+
+    def guardar(tmp):
+        contenido = _pedir(clave)
+        if contenido is None:
+            raise OSError("sin red")
+        tmp.write_bytes(contenido)
+    destino = Path(carpeta) / clave.rsplit("/", 1)[1]
+    try:
+        sx.una_vez(destino, guardar)
+        return destino.read_bytes()
+    except OSError:
+        return None
+
+
+def _pedir(clave):
     for intento in range(3):
         try:
             with urllib.request.urlopen(f"https://{sx.BUCKET}.s3.amazonaws.com/{clave}", timeout=30) as r:
@@ -88,8 +107,9 @@ def leer(contenido):
             for k in i]
 
 
-def actualizar(carpeta_datos, ventana, log=print):
-    """Agrega a datos/rayos.js los rayos nuevos y quita los que salieron de la ventana."""
+def actualizar(carpeta_datos, ventana, log=print, tope=0):
+    """Agrega a datos/rayos.js los rayos nuevos y quita los que salieron de la ventana.
+    tope: máximo de archivos por corrida (0 = sin tope); lo que falte sigue en la próxima. -> cuántos quedaron pendientes"""
     ruta = Path(carpeta_datos) / ARCHIVO
     ahora = datetime.now(timezone.utc)
     corte = ahora - ventana - MARGEN
@@ -97,6 +117,9 @@ def actualizar(carpeta_datos, ventana, log=print):
     hasta = max(hasta, corte) if hasta else corte
 
     pendientes = _claves(hasta, ahora)
+    total = len(pendientes)
+    if tope:
+        pendientes = pendientes[:tope]
     leidos = nuevos = 0
     seguir = True
     with ThreadPoolExecutor(16) as hilos:
@@ -122,8 +145,8 @@ def actualizar(carpeta_datos, ventana, log=print):
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text("window.RAYOS = " + json.dumps({"hasta": hasta.isoformat(), "lista": lista},
                                                    separators=(",", ":")) + ";\n", encoding="utf-8")
-    log(f"Rayos: {leidos} de {len(pendientes)} archivos leídos, {nuevos} rayos nuevos, {len(lista)} en la ventana.")
-    return len(lista)
+    log(f"Rayos: {leidos} de {total} archivos leídos, {nuevos} rayos nuevos, {len(lista)} en la ventana.")
+    return total - leidos
 
 
 if __name__ == "__main__":

@@ -161,7 +161,7 @@ def subir(carpeta_datos: Path):
         list(hilos.map(lambda q: _poner(s3, *q, False), nuevos))
         # 2) Después los índices.
         list(hilos.map(lambda q: _poner(s3, *q, True), indices))
-    if _con_cache():
+    if _con_cache() and ACTUAL.publico:
         try:
             renovar_cache()
             print("Caché del índice renovada.")

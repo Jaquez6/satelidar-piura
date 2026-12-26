@@ -26,9 +26,11 @@ REF_W, REF_H = ACTUAL.tamano
 RADAR_LON, RADAR_LAT = ACTUAL.lon, ACTUAL.lat
 CX, CY = ACTUAL.centro                     # centro del radar en píxeles
 PX_PER_DEG = ACTUAL.px_por_grado
-R_PX = ACTUAL.radio_px                     # el alcance del radar, en píxeles
+R_PX = ACTUAL.radios[0]                    # el alcance del radar en píxeles, a lo ancho
+OVALO = ACTUAL.radios[0] / ACTUAL.radios[1]      # cuánto más ancho que alto se ve ese alcance
+X0, Y0 = int(CX - ACTUAL.medio), int(CY - ACTUAL.medio)      # esquina del recorte
 EXCLUIR = ACTUAL.excluir                   # textos y logos cuyos colores pueden confundirse con la paleta de dBZ
-LADO = int(CX + R_PX) - int(CX - R_PX)     # lado del recorte: 964 puntos en Piura
+LADO = int(CX + ACTUAL.medio) - X0         # lado del recorte: 964 puntos en Piura
 
 # Paleta de la barra de colores: (límite inferior dBZ, RGB) según la leyenda
 PALETA = [
@@ -87,7 +89,7 @@ def extraer(ruta_png, min_dbz=2.0):
 
     # Solo dentro del círculo que alcanza el radar
     yy, xx = np.mgrid[0:REF_H, 0:REF_W]
-    es_lluvia &= (xx - CX) ** 2 + (yy - CY) ** 2 <= R_PX ** 2
+    es_lluvia &= (xx - CX) ** 2 + ((yy - CY) * OVALO) ** 2 <= R_PX ** 2
 
     # Quitar logo, leyendas y etiquetas
     for x0, y0, x1, y1 in EXCLUIR:
@@ -96,8 +98,7 @@ def extraer(ruta_png, min_dbz=2.0):
     es_lluvia &= dbz >= min_dbz
 
     # Recorte al cuadrado del círculo
-    x0, x1 = int(CX - R_PX), int(CX + R_PX)
-    y0, y1 = int(CY - R_PX), int(CY + R_PX)
+    x0, x1, y0, y1 = X0, X0 + LADO, Y0, Y0 + LADO
     mask = es_lluvia[y0:y1, x0:x1]
     dbz_c = np.where(mask, dbz[y0:y1, x0:x1], np.nan)
 
@@ -124,7 +125,7 @@ def completar(ruta_png, dbz, min_dbz=12.0):
     2. Las letras negras y los límites blancos sí lo tapan: ahí se usa el nivel de los puntos vecinos.
     No toca ningún punto donde la imagen muestra tierra, mar o zona tapada.
     """
-    x0, y0, lado = int(CX - R_PX), int(CY - R_PX), int(2 * R_PX)
+    x0, y0, lado = X0, Y0, LADO
     rgb = np.asarray(Image.open(ruta_png).convert("RGB")).astype(np.float32)
     rgb = rgb[y0:y0 + lado, x0:x0 + lado]
     todo = np.nan_to_num(dbz, nan=0.0).astype(np.float32)
@@ -132,7 +133,7 @@ def completar(ruta_png, dbz, min_dbz=12.0):
     for a0, b0, a1, b1 in EXCLUIR:
         dentro[max(b0 - y0, 0):max(b1 - y0, 0), max(a0 - x0, 0):max(a1 - x0, 0)] = False
     yy, xx = np.mgrid[0:lado, 0:lado]
-    dentro &= (xx - R_PX) ** 2 + (yy - R_PX) ** 2 <= R_PX ** 2
+    dentro &= (xx + x0 - CX) ** 2 + ((yy + y0 - CY) * OVALO) ** 2 <= R_PX ** 2
     mayor, menor = rgb.max(-1), rgb.min(-1)
     viveza = (mayor - menor) / np.maximum(mayor, 1)       # la lluvia es de color vivo; tierra, mar y letras no
     libre = dentro & (todo == 0)

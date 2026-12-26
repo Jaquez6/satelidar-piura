@@ -24,8 +24,10 @@ Requiere: numpy, Pillow, netCDF4
 import argparse
 import json
 import math
+import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -115,6 +117,32 @@ def _listar(prefijo):
     return [k.text for k in raiz.findall(".//s3:Contents/s3:Key", ns)]
 
 
+def una_vez(destino, bajar, paciencia=40):
+    """Baja un archivo una sola vez aunque varios procesos lo necesiten (todos.py corre un proceso por radar).
+
+    El primero que llega lo baja y los demás lo esperan. Si ese se cae o tarda más de la cuenta, cada uno lo baja por su lado:
+    así un radar con problemas no detiene a los otros. bajar(ruta) debe escribir en la ruta que recibe.
+    """
+    if destino.exists():
+        return
+    aviso, limite = destino.with_name(destino.name + ".bajando"), time.time() + paciencia
+    try:
+        os.close(os.open(aviso, os.O_CREAT | os.O_EXCL))
+        mio = True
+    except FileExistsError:
+        mio = False
+        while aviso.exists() and not destino.exists() and time.time() < limite:
+            time.sleep(0.1)
+    try:
+        if not destino.exists():
+            tmp = destino.with_name(f"{destino.name}.{os.getpid()}")
+            bajar(tmp)
+            os.replace(tmp, destino)      # aparece completo o no aparece
+    finally:
+        if mio:
+            aviso.unlink(missing_ok=True)
+
+
 def descargar_cercano(hora_utc, carpeta):
     """Baja el archivo C13 de disco completo cuya hora de inicio esté más cerca."""
     claves = []
@@ -128,9 +156,7 @@ def descargar_cercano(hora_utc, carpeta):
     mejor = min(claves, key=lambda k: abs(_hora_de_nombre(k) - hora_utc))
     carpeta.mkdir(parents=True, exist_ok=True)
     destino = carpeta / Path(mejor).name
-    if not destino.exists():
-        print(f"Descargando {mejor} ...")
-        urllib.request.urlretrieve(f"https://{BUCKET}.s3.amazonaws.com/{mejor}", destino)
+    una_vez(destino, lambda tmp: urllib.request.urlretrieve(f"https://{BUCKET}.s3.amazonaws.com/{mejor}", tmp))
     return destino
 
 
