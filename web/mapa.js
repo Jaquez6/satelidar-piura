@@ -303,7 +303,7 @@ window.Lluvia = (function () {
   // En la página: ocupa el lugar de la capa de radar de index.html, que sigue mandando qué imagen toca
   const mapas = new Map();
   let fondo = "azul";                                  // colores del satélite que se está viendo
-  let alAbrir = () => {};                              // aviso de que ya se ve la lluvia pedida
+  const alAbrir = [];                                  // a quién avisar cuando ya se ve la lluvia pedida
   let abriendo = 0;                                    // imágenes que todavía se están abriendo
   function conectar(map) {
     map.createPane("lluvia").style.zIndex = 361;
@@ -333,12 +333,27 @@ window.Lluvia = (function () {
       im.src = u;                                      // decode() la abre sin trabar la pantalla
       abriendo++;
       const pedida = capa.pedida;
-      im.decode().then(() => { if (capa._url === u) { e.im = im; capa.lista = pedida; redibujar(); alAbrir(); } }).catch(() => { /* no llegó: queda la anterior */ })
+      im.decode().then(() => { if (capa._url === u) { e.im = im; capa.lista = pedida; redibujar(); alAbrir.forEach(f => f()); } }).catch(() => { /* no llegó: queda la anterior */ })
         .finally(() => { abriendo--; });
       return capa;
     };
     capa.setOpacity = o => { if (capa.options.opacity !== o) { capa.options.opacity = o; redibujar(); } return capa; };
     capa.on("add remove", redibujar);
   }
-  return { CLASES, css, conectar, reemplazar, ponerFondo, dibujar, ocupada: () => abriendo > 0, alAbrir: f => { alAbrir = f; } };
+  // Qué estaciones tienen lluvia del radar encima, a CERCA_KM o menos -> Set de códigos. im: la imagen; l: sus límites.
+  // Copia solo un cuadradito por estación y lee todos juntos: así no se lee la imagen entera
+  const CERCA_KM = 2.5, recorte = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function encima(im, l, estaciones) {
+    const hay = new Set();
+    if (!im || !estaciones.length) return hay;
+    const W = im.naturalWidth, H = im.naturalHeight, r = Math.max(1, Math.round(CERCA_KM / ((l.norte - l.sur) * 111.2) * H)), n = 2 * r + 1, k = recorte.canvas;
+    k.width = n * estaciones.length; k.height = n;                             // cambiar la medida también lo limpia
+    estaciones.forEach((e, i) => recorte.drawImage(im, Math.round((e.lo - l.oeste) / (l.este - l.oeste) * W) - r, Math.round((l.norte - e.la) / (l.norte - l.sur) * H) - r, n, n, i * n, 0, n, n));
+    try {
+      const d = recorte.getImageData(0, 0, k.width, n).data;
+      for (let p = 3; p < d.length; p += 4) if (d[p]) hay.add(estaciones[Math.floor((p >> 2) % k.width / n)].c);
+    } catch (e) { /* imagen de otro sitio: el navegador no deja leerla */ }
+    return hay;
+  }
+  return { CLASES, css, conectar, reemplazar, ponerFondo, dibujar, ocupada: () => abriendo > 0, alAbrir: f => { alAbrir.push(f); }, encima, imagen: map => mapas.get(map).im };
 })();

@@ -194,9 +194,12 @@ const archivoPais = ahora => { const h = new Date(ahora).toISOString(); return `
 async function guardarPais(env, crudo, ahora) {
   if (!crudo.LLUVIA && !crudo.TEMPERATURA) return;
   await env.DATOS.put(archivoPais(ahora),
-    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null},"oficial":${JSON.stringify(crudo.oficial || {})}}`,
+    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null},"oficial":${JSON.stringify(crudo.oficial || {})},"manuales":${JSON.stringify(crudo.manuales || {})}}`,
     { httpMetadata: { contentType: "application/json; charset=utf-8" } }).catch(e => console.log("No pude guardar las estaciones del país: " + e.message));
 }
+
+// Estaciones con solo lectura manual: lo guardado más lo recién leído, sin los días que ya salieron de la ventana
+const vigentes = (hasta, ...partes) => Object.fromEntries(Object.entries(Object.assign({}, ...partes)).filter(([cierre]) => hasta - cierre < HORAS));
 
 export async function actualizar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : { desde: 0, desdeT: 0, estaciones: [] };
@@ -239,7 +242,9 @@ export async function actualizar(env, ahora = Date.now()) {
   for (const e of estaciones) e.t = resumenT(e.h, desdeT);
 
   // Decide sola cuándo consultar. Trae las de todos los radares de una vez: aquí quedan las de Piura y el resto va al archivo del país
-  const oficial = await traerOficial(previo.oficial, ESTACIONES.concat(...Object.values(OTROS)), ahora, UA);
+  const { oficial, manuales: { piura, ...otros } } = await traerOficial(previo.oficial, { piura: ESTACIONES, ...OTROS }, ahora, UA);
+  const manuales = vigentes(hasta, previo.manuales, piura);
+  crudo.manuales = otros;
   crudo.oficial = {};
   for (const cierre in oficial) {
     const mias = Object.entries(oficial[cierre]).filter(([c]) => DE_PIURA.has(c)), otras = Object.entries(oficial[cierre]).filter(([c]) => !DE_PIURA.has(c));
@@ -249,8 +254,8 @@ export async function actualizar(env, ahora = Date.now()) {
   await guardarPais(env, crudo, ahora);
   // "lectura": [consultas, fallas] de esta pasada, para los avisos del vigilante
   const lectura = rescate ? [porAbrir.length || 1, porAbrir.length ? fallos : 1] : [1, sinServicio ? 1 : 0];
-  const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.lectura, o.sinServicio, o.estaciones]);
-  const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, lectura, sinServicio, estaciones };
+  const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.manuales, o.lectura, o.sinServicio, o.estaciones]);
+  const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, lectura, sinServicio, estaciones };
   // Si nada cambió no se guarda, salvo cada 15 minutos: así el vigilante sabe que el proceso sigue vivo
   if (contenido(nuevo) === contenido(previo) && nuevo.hecho - previo.hecho < 840) return;
   await env.DATOS.put(CLAVE, JSON.stringify(nuevo),
@@ -280,8 +285,9 @@ export async function actualizarOtros(env, ahora = Date.now()) {
       const q = Object.entries(origen[cierre]).filter(([c]) => suyas.has(c));
       if (q.length) oficial[cierre] = Object.fromEntries(q);
     }
-    const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, estaciones };
-    const contenido = x => JSON.stringify([x.desde, x.desdeT, x.oficial, x.estaciones]);
+    const manuales = vigentes(hasta, previo.manuales, (pais.manuales || {})[radar]);
+    const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, estaciones };
+    const contenido = x => JSON.stringify([x.desde, x.desdeT, x.oficial, x.manuales, x.estaciones]);
     if (contenido(nuevo) === contenido(previo) && nuevo.hecho - previo.hecho < 840) continue;
     await env.DATOS.put(clave, JSON.stringify(nuevo),
       { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });

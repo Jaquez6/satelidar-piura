@@ -87,7 +87,12 @@ def juntar_mm(guardado, nuevo, dia):
             estaciones[e["c"]] = fila
     oficial = dict((guardado or {}).get("oficial", {}))
     oficial.update({k: v for k, v in (nuevo.get("oficial") or {}).items() if int(k) // 24 == dia})
-    return {"desde": dia * 24, "oficial": oficial, "estaciones": list(estaciones.values())}
+    junto = {"desde": dia * 24, "oficial": oficial, "estaciones": list(estaciones.values())}
+    manuales = dict((guardado or {}).get("manuales", {}))       # estaciones que solo tienen lectura manual
+    manuales.update({k: v for k, v in (nuevo.get("manuales") or {}).items() if int(k) // 24 == dia})
+    if manuales:
+        junto["manuales"] = manuales
+    return junto
 
 
 def _guardar_mm(s3):

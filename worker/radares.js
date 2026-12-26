@@ -1,3 +1,6 @@
+// Centro y alcance de cada radar [latitud, longitud, km], como en web/radares/: qué estaciones manuales le tocan (oficial.js)
+export const ALCANCE = { piura: [-5.1671, -80.6892, 250], ica: [-14.0490, -75.7514, 250], lima: [-11.9639, -76.5425, 60] };
+
 // Estaciones de los radares que no son Piura (las de Piura están en estaciones.js). Mismo formato:
 // [código, categoría para el gráfico ("" = no se usa), nombre, distrito, latitud, longitud]
 // Ica: las que miden lluvia o temperatura a 250 km o menos del radar, según el catálogo del Observatorio (26-dic-2026).

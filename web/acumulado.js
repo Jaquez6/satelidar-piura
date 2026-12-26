@@ -72,6 +72,13 @@ window.Acumulado = (function () {
     return s;
   }  
 
+  // Las que solo tienen lectura manual: salen con el total del día, desde que se publica hasta la limpieza de la 1 p. m.
+  // No llevan 0 el resto del tiempo: ahí no hay nada que vaya midiendo
+  function soloManuales(h) {
+    const M = datos.manuales || {}, f = Object.keys(M).map(Number).find(k => k <= h && k > corteDe(h));
+    return f === undefined ? [] : M[f].map(([c, n, la, lo, mm]) => ({ e: { c, n, la, lo }, s: { mm: 0, valor: mm, llueve: false, of: { f, mm, manda: true, solo: true } } }));
+  }
+
   const verde = s => !!(s.of && s.of.manda);
 
   const horaDe = c => Math.floor(Date.parse(c.radar_utc) / 3600000);
@@ -86,7 +93,7 @@ window.Acumulado = (function () {
   // Las dos lecturas del mismo día (7 a. m. a 7 a. m.), una debajo de la otra: arriba la manual, que es la que manda en el mapa
   const fila = (nombre, color, valor) => '<span style="color:' + color + '">' + nombre + '</span><b style="font-size:13px;text-align:right">' + valor + "</b>";
   const delDia = o => dia(o.f - 24) + " a " + dia(o.f) + ", 7 a. m.";
-  const lecturas = o => '<div style="display:grid;grid-template-columns:max-content max-content;column-gap:12px;align-items:baseline">' + fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm") + "</div>" +
+  const lecturas = o => '<div style="display:grid;grid-template-columns:max-content max-content;column-gap:12px;align-items:baseline">' + fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + (o.solo ? "" : fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm")) + "</div>" +
     (o.duda ? "Automática en duda" : o.faltan && o.faltan < 24 ? (o.faltan === 1 ? "Falta " : "Faltan ") + horas(o.faltan) + " en la automática" : "");
   function texto(e, s, h) {
     const lugar = "Estación " + e.n + (e.n === e.d ? "" : ", " + e.d);
@@ -123,6 +130,8 @@ window.Acumulado = (function () {
   const AMBAR = "#ffd27a", RELOJ = 11;               // RELOJ: lo que ocupa el dibujo, con su espacio
   const FUENTE_HORA = "600 9.5px system-ui, sans-serif", pegada = h => reloj(h).replace(/[\s.]/g, "");      // "7pm": en la etiqueta cada punto de ancho cuenta
   const horaMedida = s => verde(s) || s.sinDatos || s.faltan ? "" : pegada(s.ultimo);
+  // Con 0 mm el reloj sale solo si hay lluvia encima: ahí explica el 0. Sin lluvia, llena el mapa y no dice nada
+  const CERO = "0 mm";
   const ancho = (t, nombre, hasta) => nombre ? Math.max(medir(t, FUENTE), medir(nombre, FUENTE_NOMBRE) + (hasta ? 5 + RELOJ + medir(hasta, FUENTE_HORA) : 0)) + 29 : medir(t, FUENTE) + 27;
   function dibujarReloj(ctx, x, y, r) {
     ctx.save();
@@ -168,14 +177,15 @@ window.Acumulado = (function () {
   // si puede, los nombres de ciudades. El nombre de la estación sale desde el primer acercamiento y solo si hay lluvia que
   // contar; las de 0 mm también lo llevan, pero recién aparecen desde TODAS. Las "s/d" lo muestran solo al tocarlas.
   const CON_NOMBRE = .45;
-  function elegir(h, xy, acerc, rayos, ciudades) {
+  function elegir(h, xy, acerc, rayos, ciudades, im, limites) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
-    datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }))
-      .filter(q => acerc >= TODAS || q.s.valor >= 1)
+    const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
+    const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
+    todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1)
       .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
-        const hasta = nombre ? horaMedida(q.s) : "", w = ancho(t, nombre, hasta) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+        const hasta = nombre && (t !== CERO || mojadas.has(q.e.c)) ? horaMedida(q.s) : "", w = ancho(t, nombre, hasta) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
         const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
@@ -195,11 +205,17 @@ window.Acumulado = (function () {
     _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= q.m + 1; }
   });
 
+  const limitesDe = c => c.radar_limites || { sur: P.VISTA[0][0], oeste: P.VISTA[0][1], norte: P.VISTA[1][0], este: P.VISTA[1][1] };
+  let ultimo = null;
   function pintar(c, lado) {                         // lo llama mejoras.js cada vez que cambia el cuadro o el zoom
+    ultimo = [c, lado];
     grupos.forEach((g, i) => {
       const map = [P.A, P.B][i].map, activo = ver && datos && c && map.getSize().x > 20 && !(lado ? i === 0 : i === 1);
       if (!activo) { if (firmas[i]) { g.clearLayers(); firmas[i] = ""; } return; }
-      const z = map.getZoom(), h = horaDe(c), xy = (a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; };
+      // Si la imagen de este cuadro todavía se está abriendo, espera: al abrirse se llama otra vez y los números cambian junto con la lluvia
+      const z = map.getZoom(), h = horaDe(c), base = z + "|" + datos.hecho + "|";
+      if ([P.A, P.B][i].radar.lista !== c.radar && firmas[i].startsWith(base)) return;
+      const xy = (a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; };
       const rayos = [], ciudades = [];
       medidor.font = "600 11px system-ui, sans-serif";
       map.eachLayer(l => {
@@ -211,8 +227,8 @@ window.Acumulado = (function () {
           ciudades.push([x, y, x + w, y + 14]);
         }
       });
-      const lista = elegir(h, xy, z - map.getMinZoom(), rayos, ciudades);
-      const firma = h + "|" + z + "|" + datos.hecho + "|" + lista.map(q => q.e.c + q.dy).join();
+      const lista = elegir(h, xy, z - map.getMinZoom(), rayos, ciudades, Lluvia.imagen(map), limitesDe(c));
+      const firma = base + h + "|" + lista.map(q => q.e.c + q.dy + q.hasta).join();
       if (firma === firmas[i]) return;               // nada cambió: no se redibuja
       firmas[i] = firma;
       g.clearLayers();
@@ -224,12 +240,12 @@ window.Acumulado = (function () {
     });
   }
   // Devuelve lo que el pie debe explicar: si hay relojes, si hay totales oficiales y entre qué horas se midió. Null si está apagado
-  function enGif(ctx, pos, c, rayos) {
+  function enGif(ctx, pos, c, rayos, im) {
     if (!ver || !datos) return null;
-    const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas);
+    const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas, im, limitesDe(c));
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
     lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre, q.hasta));
-    const medidas = lista.filter(q => horaMedida(q.s)).map(q => q.s.ultimo), a = Math.min(...medidas), b = Math.max(...medidas);
+    const medidas = lista.filter(q => horaMedida(q.s) && (!q.nombre || q.hasta)).map(q => q.s.ultimo), a = Math.min(...medidas), b = Math.max(...medidas);
     return { relojes: pos.acerc >= CON_NOMBRE, oficial: lista.some(q => verde(q.s)), horas: medidas.length ? reloj(a) + (a === b ? "" : " a " + reloj(b)) : "" };
   }
 
@@ -269,10 +285,11 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
 
+    Lluvia.alAbrir(() => { if (ver && datos && ultimo) pintar(...ultimo); });
     traer();
     document.addEventListener("visibilitychange", ponerAlDia);
   }

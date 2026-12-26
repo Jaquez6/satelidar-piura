@@ -378,7 +378,7 @@ window.Mejoras = (function () {
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
     if (!tramo) nombrar(ctx, pos);                           // en el video van al final, encima de las estelas
     ctx.textBaseline = "middle";
-    const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : []);
+    const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : [], lluvia);
     if (verRayos) {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
