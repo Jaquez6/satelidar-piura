@@ -80,14 +80,15 @@ window.Cabecera = (function () {
   // Al publicar uno, agregarlo también a la lista del primer <script> de index.html
   const RADARES = [
     { id: "piura", nombre: "Piura", zona: "Costa y sierra del norte", ruta: "/", publicado: true },
-    { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: true }
+    { id: "ica", nombre: "Ica", zona: "Costa, de Cañete a Marcona", ruta: "/ica", publicado: true },
+    { id: "lima", nombre: "Lima", zona: "Lima y Chosica, 60 km", ruta: "/lima", publicado: false, prueba: true }
   ];
   function prepararRadares() {
     const b = el("btnRadar"), lista = el("listaRadar"), a = RADARES.filter(r => r.publicado || r.id === RADAR.id);
     if (a.length < 2) return;
     b.querySelector("span").textContent = RADAR.nombre;
     b.setAttribute("aria-label", "Radar de " + RADAR.nombre + ". Cambiar de radar");
-    lista.innerHTML = a.map(r => '<a href="' + r.ruta + '" data-id="' + r.id + '"' + (r.id === RADAR.id ? ' aria-current="page"' : "") + "><b>" + r.nombre + "</b><small>" + r.zona + "</small></a>").join("");
+    lista.innerHTML = a.map(r => '<a href="' + r.ruta + '" data-id="' + r.id + '"' + (r.id === RADAR.id ? ' aria-current="page"' : "") + "><b>" + r.nombre + "</b>" + (r.prueba ? "<em>en prueba</em>" : "") + "<small>" + r.zona + "</small></a>").join("");
     const abrir = si => { lista.hidden = !si; b.setAttribute("aria-expanded", si); };
     b.onclick = () => abrir(lista.hidden);
     lista.onclick = ev => {                                   // la próxima vez, lluvia.pe abre el último que se eligió

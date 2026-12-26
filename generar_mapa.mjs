@@ -18,6 +18,9 @@ const ZONAS = {
     control: ["Río Piura", "Río Chira", "Panamericana Norte", "Av. Sánchez Cerro"] },
   ica: { oeste: -78.0696, este: -73.4362, sur: -16.3637, norte: -11.7303, panamericana: "Panamericana Sur", radar: [-14.049, -75.7514, 250],
     control: ["Río Ica", "Río Pisco", "Panamericana Sur"] },
+  // barrios: también las calles alrededor de cada distrito. celdaC: archivos más chicos, porque Lima tiene muchas más calles
+  lima: { oeste: -77.0961, este: -75.9909, sur: -12.5159, norte: -11.4106, panamericana: "Panamericana", radar: [-11.9639, -76.5425, 62],
+    barrios: true, celdaC: 12, control: ["Río Rímac", "Río Lurín"] },
 };
 let ZONA = ZONAS.piura;
 const ORIGEN = "https://tiles.openfreemap.org";
@@ -162,7 +165,7 @@ export async function generar(pedir, aviso = () => {}, radar = "piura") {
         const ox = celda ? cx * f : X(ZONA.oeste, R.z), oy = celda ? cy * f : Y(ZONA.norte, R.z);
         for (const c in capas) for (const { p, lineas } of capas[c]) {
           if (c === "place") {
-            if (/^(city|town)$/.test(p.class) && p.name) { const q = lineas[0][0]; lugares.set(p.name + p.class, [LON((x + q[0]) / 2 ** R.z), LAT((y + q[1]) / 2 ** R.z), p.class]); }
+            if ((ZONA.barrios ? /^(city|town|suburb)$/ : /^(city|town)$/).test(p.class) && p.name) { const q = lineas[0][0]; lugares.set(p.name + p.class, [LON((x + q[0]) / 2 ** R.z), LAT((y + q[1]) / 2 ** R.z), p.class]); }
             continue;
           }
           const t = R.clase(c, p);
@@ -215,13 +218,13 @@ export async function generar(pedir, aviso = () => {}, radar = "piura") {
     if (ZONA.radar && Math.hypot(lat - ZONA.radar[0], (lon - ZONA.radar[1]) * Math.cos(lat * Math.PI / 180)) * 111.2 > ZONA.radar[2]) continue;
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) cerca.set((X(lon, z) + i) + "/" + (Y(lat, z) + j), [X(lon, z) + i, Y(lat, z) + j]);
   }
-  await nivel("cerca", [...cerca.values()], CELDA_C);
+  await nivel("cerca", [...cerca.values()], ZONA.celdaC || CELDA_C);
 
   // Control: que siga estando lo importante
   const todo = Object.values(archivos).join("");
   for (const s of ZONA.control)
     if (!todo.includes('"' + s + '"')) throw new Error("Falta «" + s + "» en los datos nuevos: no se cambia el mapa.");
-  archivos["indice.json"] = JSON.stringify({ fecha: fecha.replace(/(....)(..)(..)/, "$1-$2-$3"), celdaM: CELDA_M, celdaC: CELDA_C,
+  archivos["indice.json"] = JSON.stringify({ fecha: fecha.replace(/(....)(..)(..)/, "$1-$2-$3"), celdaM: CELDA_M, celdaC: ZONA.celdaC || CELDA_C,
     archivos: Object.keys(archivos).sort() });
   return archivos;
 }

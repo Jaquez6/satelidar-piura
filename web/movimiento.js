@@ -12,7 +12,7 @@ window.Movimiento = (function () {
   const MAX_MANCHA = 30, MAX_TOTAL = 90, LATIDO = 4000;
   // [desde km/h, largo en px, avance en px por segundo, nombre, rango]
   const TRAMOS = [[0, 7, 5.5, "Lenta", "10 a 15 km/h"], [15, 14, 9.5, "Media", "15 a 30 km/h"], [30, 22, 14.5, "Rápida", "más de 30 km/h"]];
-  const FINA = MALLA * 4, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
+  const FINA = RADAR.lado, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   const lienzos = [];
   let P = null, ver = true, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;

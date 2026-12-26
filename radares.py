@@ -52,6 +52,14 @@ class Radar:
     previa_ciudades: tuple
     previa_grandes: tuple         # las que van con letra más grande
     limites: str = "limites.js"   # fronteras, en web/datos/
+    credito: str = "Radar de Senamhi y satélite GOES-19"
+    intermediario: str = ""       # su nombre en intermediario/index.js, si no es el id
+    paso: int = 4                 # puntos de la imagen por celda al medir el movimiento. El lado del recorte debe ser múltiplo
+    # --- limpieza.py: hasta qué tamaño (km²) una mancha puede ser parte de un rayo; mota suelta; vecina que la salva; y si se quitan
+    # también las manchas largas y angostas que apuntan al radar, y los ecos fijos que aprendió cerros.py
+    limpieza_km2: tuple = (31.2, 1.0, 7.8)
+    sin_franjas: bool = False
+    sin_cerros: bool = False
 
 
 RADARES = {r.id: r for r in (
@@ -106,10 +114,11 @@ RADARES = {r.id: r for r in (
         limites="limites-ica.js",
     ),
     # Lima es del IGP: alcance corto, sin filtrar (muestra ecos de cerros e interferencias) y con otro ritmo.
-    # El nivel de 0.0° ve más bajo hacia la costa; el de 2.0° queda menos tapado por los cerros: se guardan los dos.
+    # Se muestra el nivel de 2.0°, que ve bien el 50 % del círculo; el de 0.0° ve el 33 %, todo dentro de lo que ve el otro, pero mira
+    # más bajo sobre la costa. Se guardan los dos, para compararlos cuando llueva (César, 26-dic-2026).
     Radar(
-        id="lima",
-        localidad="LIM", archivo="Lima", producto="HRef", nivel="E00p0", sufijo="HRef_E00p0",
+        id="lima", intermediario="lima-2",
+        localidad="LIM", archivo="Lima", producto="HRef", nivel="E02p0", sufijo="HRef_E02p0",
         ciclo=0, demora=0,
         lat=-11.9639, lon=-76.5425, alcance_km=60,
         tamano=(1226, 1296), centro=(571.90, 687.62), px_por_grado=890.3, radios=(490.6, 482.9), medio=492.0,
@@ -122,9 +131,17 @@ RADARES = {r.id: r for r in (
             (900, 1110, 1092, 1185),  # logo IGP
         ),
         ventana=(-77.0961, -75.9909, -12.5159, -11.4106),
-        datos="datos/lima/", guardado="archivo/lima/", copia_pintada=False, limpiar=False, aprender=True, publico=False,
-        tope_cuadros=6, tope_rayos=240, otros_niveles=(("lima-2", "HRef_E02p0"),),
-        kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
+        datos="datos/lima/", guardado="archivo/lima/", copia_pintada=False, limpiar=True, aprender=True, publico=True,
+        tope_cuadros=6, tope_rayos=240, otros_niveles=(("lima", "HRef_E00p0"),),
+        kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None), paso=8,      # reglas de Piura, sin calibrar
+        limpieza_km2=(12.0, 0.3, 3.0), sin_franjas=True, sin_cerros=True,
+        previa=(-77.0955, -11.66, 1090),
+        previa_ciudades=(
+            ("Lima", -12.0460, -77.0306, "d"), ("Chosica", -11.9368, -76.6969, "d"), ("Matucana", -11.8447, -76.3861, "d"),
+            ("Cieneguilla", -12.1125, -76.8170, "d"), ("San Mateo", -11.7586, -76.3000, "i"), ("Huaycán", -12.0130, -76.8264, "d"),
+            ("Comas", -11.9573, -77.0497, "d")),
+        previa_grandes=("Lima", "Chosica"),
+        limites="limites-lima.js", credito="Radar del IGP y Senamhi, y satélite GOES-19",
     ),
 )}
 

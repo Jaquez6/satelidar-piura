@@ -186,7 +186,7 @@ def reconstruir_indice():
     radares = []
     for p in sorted((DATOS / "radar").glob("*_lluvia.png")):
         t = _hora_radar(p.name)
-        if t and t >= corte:
+        if t and t >= corte and ACTUAL.sufijo in p.name:      # si cambió el ángulo que se muestra, los anteriores salen
             radares.append((t, p))
         else:
             p.unlink(missing_ok=True)
@@ -295,6 +295,13 @@ def main():
               if not (DATOS / "radar" / f"{nombre_cuadro(t)}_lluvia.png").exists()]
     log(f"Senamhi: {len(lista)} cuadros en la ventana, {len(nuevos)} nuevos.")
 
+    cuenta = None          # ecos fijos que ya aprendió cerros.py
+    if ACTUAL.sin_cerros and nuevos and r2_sync.configurado():
+        try:
+            cuenta = cerros.leer(ACTUAL.sufijo)
+        except Exception as e:                               # noqa: BLE001
+            log(f"No pude leer la cuenta de cerros: {type(e).__name__}: {e}")
+
     temperaturas = {}      # archivo .nc -> matriz (para no leer dos veces el mismo satélite)
     hechos = 0
     for t, url in nuevos[-ACTUAL.tope_cuadros:]:
@@ -313,7 +320,7 @@ def main():
                 temperaturas[clave] = pc.leer_temperatura(ruta_nc)
             hora_s = sx._hora_de_nombre(Path(ruta_nc).name)
             pc.generar(ruta_radar, temperaturas[clave], Path(ruta_nc).name,
-                       hora_s.isoformat() if hora_s else None, DATOS)
+                       hora_s.isoformat() if hora_s else None, DATOS, cuenta)
             if ACTUAL.aprender:
                 cerros.anotar(ACTUAL.sufijo, rx.extraer(ruta_radar)[1], temperaturas[clave])
             hechos += 1

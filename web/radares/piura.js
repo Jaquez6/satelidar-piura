@@ -4,11 +4,13 @@
    tapado: dónde no ve bien, según las imágenes de Senamhi ("topografía interceptada" y "región obstruida", 0.5°, dic 2026).
    [azimut inicial, [distancia en km desde la que está tapado, cada medio grado]] */
 window.RADAR = {
-  id: "piura", nombre: "Piura", mapa: "mapa/", malla: 241,      // malla del movimiento: el lado de la imagen del radar entre 4
+  id: "piura", nombre: "Piura", mapa: "mapa/", malla: 241, lado: 964,      // malla del movimiento: el lado de la imagen del radar entre 4
   vista: [[-7.4152, -82.9373], [-2.9190, -78.4411]],
   lat: -5.1671, lon: -80.6892, km: 250, gradoLon: 250 / 482 * 214.4, gradoLat: 250 / 482 * 214.4,      // km por grado en la imagen de Senamhi
   kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
+  retraso: 20,                                      // minutos sin cuadro nuevo para avisarlo; lo normal es entre 5 y 11
+  fuentes: "radar y estaciones de Senamhi", fuenteRadar: "imagen del radar de Senamhi en Piura",
   noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.",
   movimiento: "",
   limites: "sobre todo en la sierra y lejos de Piura", limpieza: "",

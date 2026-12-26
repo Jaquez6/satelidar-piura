@@ -84,7 +84,7 @@ def dibujar(radar, radar_lim, sat, sat_lim, radar_utc):
     d.text((46, 166), hora, font=_letra(60), fill=(255, 255, 255), anchor="lm")
     d.text((46, 222), dia, font=_letra(32), fill=(225, 230, 236), anchor="lm")
 
-    pie = "Radar de Senamhi y satélite GOES-19 · No es un aviso oficial"
+    pie = ACTUAL.credito + " · No es un aviso oficial"
     d.text((28, ALTO - 26), pie, font=_letra(20), fill=(200, 210, 222), anchor="lm",
            stroke_width=3, stroke_fill=(11, 15, 20))
     return im.convert("RGB")

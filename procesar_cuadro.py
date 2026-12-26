@@ -272,7 +272,7 @@ def guardar_dbz(dbz, base, carpeta_datos):
     Image.fromarray(np.nan_to_num(dbz, nan=0.0).astype(np.uint8)).save(d_dbz / f"{base}_dbz.png")
 
 
-def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
+def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos, cuenta_cerros=None):
     ruta_radar = Path(ruta_radar)
     _, dbz_todo, meta_r = rx.extraer(ruta_radar, 2.0)
 
@@ -287,7 +287,7 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
         se_ve = completo >= MIN_DBZ
         try:
             import limpieza
-            queda = limpieza.quedan(np.where(se_ve, completo, 0), temp_c)
+            queda = limpieza.quedan(np.where(se_ve, completo, 0), temp_c, cuenta_cerros)
         except Exception as e:                              # noqa: BLE001  (ante la duda se muestra tal como viene)
             print(f"  sin limpiar: {type(e).__name__}: {e}")
             queda = se_ve

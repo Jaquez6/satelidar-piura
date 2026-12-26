@@ -1,6 +1,6 @@
 """
 Quita de la capa de lluvia los ecos que no son lluvia: interferencias (rayos rectos que salen del radar) y cerros.
-Solo para los radares con limpiar=True en radares.py. Hoy, Ica; Piura no pasa por aquí.
+Solo para los radares con limpiar=True en radares.py. Hoy, Ica y Lima; Piura no pasa por aquí.
 
 Nunca agrega ni cambia un valor: solo deja de mostrar. Los valores originales de Senamhi se siguen guardando en dbz/.
 
@@ -9,6 +9,10 @@ Una mancha se quita si cumple una de estas:
   2. Es parte de un rayo: es chica y en su misma dirección desde el radar hay otras manchas chicas a varias distancias,
      mientras que al menos un costado está casi vacío.
   3. Es una mota suelta de menos de MOTA puntos.
+Y en Lima, que llega sin filtrar, dos más:
+  4. Es una franja: larga, angosta y apuntando al radar (sin_franjas).
+  5. Está donde casi siempre hay eco con cielo despejado: es un cerro (sin_cerros, cuando cerros.py juntó lo suficiente). Si alrededor
+     del cerro llueve, se deja: la lluvia no tiene un hueco justo ahí.
 Lo que está pegado a una lluvia que se queda, también se queda: es su borde.
 
 Medido el 26-dic-2026: de 17 cuadros de Ica con el cielo casi despejado quita el 95 %. Aplicado a 6 horas de lluvia de Piura
@@ -22,9 +26,12 @@ import radar_extract as rx
 from radares import ACTUAL
 
 SIN_NUBE_C, VECINDAD = 5.0, 5         # °C, y celdas del satélite (1,1 km) a la redonda
-GRANDE = 120                          # puntos (unos 31 km² en Ica): desde aquí no se considera parte de un rayo
-MOTA, PEGADA, MIN_VECINA = 4, 4, 30   # puntos: tamaño mínimo, distancia para ser borde de otra, y tamaño de esa otra
-ANCHO, COSTADO, TRAMO_KM = 1.5, 6.0, 10
+KM2 = ACTUAL.alcance_km ** 2 / (ACTUAL.radios[0] * ACTUAL.radios[1])      # km² por punto: 0,26 en Ica y 0,015 en Lima
+GRANDE, MOTA, MIN_VECINA = (round(a / KM2) for a in ACTUAL.limpieza_km2)      # puntos: 120, 4 y 30 en Ica
+PEGADA = 4                            # puntos: distancia para ser borde de otra
+ANCHO, COSTADO, TRAMO_KM = 1.5, 6.0, ACTUAL.alcance_km / 25
+LARGO_KM, VECES = ACTUAL.alcance_km / 40, 4      # una franja mide al menos esto hacia afuera, y tantas veces su ancho
+MIN_CIELO, MIN_FIJO = 60, 0.4         # veces despejado para confiar en la cuenta, y en qué parte de esas hubo eco
 MIN_TRAMOS, VACIO = 4, 0.4            # tramos con manchas en esa dirección, y qué parte de eso puede tener el costado
 
 
@@ -57,9 +64,54 @@ def _minimo_cerca(t, r):
     return t
 
 
-def quedan(dbz, temp_c):
-    """dbz: niveles por punto (0 = seco). temp_c: temperatura del satélite en su grilla. -> qué puntos se muestran."""
+def _es_franja(y, x):
+    """¿Larga, angosta y apuntando al radar? y, x: sus puntos."""
+    e, n = (x + rx.X0 - rx.CX) / ACTUAL.radios[0] * ACTUAL.alcance_km, (rx.CY - y - rx.Y0) / ACTUAL.radios[1] * ACTUAL.alcance_km
+    r, a = np.hypot(e, n), np.arctan2(e.mean(), n.mean())
+    if r.mean() < 2 * LARGO_KM:                                             # pegada al radar no se distingue
+        return False
+    hacia, lado = e * np.sin(a) + n * np.cos(a), e * np.cos(a) - n * np.sin(a)
+    largo, ancho = np.ptp(np.percentile(hacia, (2, 98))), np.ptp(np.percentile(lado, (5, 95))) + math.sqrt(KM2)
+    return bool(largo >= LARGO_KM and largo >= VECES * ancho)
+
+
+def donde_hay_cerros(cuenta, forma):
+    """cuenta: (cielo, eco) de cerros.py. -> puntos con eco fijo, o None si todavía no hay lo suficiente."""
+    if cuenta is None or cuenta[1].shape != forma:
+        return None
+    cielo, eco = cuenta
+    c = cielo[np.arange(forma[0])[:, None] * cielo.shape[0] // forma[0], np.arange(forma[1])[None] * cielo.shape[1] // forma[1]]
+    fijo = (c >= MIN_CIELO) & (eco >= MIN_FIJO * c)
+    return _agrandar(fijo, 2) if fijo.any() else None                       # el borde del cerro baila un poco
+
+
+def _agrandar(m, r):
+    for _ in range(r):
+        g = np.pad(m, 1)
+        m = g[1:-1, 1:-1] | g[:-2, 1:-1] | g[2:, 1:-1] | g[1:-1, :-2] | g[1:-1, 2:]
+    return m
+
+
+def _sin_cerros(hay, cerro):
+    """Quita los puntos sobre un cerro, salvo que alrededor de ese cerro esté lloviendo."""
+    sale = np.zeros_like(hay)
+    for y, x in _manchas(cerro)[1]:
+        a, b, c, d = max(y.min() - 6, 0), y.max() + 7, max(x.min() - 6, 0), x.max() + 7
+        este = np.zeros(hay[a:b, c:d].shape, bool)
+        este[y - a, x - c] = True
+        aro = _agrandar(este, 5) & ~cerro[a:b, c:d]
+        if not aro.any() or hay[a:b, c:d][aro].mean() < 0.5:
+            sale[a:b, c:d] |= este
+    return hay & ~sale
+
+
+def quedan(dbz, temp_c, cuenta=None):
+    """dbz: niveles por punto (0 = seco). temp_c: temperatura del satélite en su grilla. cuenta: la de cerros.py, si la hay.
+    -> qué puntos se muestran."""
     hay = dbz > 0
+    cerro = donde_hay_cerros(cuenta, hay.shape) if ACTUAL.sin_cerros else None
+    if cerro is not None:
+        hay = _sin_cerros(hay, cerro)
     nro, grupos = _manchas(hay)
     if not grupos:
         return hay
@@ -86,7 +138,7 @@ def quedan(dbz, temp_c):
             continue
         en_linea = tramos(rumbo[k])
         rayo = en_linea >= MIN_TRAMOS and min(tramos(rumbo[k] + COSTADO), tramos(rumbo[k] - COSTADO)) <= en_linea * VACIO
-        sigue[k] = not rayo and n[k] >= MOTA
+        sigue[k] = not rayo and n[k] >= MOTA and not (ACTUAL.sin_franjas and _es_franja(y, x))
 
     firme = np.concatenate([[False], sigue & (n >= MIN_VECINA)])[nro]
     alto, ancho = hay.shape

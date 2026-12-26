@@ -36,5 +36,27 @@ export const OTROS = {
     ["4729131E", "", "Santiago de Chocorvos", "Santiago de Chocorvos", -13.83333, -75.25],
     ["472CA750", "", "Santiago de Tuna", "Santiago de Tuna", -11.9832, -76.5242],
     ["113246", "", "Tancayllo", "Uranmarca", -13.63523, -73.69004]
+  ],
+  // Lima: las del alcance del radar (60 km) y las de Lima ciudad que quedan justo al borde
+  lima: [
+    ["112181", "", "Campo de Marte", "Jesús María", -12.07056, -77.04314],
+    ["111286", "", "Carabayllo", "Carabayllo", -11.90219, -77.03364],
+    ["472D73C2", "", "Casapalca", "Chicla", -11.638, -76.23325],
+    ["112278", "", "Ceres", "Ate", -12.02867, -76.92711],
+    ["47278214", "", "Chosica", "Lurigancho", -11.92986, -76.68964],
+    ["4725F170", "", "Huaros", "Huaros", -11.40744, -76.57584],
+    ["112281", "", "Las Palmas", "Santiago de Surco", -12.15675, -77.01303],
+    ["472CE45A", "", "Matucana", "Matucana", -11.83911, -76.378],
+    ["112277", "", "Pantanos de Villa", "Chorrillos", -12.21142, -76.98797],
+    ["111287", "", "Puente Piedra", "Puente Piedra", -11.86325, -77.07413],
+    ["112267", "", "San Juan de Lurigancho", "San Juan de Lurigancho", -11.98164, -76.99925],
+    ["112265", "", "San Martín de Porres", "San Martín de Porres", -12.00889, -77.08447],
+    ["212605", "", "San Mateo", "San Mateo", -11.76012, -76.30111],
+    ["472EC742", "", "San Mateo de Otao", "San Mateo de Otao", -11.847, -76.56359],
+    ["112208", "", "Santa Anita", "Santa Anita", -12.04302, -76.97144],
+    ["472E24B0", "", "Santa Eulalia", "Santa Eulalia", -11.92, -76.66664],
+    ["472CA750", "", "Santiago de Tuna", "Santiago de Tuna", -11.9832, -76.5242],
+    ["472AC278", "", "Von Humboldt", "La Molina", -12.08221, -76.93944],
+    ["111290", "", "Ñaña", "Lurigancho", -11.98744, -76.84194]
   ]
 };

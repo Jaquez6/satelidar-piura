@@ -25,7 +25,7 @@ MAX_ERROR = 0.45                              # diferencia aceptada entre los cu
 GANA = 0.2                                    # cuánto debe bajar el error frente a suponerla quieta
 KMH_POR_RUMBO = ACTUAL.kmh_por_rumbo          # E, SE, S, SO, O, NO, N, NE: avance mínimo. None = no se muestra
 KMH_SIGUE, GIRO_SIGUE = 7, 45                 # para no parpadear: con esto le basta a la que ya se mostraba
-KM_BORDE = ACTUAL.alcance_km - 25             # más lejos, la lluvia entra y sale por el límite del radar
+KM_BORDE = ACTUAL.alcance_km - 25 * ACTUAL.alcance_km / 250             # más lejos, la lluvia entra y sale por el límite del radar
 VEL = np.array(sorted(mv.VELOCIDADES.tolist(), key=lambda v: math.hypot(*v)), np.float32)      # si empatan, gana la más lenta
 
 

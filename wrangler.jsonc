@@ -9,7 +9,7 @@
     { "pattern": "www.lluvia.pe", "custom_domain": true }
   ],
   "workers_dev": true,
-  // Antes de publicar arma web/ica.html y web/piura.html a partir de web/index.html
+  // Antes de publicar arma web/ica.html, web/lima.html y web/piura.html a partir de web/index.html
   "build": { "command": "node generar_paginas.mjs" },
   "assets": {
     "directory": "./web"

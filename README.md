@@ -14,5 +14,5 @@ Se actualiza solo cada 10 minutos con GitHub Actions y se publica con GitHub Pag
 - `procesar_cuadro.py`, `radar_extract.py`, `satelite_extract.py`: arman las capas de lluvia y nubes.
 - `web/`: la página (`index.html`), Leaflet (`lib/`) y las fronteras (`datos/limites.js`).
 - `web/radares/`: lo que la página necesita de cada radar (ciudades, zona tapada, textos).
-- `generar_paginas.mjs`: arma `web/ica.html` y `web/piura.html` desde `web/index.html`; corre solo al hacer deploy.
+- `generar_paginas.mjs`: arma `web/ica.html`, `web/lima.html` y `web/piura.html` desde `web/index.html`; corre solo al hacer deploy.
 - `.github/workflows/actualizar.yml`: la programación de GitHub Actions.

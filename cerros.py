@@ -5,7 +5,7 @@ Idea: lo que el radar marca donde el satélite ve cielo despejado no es lluvia. 
 despejado y en cuántas de esas hubo eco. Donde casi siempre lo hay, es un cerro. Con nubes encima no se cuenta nada, así que
 una lluvia larga no se confunde con un cerro.
 
-Por ahora solo junta la cuenta, en archivo/{radar}/cerros-{sufijo}.npz de R2; todavía no quita nada.
+Junta la cuenta en archivo/{radar}/cerros-{sufijo}.npz de R2. La usa limpieza.py en los radares con sin_cerros=True (Lima).
   cielo   veces despejado, en la grilla del satélite
   eco     veces con eco de MIN_DBZ o más estando despejado, por punto de la imagen del radar
 """
@@ -35,18 +35,24 @@ def sumar(cielo, eco, hay, temp_c):
     eco[y[ok], x[ok]] += 1
 
 
+def leer(sufijo):
+    """La cuenta guardada en R2 -> (cielo, eco), o None si todavía no existe."""
+    try:
+        with np.load(io.BytesIO(r2_sync._cliente().get_object(Bucket=r2_sync._bucket(),
+                                                              Key=f"{r2_sync.ARCHIVO}cerros-{sufijo}.npz")["Body"].read())) as z:
+            return z["cielo"], z["eco"]
+    except ClientError as e:                         # solo si no existe: una falla de red se lanza
+        if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+            return None
+        raise
+
+
 def guardar(log=print):
     """Suma los cuadros nuevos a lo guardado en R2. Va después de publicar."""
     s3 = r2_sync._cliente()
     for sufijo, cuadros in pendientes.items():
         clave = f"{r2_sync.ARCHIVO}cerros-{sufijo}.npz"
-        try:
-            with np.load(io.BytesIO(s3.get_object(Bucket=r2_sync._bucket(), Key=clave)["Body"].read())) as z:
-                cielo, eco = z["cielo"], z["eco"]
-        except ClientError as e:                     # solo si no existe se empieza de cero: una falla de red no borra lo juntado
-            if e.response["Error"]["Code"] not in ("NoSuchKey", "404"):
-                raise
-            cielo, eco = np.zeros(cuadros[0][1].shape, np.uint16), np.zeros(cuadros[0][0].shape, np.uint16)
+        cielo, eco = leer(sufijo) or (np.zeros(cuadros[0][1].shape, np.uint16), np.zeros(cuadros[0][0].shape, np.uint16))
         for hay, temp_c in cuadros:
             sumar(cielo, eco, hay, temp_c)
         b = io.BytesIO()

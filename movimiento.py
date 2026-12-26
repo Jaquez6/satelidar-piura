@@ -17,7 +17,7 @@ import radar_extract as rx
 from procesar_cuadro import clases_de, maximo_3x3
 from radares import ACTUAL
 
-PASO = 4                                      # puntos de la imagen por celda
+PASO = ACTUAL.paso                            # puntos de la imagen por celda
 N = rx.LADO // PASO                           # malla de 241 x 241 en Piura
 LADO_PNG = N * PASO
 KM = ACTUAL.alcance_km / math.sqrt(ACTUAL.radios[0] * ACTUAL.radios[1]) * PASO      # km por celda
@@ -253,8 +253,9 @@ def actualizar(datos, log=print):
         return q if abs(q - t) <= timedelta(minutes=3) else None
 
     def antes(t):
-        q = {a: cercano(t - timedelta(minutes=a)) for a in ATRASOS}
-        return {a: h for a, h in q.items() if h}
+        # Con el tiempo real entre cuadros: en Lima no vienen cada 5 minutos exactos
+        q = [cercano(t - timedelta(minutes=a)) for a in ATRASOS]
+        return {round((t - h).total_seconds() / 60): h for h in q if h and h < t}
 
     faltan = {}
     for t, k in horas.items():

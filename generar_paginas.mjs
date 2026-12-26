@@ -5,7 +5,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const PAGINAS = {
   piura: { ruta: "/", datos: "datos/", limites: "limites.js", nombre: "Piura", publicado: true },      // lluvia.pe/piura: siempre Piura, para compartir
-  ica: { ruta: "/ica", datos: "datos/ica/", limites: "limites-ica.js", nombre: "Ica", publicado: true }      // false: que los buscadores no lo muestren todavía
+  ica: { ruta: "/ica", datos: "datos/ica/", limites: "limites-ica.js", nombre: "Ica", publicado: true },
+  lima: { ruta: "/lima", datos: "datos/lima/", limites: "limites-lima.js", nombre: "Lima", publicado: false,      // false: que los buscadores no lo muestren todavía
+    textos: [["imagen del radar de <a", "imagen del radar del IGP que publica <a"], ["El radar alcanza 250 km", "El radar alcanza 60 km"]] }
 };
 const base = readFileSync(new URL("web/index.html", import.meta.url), "utf8");
 
@@ -23,6 +25,7 @@ for (const [id, p] of Object.entries(PAGINAS)) {
   cambiar('href="https://lluvia.pe/"', `href="https://lluvia.pe${p.ruta}"`);
   cambiar('content="https://lluvia.pe/"', `content="https://lluvia.pe${p.ruta}"`);
   cambiar("https://lluvia.pe/datos/previa.jpg", `https://lluvia.pe/${p.datos}previa.jpg`);
+  for (const [de, a] of p.textos || []) cambiar(de, a);
   if (!p.publicado) cambiar('<meta name="theme-color"', '<meta name="robots" content="noindex">\n<meta name="theme-color"');
   writeFileSync(new URL(`web/${id}.html`, import.meta.url), h);
 }

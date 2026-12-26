@@ -440,7 +440,7 @@ window.Mejoras = (function () {
       if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 46.5, 5);
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
-    ctx.fillText("Datos: NOAA GOES-19, radar y estaciones de Senamhi · no es un aviso oficial", 16, y + 50);
+    ctx.fillText("Datos: NOAA GOES-19, " + RADAR.fuentes + " · no es un aviso oficial", 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
@@ -741,11 +741,11 @@ window.Mejoras = (function () {
 
     const pie = document.createElement("div");
     pie.id = "aviso";
-    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, radar y estaciones de Senamhi · <button>Sobre los datos</button> · <button>Contacto</button>";
+    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, " + RADAR.fuentes + " · <button>Sobre los datos</button> · <button>Contacto</button>";
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
-      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: imagen del radar de Senamhi en " + RADAR.nombre + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
+      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
       "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas.</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
