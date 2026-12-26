@@ -84,17 +84,17 @@ window.Acumulado = (function () {
   const cuando = (h, ref) => reloj(h) + (dia(h) === dia(ref) ? "" : " (" + dia(h) + ")");
   const horas = n => n + (n === 1 ? " hora" : " horas");
   // Las dos lecturas del mismo día (7 a. m. a 7 a. m.), una debajo de la otra: arriba la manual, que es la que manda en el mapa
-  const fila = (nombre, color, valor) => '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:28px"><span style="color:' + color + '">' + nombre + "</span><b>" + valor + "</b></div>";
-  const delDia = o => dia(o.f - 24) + ", 7 a. m. a " + dia(o.f) + ", 7 a. m.";
-  const lecturas = o => fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm") +
-    (o.duda ? "Automática: dato en duda" : o.faltan && o.faltan < 24 ? "Automática: " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "");
+  const fila = (nombre, color, valor) => '<span style="color:' + color + '">' + nombre + '</span><b style="font-size:13px;text-align:right">' + valor + "</b>";
+  const delDia = o => dia(o.f - 24) + " a " + dia(o.f) + ", 7 a. m.";
+  const lecturas = o => '<div style="display:grid;grid-template-columns:max-content max-content;column-gap:12px;align-items:baseline">' + fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm") + "</div>" +
+    (o.duda ? "Automática en duda" : o.faltan && o.faltan < 24 ? (o.faltan === 1 ? "Falta " : "Faltan ") + horas(o.faltan) + " en la automática" : "");
   function texto(e, s, h) {
     const lugar = "Estación " + e.n + (e.n === e.d ? "" : ", " + e.d);
     const o = s.of;
-    if (o && o.manda) return "<b>" + e.n + "</b>" + (e.n === e.d ? "" : "<br>" + e.d) + "<br>" + delDia(o) + '<div style="margin-top:6px">' + lecturas(o) + "</div>" +
-      (s.mm && s.inicio <= o.f ? "Llovió desde " + cuando(s.inicio - 1, h) + " hasta " + cuando(s.fin, h) : "");
+    if (o && o.manda) return "<b>" + e.n + "</b><br>" + delDia(o) + lecturas(o) +
+      (s.mm && s.inicio <= o.f ? (o.duda || o.faltan ? "<br>" : "") + "Llovió de " + reloj(s.inicio - 1) + " a " + reloj(s.fin) : "");
     if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas" +
-      (o ? '<div style="margin-top:6px">' + delDia(o) + lecturas(o) + "</div>" : "");
+      (o ? '<div style="margin-top:4px">' + delDia(o) + lecturas(o) + "</div>" : "");
     const l = [];
     if (s.previa) l.push("<b>" + (s.dia ? uno(s.dia) : "0") + " mm</b>", lugar, "Lluvia anterior: " + (s.previa.faltan ? "al menos " : "") + uno(s.previa.mm) + " mm, hasta " + cuando(s.previa.fin, h));
     else if (!s.mm) l.push("<b>0 mm</b>", lugar, "Sin lluvia medida en el último día");
@@ -105,7 +105,7 @@ window.Acumulado = (function () {
     }
     l.push("Última hora: " + uno(s.hora) + " mm (" + reloj(s.ultimo - 1) + " a " + reloj(s.ultimo) + ")");
     l.push("Desde las 7 a. m." + (dia(s.siete) === dia(h) ? "" : " (" + dia(s.siete) + ")") + ": " + uno(s.dia) + " mm" + (s.diaFaltan ? ", faltan " + horas(s.diaFaltan) : ""));
-    return l.join("<br>") + (o ? '<div style="margin-top:6px">' + delDia(o) + lecturas(o) + "</div>" : "<br>Estación automática de Senamhi");
+    return l.join("<br>") + (o ? '<div style="margin-top:4px">' + delDia(o) + lecturas(o) + "</div>" : "<br>Estación automática de Senamhi");
   }
 
   // ---------------------------------------------------------------- Dibujo
