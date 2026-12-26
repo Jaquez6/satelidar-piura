@@ -141,10 +141,18 @@ export function estadoMm(d, ahora) {
     parado: ahora - d.hecho * 1000 > MM_PROCESO, hecho: d.hecho * 1000, mudo: pedidas > 0 && fallos >= pedidas / 2 };
 }
 async function revisarMm(env, e, ahora) {
-  if (Math.floor(ahora / (5 * MINUTO)) % 3 !== 2) return;      // cada 15 min, 5 después de cada lectura
+  if (Math.floor(ahora / (5 * MINUTO)) % 3 !== 2) return;      // basta cada 15 min
   const o = await env.DATOS.get("datos/lluvia.json");
   if (!o) return;
-  const m = estadoMm(await o.json(), ahora), s = e.mm;
+  const d = await o.json(), m = estadoMm(d, ahora), s = e.mm;
+  // El servicio del Observatorio trae todo en una consulta; sin él se sigue con los gráficos, pero no hay estaciones de ríos
+  if (d.sinServicio >= 12 && !e.servicio) {
+    await avisar(env, ["Falla el servicio de estaciones del Observatorio", "Hace una hora que Senamhi no responde por ahí. Los mm siguen con los gráficos de su web anterior, sin las estaciones de ríos (Tambogrande, Puente Ñácara y otras).\nSi dura más de un día, puede que hayan cambiado la dirección."]);
+    e.servicio = true;
+  } else if (e.servicio && d.sinServicio === 0) {
+    await avisar(env, ["Volvió el servicio de estaciones del Observatorio", "Ya llegan otra vez todas las estaciones, también las de ríos."]);
+    e.servicio = false;
+  }
   if (m.parado || m.total >= 10 && m.viejas > m.total / 2) {
     if (s && ahora - s.recordado < RECORDAR_RADAR) return;
     await avisar(env, [s ? "Los mm siguen sin actualizarse" : "Los mm de lluvia.pe se atrasaron", m.parado
@@ -161,7 +169,7 @@ async function revisarMm(env, e, ahora) {
 
 export async function vigilar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : {};
-  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, mm: null, ...previo };
+  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, mm: null, servicio: false, ...previo };
   try {
     if (env.TELEGRAM_CHAT && e.chat !== env.TELEGRAM_CHAT) {                              // sirve de prueba al cambiar de chat o grupo
       if (e.activo) await avisar(env, ["Los avisos de lluvia.pe llegan aquí", "Este chat recibirá los avisos de mucha gente, posibles ataques y radar sin actualizar."]);

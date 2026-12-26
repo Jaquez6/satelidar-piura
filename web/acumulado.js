@@ -8,11 +8,10 @@ window.Acumulado = (function () {
   const VER_TERMINADO = 24;        // un evento terminado se sigue mostrando (en gris) hasta 24 h después
   const LIMPIEZA = 18;             // hora UTC (1 p. m.) en que se quita la lluvia anterior, si desde las 7 a. m. cayó menos de 1 mm
   const TODAS = 1.5;               // desde este acercamiento salen todas, también las que están en 0
-  // Cuándo hay datos nuevos: el Worker los busca en los minutos 5, 20, 35 y 50 (worker/estaciones.js) y LISTO da tiempo a que termine
-  const TURNO = 900000, PRIMERO = 300000, LISTO = 105000;
-  const INSISTIR = 60000, VECES = 2, CADA = 600000;       // si aún no están: dos veces más, a un minuto; luego espera a la siguiente lectura
+  // El Worker pasa cada 5 minutos, desde el minuto 1 (worker/estaciones.js). LISTO da tiempo a que termine
+  const TURNO = 300000, PRIMERO = 60000, LISTO = 90000;
 
-  let datos = null, pedido = 0, ocupado = false, espera = null, intentos = 0, turnoVisto = 0, ver = false, P = null, renderers = [], avisar = null;
+  let datos = null, pedido = 0, ocupado = false, espera = null, ver = false, P = null, renderers = [], avisar = null;
   const grupos = [], firmas = [];
 
   // ---------------------------------------------------------------- Cálculo
@@ -227,29 +226,26 @@ window.Acumulado = (function () {
 
   // ---------------------------------------------------------------- Datos e inicio
   // Se piden aunque el botón esté apagado: ahí viene también la temperatura de la cabecera. Con la pestaña oculta no se pide nada
-  const turno = () => Math.floor((Date.now() - LISTO - PRIMERO) / TURNO) * TURNO + PRIMERO;      // el último que ya debería estar publicado
-  const alDia = () => !!datos && datos.hecho * 1000 >= turno();
+  const turno = () => Math.floor((Date.now() - LISTO - PRIMERO) / TURNO) * TURNO + PRIMERO + LISTO;      // cuándo pudo salir algo nuevo por última vez
+  const alDia = () => !!datos && pedido >= turno();
   function programar() {
     clearTimeout(espera);
-    if (document.hidden) return;
-    const t = turno(), siguiente = t + TURNO + LISTO - Date.now() + Math.random() * 20000;       // el azar evita que todos pidan a la vez
-    if (t !== turnoVisto) { turnoVisto = t; intentos = 0; }
-    espera = setTimeout(traer, alDia() ? siguiente : Math.min(siguiente, intentos < VECES ? INSISTIR : CADA));
+    if (!document.hidden) espera = setTimeout(traer, turno() + TURNO - Date.now() + Math.random() * 20000);      // el azar evita que todos pidan a la vez
   }
   async function traer() {
     if (ocupado || document.hidden) return;
-    ocupado = true; pedido = Date.now(); intentos++;
+    ocupado = true; pedido = Date.now();
     try {
       const r = await Paquetes.bajar("datos/lluvia.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
       const d = await r.json(), nuevo = !datos || d.hecho !== datos.hecho;
       if (nuevo) { datos = d; avisar(); }
       programar();
-    } catch (e) { console.warn("Sin milímetros por ahora:", e); clearTimeout(espera); espera = setTimeout(traer, 15000); }
+    } catch (e) { console.warn("Sin milímetros por ahora:", e); pedido = 0; clearTimeout(espera); espera = setTimeout(traer, 15000); }
     ocupado = false;
   }
-  // Al volver a la pestaña o encender el botón: solo pide si ya debería haber algo nuevo, y no más de una vez cada 20 segundos
-  function ponerAlDia() { if (!alDia() && Date.now() - pedido > 20000) traer(); else if (!ocupado) programar(); }
+  // Al volver a la pestaña o encender el botón: solo pide si pudo salir algo nuevo desde la última vez
+  function ponerAlDia() { if (!alDia()) traer(); else if (!ocupado) programar(); }
   function iniciar(compartido, lienzos, alCambiar) {
     P = compartido; renderers = lienzos; avisar = alCambiar;
     [P.A, P.B].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); });

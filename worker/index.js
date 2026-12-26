@@ -9,7 +9,7 @@ const PERMITIDO = /^datos\/(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.j
 export default {
   async scheduled(evento, env) {
     if (evento.cron.startsWith("*/5")) return vigilar(env);      // cada 5 min: avisa si hay mucha gente o un ataque
-    await actualizar(env);      // cada 15 min: milímetros y temperatura de las estaciones de Senamhi que falten
+    await actualizar(env);      // también cada 5 min, un minuto después: milímetros y temperatura de las estaciones de Senamhi
   },
   async fetch(request, env) {
     if (request.method !== "GET" && request.method !== "HEAD") {
