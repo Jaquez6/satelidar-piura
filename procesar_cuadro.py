@@ -282,6 +282,18 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     # La página sigue igual que antes: solo desde MIN_DBZ
     visible = np.nan_to_num(dbz_todo, nan=0.0) >= MIN_DBZ
     dbz = np.where(visible, dbz_todo, np.nan)
+    completo = rx.completar(ruta_radar, dbz_todo, MIN_DBZ)      # para la página; los demás datos van sin completar
+    if ACTUAL.limpiar:
+        se_ve = completo >= MIN_DBZ
+        try:
+            import limpieza
+            queda = limpieza.quedan(np.where(se_ve, completo, 0), temp_c)
+        except Exception as e:                              # noqa: BLE001  (ante la duda se muestra tal como viene)
+            print(f"  sin limpiar: {type(e).__name__}: {e}")
+            queda = se_ve
+        meta_r["puntos_limpiados"] = int(se_ve.sum() - queda.sum())
+        completo, visible = np.where(queda, completo, 0), visible & queda
+        dbz = np.where(visible, dbz_todo, np.nan)
     meta_r["pixeles_lluvia"] = int(visible.sum())
     meta_r["dbz_max"] = float(dbz_todo[visible].max()) if visible.any() else None
 
@@ -290,7 +302,6 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
     d_radar = carpeta_datos / "radar"
     d_radar.mkdir(parents=True, exist_ok=True)
     nombre_png_r = f"{base_r}_lluvia.png"
-    completo = rx.completar(ruta_radar, dbz_todo, MIN_DBZ)      # para la página; los demás datos van sin completar
     Image.fromarray(capa_lluvia(np.where(completo >= MIN_DBZ, completo, 0)), "RGBA").save(d_radar / nombre_png_r, pnginfo=MARCA)
     meta_r["hora_utc"] = hora_radar(ruta_radar.name).isoformat()
     meta_r["archivo_origen"] = ruta_radar.name

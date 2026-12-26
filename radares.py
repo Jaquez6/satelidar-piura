@@ -36,6 +36,7 @@ class Radar:
     datos: str
     guardado: str
     copia_pintada: bool           # guardar además cada imagen suelta ya coloreada (repite lo que hay en dbz/ e historial/)
+    limpiar: bool                 # quitar de lo que se muestra los ecos que no son lluvia (limpieza.py)
     publico: bool                 # False = se guarda en silencio: sin aviso de caché
     # --- Topes por corrida, para que ponerse al día la primera vez no choque con el límite de tiempo de todos.py
     tope_cuadros: int
@@ -66,7 +67,7 @@ RADARES = {r.id: r for r in (
             (0, 1210, 1072, 1248),   # etiquetas de longitud (83° W ... 79° W)
         ),
         ventana=(-82.9373, -78.4411, -7.4152, -2.9190),
-        datos="datos/", guardado="archivo/", copia_pintada=True, publico=True,
+        datos="datos/", guardado="archivo/", copia_pintada=True, limpiar=False, publico=True,
         tope_cuadros=40, tope_rayos=0, otros_niveles=(),
         kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None),
         previa=(-82.55, -4.02, 330),
@@ -91,7 +92,7 @@ RADARES = {r.id: r for r in (
             (0, 1210, 1101, 1256),   # etiquetas de longitud
         ),
         ventana=(-78.0696, -73.4362, -16.3637, -11.7303),
-        datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, publico=False,
+        datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, limpiar=True, publico=False,
         tope_cuadros=6, tope_rayos=240, otros_niveles=(),
         kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
     ),
@@ -112,7 +113,7 @@ RADARES = {r.id: r for r in (
             (900, 1110, 1092, 1185),  # logo IGP
         ),
         ventana=(-77.0961, -75.9909, -12.5159, -11.4106),
-        datos="datos/lima/", guardado="archivo/lima/", copia_pintada=False, publico=False,
+        datos="datos/lima/", guardado="archivo/lima/", copia_pintada=False, limpiar=False, publico=False,
         tope_cuadros=6, tope_rayos=240, otros_niveles=(("lima-2", "HRef_E02p0"),),
         kmh_por_rumbo=(), previa=(), previa_ciudades=(), previa_grandes=(),
     ),
