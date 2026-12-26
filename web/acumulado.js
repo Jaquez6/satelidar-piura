@@ -140,7 +140,7 @@ window.Acumulado = (function () {
   }
   // Elige qué etiquetas caben. Primero la lluvia de ahora y la mayor cantidad. Esquiva los números de rayos y,
   // si puede, los nombres de ciudades. El nombre de la estación sale desde el primer acercamiento y solo si hay lluvia que
-  // contar: con el mapa completo, o en las de 0 mm, cargaría el mapa (al tocarlas sí se ve).
+  // contar; las de 0 mm también lo llevan, pero recién aparecen desde TODAS. Las "s/d" lo muestran solo al tocarlas.
   const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades) {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
@@ -148,7 +148,7 @@ window.Acumulado = (function () {
       .filter(q => acerc >= TODAS || q.s.valor >= 1)
       .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor - a.s.valor)
       .forEach(q => {
-        const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "0 mm" && t !== "s/d" ? q.e.n : "";
+        const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
         const w = ancho(t, nombre) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
         const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
         const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
