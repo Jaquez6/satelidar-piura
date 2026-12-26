@@ -78,7 +78,7 @@ window.Acumulado = (function () {
 
   // ---------------------------------------------------------------- Textos
   const uno = n => (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
-  const corto = s => s.of && s.of.manda ? (s.valor >= 10 ? Math.round(s.valor) : uno(s.valor)) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm >= 10 ? String(Math.round(s.mm)) : s.mm ? uno(s.mm) : s.previa && s.dia ? uno(s.dia) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
+  const corto = s => s.of && s.of.manda ? uno(s.valor) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.mm ? uno(s.mm) : s.previa && s.dia ? uno(s.dia) : "0") + (s.mm && s.antes ? "+" : "") + " mm";
   const reloj = h => new Date(h * 3600000).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "numeric", hour12: true });
   const dia = h => new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "short", day: "numeric" });
   const cuando = (h, ref) => reloj(h) + (dia(h) === dia(ref) ? "" : " (" + dia(h) + ")");
@@ -268,7 +268,7 @@ window.Acumulado = (function () {
       '<p class="nota" style="margin-top:4px">Se suma desde que empezó a llover hasta que pasan 6 horas secas; en gris, la lluvia que ya terminó. ' +
       "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. se quitan los números de la lluvia anterior; al tocar la estación sigue el detalle. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
     document.getElementById("dato").before(l);
-    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40 mm", true, "Piura", pegada(2));   // 9 p. m., de ejemplo
+    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, "Piura", pegada(2));   // 9 p. m., de ejemplo
 
     traer();
     document.addEventListener("visibilitychange", ponerAlDia);
