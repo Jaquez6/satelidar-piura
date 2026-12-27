@@ -1,10 +1,11 @@
-// Intermediario de los radares de Ica y Lima: Senamhi no responde a los servidores de GitHub, pero sí a Cloudflare.
+// Intermediario de los radares de Ica y Lima, y respaldo del de Piura (que sale de senamhi-prueba): Senamhi no responde a los servidores de GitHub, pero sí a Cloudflare.
 // Solo lee, solo estos radares, y solo con la clave (cabecera X-Clave; se guarda con: npx wrangler secret put CLAVE).
 //   /{radar}/lista                 lista de imágenes, con la misma forma que el intermediario de Piura
 //   /{radar}/imagen?f={archivo}    una imagen de esa lista
 const SERVICIO = "https://servicios.senamhi.gob.pe/api/";
 const UA = "lluvia.pe/1.0 (proyecto personal; consulta cada 5 minutos; datos de Senamhi con credito)";
 const RADARES = {
+  "piura": { consulta: "station=PIU&product=HRef_QC&level=E00p5", carpeta: "PIU/HRef/PPI/00p5", nombre: /^RadarPIU_\d{8}-\d{4}_HRef_E00p5_QC\.png$/ },
   "ica": { consulta: "station=ICA&product=HRef_QC&level=E00p5", carpeta: "ICA/HRef/PPI/00p5", nombre: /^RadarICA_\d{8}-\d{4}_HRef_E00p5_QC\.png$/ },
   "lima": { consulta: "station=LIM&product=HRef&level=E00p0", carpeta: "LIM/HRef/PPI/00p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E00p0\.png$/ },
   "lima-2": { consulta: "station=LIM&product=HRef&level=E02p0", carpeta: "LIM/HRef/PPI/02p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E02p0\.png$/ },

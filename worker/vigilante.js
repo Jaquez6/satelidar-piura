@@ -19,6 +19,7 @@ const MARGEN = 1.5, MINIMO_ATAQUE = 10000;
 const CALMA = 3;                     // revisiones tranquilas seguidas (15 min) para dar por terminado un pico
 const RADAR_VIEJO = 25 * MINUTO;     // edad del último cuadro para avisar; lo normal es que nunca pase de unos 14 min
 const LIMA_VIEJO = 60 * MINUTO;     // la fuente de Lima ya viene con 20 a 30 min de atraso
+const RESPALDO_LARGO = 60 * MINUTO, RESPALDO_VIGENTE = 15 * MINUTO;   // Piura con la fuente de respaldo; la nota se renueva cada 5 min
 const RECORDAR_RADAR = 6 * 3600000;  // si sigue sin actualizarse, lo recuerda cada 6 horas
 
 // mm: Senamhi publica por hora y suele tardar 1 o 2. Se avisa si más de la mitad de las estaciones que normalmente reportan
@@ -133,6 +134,18 @@ async function revisarRadar(env, e, ahora, nombre = "", archivo = "datos/estado.
   }
 }
 
+// ¿Piura lleva más de una hora con la fuente de respaldo? La nota la escribe actualizar.py solo mientras la usa. Avisa una vez por corte
+async function revisarRespaldo(env, e, ahora) {
+  const o = await env.DATOS.get("vigilante/respaldo.json");
+  if (!o) return;
+  if (ahora - o.uploaded.getTime() > RESPALDO_VIGENTE) { e.respaldo = null; return; }
+  const { desde, motivo } = await o.json();
+  if (e.respaldo || ahora - Date.parse(desde) < RESPALDO_LARGO) return;
+  await avisar(env, ["El radar de Piura está usando el respaldo",
+    `La web anterior de Senamhi falla desde las ${hora(desde)}: ${motivo}.\nLos cuadros siguen llegando por el servicio nuevo, el mismo de Ica y Lima. No tienes que hacer nada: cuando la anterior vuelva, se usa otra vez sola.\nSi dura varios días, puede que la hayan apagado.`]);
+  e.respaldo = desde;
+}
+
 // ¿Siguen llegando los mm? Distingue si falla nuestro proceso, si Senamhi no responde o si responde sin datos nuevos
 export function estadoMm(d, ahora) {
   const hoy = Math.floor(ahora / 3600000), base = hoy - 30 - d.desde;
@@ -171,7 +184,7 @@ async function revisarMm(env, e, ahora) {
 
 export async function vigilar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : {};
-  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, ica: null, lima: null, mm: null, servicio: false, ...previo };
+  const e = { activo: false, tipo: null, calma: 0, fallas: 0, radar: null, ica: null, lima: null, respaldo: null, mm: null, servicio: false, ...previo };
   try {
     if (env.TELEGRAM_CHAT && e.chat !== env.TELEGRAM_CHAT) {                              // sirve de prueba al cambiar de chat o grupo
       if (e.activo) await avisar(env, ["Los avisos de lluvia.pe llegan aquí", "Este chat recibirá los avisos de mucha gente, posibles ataques y radar sin actualizar."]);
@@ -185,6 +198,7 @@ export async function vigilar(env, ahora = Date.now()) {
   try {
     if (Math.floor(ahora / (5 * MINUTO)) % 3 === 0) await revisarRadar(env, e, ahora, " de Lima", "datos/lima/index.js", "lima", "lluvia.pe/lima", LIMA_VIEJO);
   } catch (err) { console.log("Radar de Lima: " + err.message); }
+  try { await revisarRespaldo(env, e, ahora); } catch (err) { console.log("Respaldo: " + err.message); }
   try { await revisarMm(env, e, ahora); } catch (err) { console.log("mm: " + err.message); }
   try { if (env.CF_TOKEN_LECTURA) await revisarGente(env, e, ahora); } finally {
     if (JSON.stringify(e) !== JSON.stringify(previo)) await env.DATOS.put(CLAVE, JSON.stringify(e), { httpMetadata: { contentType: "application/json" } });

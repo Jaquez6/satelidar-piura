@@ -27,6 +27,8 @@ def entorno(radar, compartida):
     e = {**os.environ, "RADAR": radar, "RAYOS_COMPARTIDOS": str(compartida), "PYTHONIOENCODING": "utf-8"}
     if radar != PRINCIPAL:
         e.update(SALIDA=f"_site-{radar}", RELAY_URL=f"{INTERMEDIARIO}/{RADARES[radar].intermediario or radar}", RELAY_CLAVE=os.environ["RADARES_CLAVE"])
+    elif os.environ.get("RADARES_CLAVE"):          # Piura sale de la web anterior de Senamhi; si falla, del mismo servicio que Ica y Lima
+        e.update(RESPALDO_URL=f"{INTERMEDIARIO}/{radar}", RESPALDO_CLAVE=os.environ["RADARES_CLAVE"])
     return e
 
 

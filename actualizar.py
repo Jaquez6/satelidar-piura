@@ -19,6 +19,7 @@ Variables de entorno opcionales:
                   (en GitHub se deduce sola de GITHUB_REPOSITORY)
   SENAMHI_BASE    por defecto https://www.senamhi.gob.pe
   SALIDA          carpeta de salida (por defecto _site)
+  RESPALDO_URL    segunda dirección para la lista y las imágenes, si falla la de siempre (la pone todos.py en Piura)
 
 Requiere: numpy, Pillow, netCDF4 y los archivos del repositorio.
 """
@@ -62,13 +63,18 @@ PATRON = rf"Radar{ACTUAL.archivo}_(\d{{8}})-(\d{{4}})_{ACTUAL.sufijo}\.png$"
 UA = "radar-piura-proyecto-personal/1.0 (consulta cada 5 min; datos de Senamhi con crédito)"
 RELAY_URL = os.environ.get("RELAY_URL", "").rstrip("/")
 RELAY_CLAVE = os.environ.get("RELAY_CLAVE", "")
+# Una fuente es (dirección, clave). Sin dirección: directo a la web de Senamhi
+PRINCIPAL = RELAY_URL, RELAY_CLAVE
+RESPALDO = os.environ.get("RESPALDO_URL", "").rstrip("/"), os.environ.get("RESPALDO_CLAVE", "")
+ATRASADA = timedelta(minutes=12)           # edad del último cuadro para consultar el respaldo; al día nunca pasa de unos 10
+ESPERA = 20 if RESPALDO[0] else 60         # segundos sin respuesta para darla por caída: con respaldo no conviene esperar tanto
 
 def log(*a):
     print(datetime.now(timezone.utc).strftime("%H:%M:%S"), *a, flush=True)
 
 
 # ------------------------------------------------------------------- Red ---
-def pedir(url, datos=None, cabeceras=None, timeout=60):
+def pedir(url, datos=None, cabeceras=None, timeout=ESPERA):
     req = urllib.request.Request(url, data=datos, headers={"User-Agent": UA, **(cabeceras or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
@@ -78,10 +84,11 @@ def nombre_cuadro(t):
     return f"Radar{ACTUAL.archivo}_{t:%Y%m%d-%H%M}_{ACTUAL.sufijo}"
 
 
-def lista_radar():
+def lista_radar(fuente=PRINCIPAL):
     """Pide a Senamhi la lista de imágenes -> [(hora_utc, url_relativa)]."""
-    if RELAY_URL:
-        j = json.loads(pedir(f"{RELAY_URL}/lista", cabeceras={"X-Clave": RELAY_CLAVE}).decode("utf-8"))
+    direccion, clave = fuente
+    if direccion:
+        j = json.loads(pedir(f"{direccion}/lista", cabeceras={"X-Clave": clave}).decode("utf-8"))
         if j.get("status") != "OK":
             raise RuntimeError(f"El intermediario respondió algo inesperado: {str(j)[:200]}")
         salida = []
@@ -227,24 +234,87 @@ def reconstruir_indice():
     return cuadros
 
 
-def lista_con_el_ultimo():
+def lista_con_el_ultimo(fuente=PRINCIPAL):
     """La lista de Senamhi. Si el cuadro que toca todavía no salió, espera un poco y vuelve a preguntar.
 
     Solo cuando Senamhi viene al día: si ya faltaba el cuadro anterior hay un corte, y esperar no sirve.
     """
     if not CICLO:                             # ritmo irregular: no se sabe cuál toca
-        return lista_radar()
+        return lista_radar(fuente)
     # El que ya debería estar, o el que sale en los próximos 40 segundos
     toca = datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
     limite = toca.timestamp() + DEMORA + PACIENCIA
     time.sleep(max(0, toca.timestamp() + DEMORA + LISTADO - time.time()))
     while True:
-        lista = lista_radar()
+        lista = lista_radar(fuente)
         ultimo = lista[-1][0] if lista else None
         if ultimo is None or ultimo >= toca or ultimo < toca - timedelta(seconds=CICLO) or time.time() + CADA > limite:
             return lista
         log(f"Aún no sale el cuadro de las {toca:%H:%M}; vuelvo a preguntar en {CADA} s.")
         time.sleep(CADA)
+
+
+def elegir_lista():
+    """La lista y la fuente de donde salió -> (lista, fuente, motivo del respaldo o None).
+
+    Siempre se prueba primero la de siempre. Al respaldo solo se le pregunta si esa falla o se quedó sin cuadros nuevos, y
+    solo se usa si trae uno más reciente: si están iguales, el corte es del radar.
+    """
+    lista, error = [], None
+    try:
+        lista = lista_con_el_ultimo()
+    except Exception as e:                                   # noqa: BLE001
+        if not RESPALDO[0]:
+            raise
+        error = e
+    ultimo = lista[-1][0] if lista else None
+    if not RESPALDO[0] or ultimo and datetime.now(timezone.utc) - ultimo <= ATRASADA:
+        return lista, PRINCIPAL, None
+    motivo = (f"no respondió bien ({type(error).__name__}: {error})" if error
+              else f"su último cuadro es de las {ultimo:%H:%M} UTC" if ultimo else "su lista llegó vacía")
+    log(f"La web anterior de Senamhi: {motivo}. Pregunto al respaldo.")
+    try:
+        otra = lista_con_el_ultimo(RESPALDO)
+    except Exception as e:                                   # noqa: BLE001
+        log(f"El respaldo tampoco respondió: {type(e).__name__}: {e}")
+        otra = []
+    if otra and (ultimo is None or otra[-1][0] > ultimo):
+        return otra, RESPALDO, motivo
+    if error:
+        raise error
+    return lista, PRINCIPAL, None
+
+
+def bajar_imagen(fuente, nombre, url, intentos=1):
+    direccion, clave = fuente
+    while intentos > 1:              # el servicio nuevo a veces lista un cuadro unos segundos antes de tener la imagen
+        try:
+            return bajar_imagen(fuente, nombre, url)
+        except urllib.error.HTTPError:
+            intentos -= 1
+            time.sleep(CADA)
+    crudo = pedir(f"{direccion}/imagen?f={nombre}", cabeceras={"X-Clave": clave}) if direccion else pedir(SENAMHI + url)
+    if not crudo.startswith(b"\x89PNG"):
+        raise RuntimeError("lo que llegó no es una imagen")
+    return crudo
+
+
+def anotar_respaldo(motivo):
+    """Deja en R2 desde cuándo se usa el respaldo; worker/vigilante.js avisa si pasa de una hora.
+
+    Solo se llama cuando se usó. Al volver la fuente de siempre no se escribe nada: la nota queda vieja y deja de contar.
+    """
+    s3, clave, ahora = r2_sync._cliente(), "vigilante/respaldo.json", datetime.now(timezone.utc)
+    desde = ahora.isoformat()
+    try:
+        o = s3.get_object(Bucket=r2_sync._bucket(), Key=clave)
+        if ahora - o["LastModified"] < timedelta(minutes=15):          # viene de la corrida anterior: es el mismo corte
+            desde = json.loads(o["Body"].read())["desde"]
+    except s3.exceptions.NoSuchKey:
+        pass
+    s3.put_object(Bucket=r2_sync._bucket(), Key=clave, ContentType="application/json",
+                  Body=json.dumps({"desde": desde, "motivo": motivo}, ensure_ascii=False).encode())
+    log(f"Radar por el respaldo desde {desde[:16]} UTC.")
 
 
 def archivar_nivel(base, sufijo, temperaturas):
@@ -286,10 +356,10 @@ def main():
 
     ahora = datetime.now(timezone.utc)
     try:
-        lista = lista_con_el_ultimo()
+        lista, fuente, motivo = elegir_lista()
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude pedir la lista a Senamhi: {e}")
-        lista = []
+        lista, fuente, motivo = [], PRINCIPAL, None
     lista = [(t, u) for t, u in lista if t >= ahora - VENTANA]
     nuevos = [(t, u) for t, u in lista
               if not (DATOS / "radar" / f"{nombre_cuadro(t)}_lluvia.png").exists()]
@@ -309,10 +379,16 @@ def main():
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
             ruta_radar.parent.mkdir(parents=True, exist_ok=True)
-            if RELAY_URL:
-                ruta_radar.write_bytes(pedir(f"{RELAY_URL}/imagen?f={nombre}", cabeceras={"X-Clave": RELAY_CLAVE}))
-            else:
-                ruta_radar.write_bytes(pedir(SENAMHI + url))
+            paciencia = 6 if t == lista[-1][0] else 1        # solo en el respaldo, y solo con el más nuevo
+            try:
+                imagen = bajar_imagen(fuente, nombre, url, paciencia if fuente == RESPALDO else 1)
+            except Exception as e:                           # noqa: BLE001
+                if fuente == RESPALDO or not RESPALDO[0]:
+                    raise
+                log(f"  la web anterior no entregó {nombre} ({type(e).__name__}: {e}); la pido al respaldo.")
+                imagen = bajar_imagen(RESPALDO, nombre, url, paciencia)
+                fuente, motivo = RESPALDO, f"no entregó una imagen ({type(e).__name__}: {e})"      # y las que falten, también
+            ruta_radar.write_bytes(imagen)
 
             ruta_nc = sx.descargar_cercano(t, DESCARGAS / "goes")
             clave = str(ruta_nc)
@@ -359,6 +435,12 @@ def main():
     if r2_sync.configurado():
         s, a, b = r2_sync.subir(DATOS)
         log(f"R2: {s} subidos, {a} archivados, {b} borrados.")
+        if motivo:
+            print(f"::warning title=Radar {ACTUAL.id} por el respaldo::La web anterior de Senamhi: {motivo}", flush=True)
+            try:
+                anotar_respaldo(motivo)
+            except Exception as e:                          # noqa: BLE001
+                log(f"No pude anotar el uso del respaldo: {type(e).__name__}: {e}")
         try:
             cerros.guardar(log)
         except Exception as e:                              # noqa: BLE001
