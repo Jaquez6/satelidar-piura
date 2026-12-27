@@ -278,11 +278,13 @@ window.Mejoras = (function () {
   }
 
   // ================================================================ Exportar imagen, video y GIF
-  // Medidas del marco. La imagen no lleva línea de tiempo, así que su pie es más bajo; se dibuja al doble (1200 x 1548),
-  // que entra en los 1600 px a los que WhatsApp suele reducir las fotos. El video va a 1080 x 1422.
-  const LADO = 600, ARRIBA = 66, ABAJO = 124, ABAJO_IMAGEN = 108, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8;
-  const ALTO_MARCA = 21, ANCHO_MARCA = ALTO_MARCA * 2615 / 590;   // el logo en la imagen, el video y el GIF: el mismo dibujo de la cabecera
-  const BASE_MARCA = 37 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
+  // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
+  // muestra sin recortar. Lo que no ocupan la cabecera ni el pie es para el mapa.
+  const LADO = 600, ALTO = 750, ARRIBA = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 38;      // TIEMPO: la línea de tiempo del video
+  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
+  const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
+  const SELLO = { ancho: 178, alto: 30, logo: 20 };         // logo y hora dentro del mapa, para que queden si recortan la imagen en cuadrado
   let marca = null;
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
@@ -290,42 +292,80 @@ window.Mejoras = (function () {
   });
   const respirar = () => new Promise(r => setTimeout(r, 0));
 
-  // Cuadrado que se está viendo en el mapa (o la zona completa), en coordenadas Mercator
-  function encuadre() {
+  // Lo que se está viendo en el mapa (o la zona completa), en coordenadas Mercator. am: alto del mapa en lo exportado
+  function encuadre(am) {
     const e = P.estado(), map = (e.lado ? P.B : P.A).map, crs = L.CRS.EPSG3857;
     const zona = L.latLngBounds(P.VISTA), v = map.getBounds();
     const a = crs.project(L.latLng(zona.getNorth(), zona.getWest())), b = crs.project(L.latLng(zona.getSouth(), zona.getEast()));
     const a2 = crs.project(v.getNorthWest()), b2 = crs.project(v.getSouthEast());
-    const total = Math.min(b.x - a.x, a.y - b.y);
-    const lado = Math.min(total, b2.x - a2.x, a2.y - b2.y);    // el cuadrado que entra en lo que se ve
+    const f = am / LADO, total = Math.min(b.x - a.x, (a.y - b.y) / f);
+    const lado = Math.min(total, b2.x - a2.x, (a2.y - b2.y) / f), medio = lado * f / 2;    // el ancho del recuadro que entra en lo que se ve
     const cx = Math.min(b.x - lado / 2, Math.max(a.x + lado / 2, (a2.x + b2.x) / 2));
-    const cy = Math.min(a.y - lado / 2, Math.max(b.y + lado / 2, (a2.y + b2.y) / 2));
-    const x0 = cx - lado / 2, y0 = cy + lado / 2, k = LADO / lado;
+    const cy = Math.min(a.y - medio, Math.max(b.y + medio, (a2.y + b2.y) / 2));
+    const x0 = cx - lado / 2, y0 = cy + medio, k = LADO / lado;
     const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
-    pos.acerc = Math.log2(total / lado);
+    pos.acerc = Math.log2(total / lado); pos.am = am;
     pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif");
     // Para el encabezado, el mismo lugar que muestra la cabecera de la página: así nunca dicen cosas distintas
     const c = pos.lugar = Cabecera.lugar(), p = pos(c[1], c[2]);
-    pos.zona = (pos.acerc < 1 ? "" : Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - LADO / 2) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
+    pos.zona = (pos.acerc < 1 ? "" : Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - am / 2) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
     // Lo mismo en las unidades del mapa propio (0 a 1)
     const m = 2 * Math.PI * 6378137, t = { k: k * m, x: (-m / 2 - x0) * k, y: ARRIBA + (y0 - m / 2) * k };
-    pos.t = t; pos.vista = [-t.x / t.k, (ARRIBA - t.y) / t.k, (LADO - t.x) / t.k, (ARRIBA + LADO - t.y) / t.k];
+    pos.t = t; pos.vista = [-t.x / t.k, (ARRIBA - t.y) / t.k, (LADO - t.x) / t.k, (ARRIBA + am - t.y) / t.k];
     return pos;
   }
 
-  // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final
-  async function prepararMapa(alto, escala) {
-    const pos = encuadre();
-    await Mapa.cargar(pos.vista, pos.acerc);
+  // Esquina de abajo donde va el sello: la que tenga menos lluvia y nombres. En el video se elige una vez, con el último cuadro
+  function esquina(pos, lluvia, c) {
+    const { ancho: w, alto: h } = SELLO, y = ARRIBA + pos.am - h - 10, k = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    k.canvas.width = w; k.canvas.height = h;
+    const lista = [14, LADO - w - 14].map(x => {
+      const caja = [x, y, x + w, y + h];
+      let peso = pos.ciudades.cajas.filter(q => q[0] < caja[2] && q[2] > x && q[1] < caja[3] && q[3] > y).length * w * h / 12;
+      if (lluvia) try {
+        const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
+        k.clearRect(0, 0, w, h); k.drawImage(lluvia, p[0] - x, p[1] - y, q[0] - p[0], q[1] - p[1]);
+        const d = k.getImageData(0, 0, w, h).data;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 40) peso++;
+      } catch (e) { /* imagen de otro sitio: no se puede leer */ }
+      return { caja, peso };
+    });
+    return (lista[1].peso < lista[0].peso ? lista[1] : lista[0]).caja;
+  }
+
+  // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final. c: cuadro con que se ubica el sello
+  async function prepararMapa(am, escala, c) {
+    const pos = encuadre(am);
+    const [lluvia] = await Promise.all([imagen(c.radar), Mapa.cargar(pos.vista, pos.acerc)]);
+    const s = pos.sello = esquina(pos, lluvia, c), cajas = pos.ciudades.cajas;
+    // Una ciudad que quedaría debajo del sello no se escribe; los nombres del mapa y los mm lo esquivan
+    const tapa = q => q[0] < s[2] && q[2] > s[0] && q[1] < s[3] && q[3] > s[1];
+    pos.ciudades = pos.ciudades.filter((q, i) => !tapa(cajas[2 * i]) && !tapa(cajas[2 * i + 1]));      // cada ciudad: su nombre y su punto
+    pos.ciudades.cajas = cajas;
     [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
       const l = pos[n] = document.createElement("canvas"), x = l.getContext("2d");
-      l.width = LADO * escala; l.height = alto * escala; x.scale(escala, escala);
-      dibujar(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
+      l.width = LADO * escala; l.height = ALTO * escala; x.scale(escala, escala);
+      dibujar(x, pos.t, pos.vista, pos.acerc, cajas.concat([s]));
     });
     pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
     pos.tapado = Mapa.hayTapado(pos.vista);
-    pos.alturaTotal = alto; pos.escala = escala;
+    pos.conSat = !!c.sat;
     return pos;
+  }
+
+  function dibujarMarca(ctx, x, y, alto) {
+    marca = marca || [["gota", "#27a4f2"], ["pixel", "#ffffff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
+    ctx.save(); ctx.translate(x, y); ctx.scale(alto / 590, alto / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
+  }
+  function sello(ctx, pos, c) {
+    const [x, y, x2, y2] = pos.sello, h = y2 - y;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, x2 - x, h, 7) : ctx.rect(x, y, x2 - x, h);
+    ctx.fillStyle = "rgba(11,15,20,.8)"; ctx.fill();
+    dibujarMarca(ctx, x + 8, y + (h - SELLO.logo) / 2, SELLO.logo);
+    ctx.fillStyle = "#fff"; ctx.font = "700 14px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText(hora(c.radar_utc), x2 - 8, y + h / 2 + 1, x2 - x - 24 - SELLO.logo * RAZON_MARCA);
+    ctx.restore();
   }
 
   function nombrar(ctx, pos) {                               // ciudades
@@ -349,10 +389,10 @@ window.Mejoras = (function () {
 
   // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
   function componer(ctx, c, sat, lluvia, pos, e, tramo) {
-    const W = LADO, H = pos.alturaTotal;
+    const W = LADO, H = ALTO, bajo = ARRIBA + pos.am;
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, H);
     ctx.save();
-    ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, LADO); ctx.clip();
+    ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, pos.am); ctx.clip();
     const pegar = (im, l) => {
       if (!im) return;
       const p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]);
@@ -385,26 +425,32 @@ window.Mejoras = (function () {
     }
     ctx.restore();
 
-    // Cabecera: marca y hora
-    ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, ARRIBA + LADO, W, H - ARRIBA - LADO);
-    ctx.fillStyle = "#ebeff3"; ctx.textAlign = "left"; ctx.font = "700 19px system-ui, sans-serif";
-    ctx.fillText(document.title, 16, 25);
-    marca = marca || [["gota", "#27a4f2"], ["pixel", "#ffffff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
-    ctx.save(); ctx.translate(16, 37); ctx.scale(ALTO_MARCA / 590, ALTO_MARCA / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
-    // Sobre la misma línea de base que las letras del logo
-    ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.fillText("· " + rotulo(pos, c), 16 + ANCHO_MARCA + 7, BASE_MARCA);
-    ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = "700 27px system-ui, sans-serif";
-    ctx.fillText(hora(c.radar_utc), W - 16, 25);
-    ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif"; ctx.fillText(dia(c.radar_utc), W - 16, 49);
+    // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
+    ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, ARRIBA); ctx.fillRect(0, bajo, W, H - bajo);
+    dibujarMarca(ctx, 16, (ARRIBA - ALTO_MARCA) / 2, ALTO_MARCA);
+    ctx.textBaseline = "middle";
+    const x = 16 + ANCHO_MARCA + 8, lugar = "· " + rotulo(pos, c), reloj = hora(c.radar_utc), fecha = dia(c.radar_utc);
+    ctx.font = "13px system-ui, sans-serif"; const af = ctx.measureText(fecha).width;
+    ctx.font = "15px system-ui, sans-serif"; const al = ctx.measureText("· " + (pos.estacion ? pos.lugar[0] + " · 00.0 °C" : pos.zona)).width;
+    ctx.font = "700 27px system-ui, sans-serif"; const ah = ctx.measureText("12:00 p. m.").width;      // ancho fijo: que nada se corra en el video
+    const junto = pos.junto = pos.junto === undefined ? x + al + 12 + af + 10 + ah <= W - 16 : pos.junto;
+    ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.fillText(reloj, W - 16, junto ? 26 : 19);
+    ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif";
+    ctx.fillText(fecha, junto ? W - 16 - (tramo ? ah : anchoHora(ctx, reloj)) - 10 : W - 16, junto ? 28 : 40);
+    ctx.textAlign = "left"; ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.textBaseline = "alphabetic";
+    ctx.fillText(lugar, x, BASE_MARCA, W - 16 - ah - (junto ? af + 22 : 12) - x);
+    ctx.textBaseline = "middle";
 
-    if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo);
-    pie(ctx, ARRIBA + LADO + (tramo ? 44 : 6), mm, !tramo, pos.tapado);
+    if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo); else sello(ctx, pos, c);      // en el video el sello va al final
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos);
   }
+  function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
   // De dónde a dónde va el video o GIF y en qué momento está
-  function lineaDeTiempo(ctx, ahora, tramo) {
-    const W = LADO, lx = 16, lw = W - 32, ly = ARRIBA + LADO + 17, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
+  function lineaDeTiempo(ctx, ahora, tramo, y) {
+    const W = LADO, lx = 16, lw = W - 32, ly = y + 17, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
+    ctx.textBaseline = "middle";
     barra(lx + lw, "#2c353f"); barra(en(ahora), "#dde0e4");
     ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#9ba5af";
     ctx.textAlign = "left"; ctx.fillText(hora(ini), lx - 3, ly + 19);
@@ -419,9 +465,15 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(en(ahora), ly, 7, 0, 7); ctx.fill();
   }
 
+  // De quién es lo que se ve, según lo que esté encendido
+  function deSenamhi(radar, estaciones) {
+    if (/IGP/.test(RADAR.fuentes)) return radar || estaciones ? (radar ? "Radar del IGP" + (estaciones ? " y estaciones" : "") : "Estaciones") + ", vía Senamhi" : "";
+    return radar || estaciones ? (radar ? "Radar" + (estaciones ? " y estaciones" : "") : "Estaciones") + ": Senamhi" : "";
+  }
+
   // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
   // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
-  function pie(ctx, y, mm, conOficial, tapado) {
+  function pie(ctx, y, mm, conOficial, pos) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -429,7 +481,7 @@ window.Mejoras = (function () {
       ctx.fillStyle = "#ebeff3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
     });
     if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#ebeff3"; ctx.fillText("Rayos", x + 17, y + 24); x += 17 + ctx.measureText("Rayos").width + 14; }
-    if (tapado) {                                            // si no entra el nombre completo, va el corto
+    if (pos.tapado) {                                            // si no entra el nombre completo, va el corto
       const t = x + 21 + ctx.measureText("Radar tapado").width <= LADO - 8 ? "Radar tapado" : "Tapado";
       ctx.save(); ctx.translate(x, y + 17); ctx.beginPath(); ctx.rect(0, 0, 16, 12); ctx.clip(); Mapa.muestraSombra(ctx, 16, 12); ctx.restore();
       ctx.fillStyle = "#ebeff3"; ctx.fillText(t, x + 21, y + 24);
@@ -437,10 +489,10 @@ window.Mejoras = (function () {
     ctx.fillStyle = "#9ba5af"; ctx.font = "12px system-ui, sans-serif";
     if (mm) {
       const l = [mm.horas && (mm.relojes ? "mm medidos hasta esa hora" : "mm medidos hasta: " + mm.horas), conOficial && mm.oficial && "✓ total oficial del día (7 a. m. a 7 a. m.)"].filter(Boolean);
-      if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 46.5, 5);
+      if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 49.5, 5);
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
-    ctx.fillText("Datos: NOAA GOES-19, " + RADAR.fuentes + " · no es un aviso oficial", 16, y + 50);
+    ctx.fillText([deSenamhi(+el("opRad").value > 0, !!mm || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
@@ -452,14 +504,14 @@ window.Mejoras = (function () {
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const caja = [0, ARRIBA, LADO, ARRIBA + LADO], conEstelas = Movimiento.paraVideo(lista, encuadre(), caja);
-    const alto = ARRIBA + LADO + ABAJO + (Acumulado.visible() ? 20 : 0), hoja = () => {      // 20: una línea más al pie, y el video necesita medidas pares
+    const am = altoMapa(true), caja = [0, ARRIBA, LADO, ARRIBA + am], conEstelas = Movimiento.paraVideo(lista, encuadre(am), caja);
+    const alto = ALTO, hoja = () => {
       const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
       l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
       x.scale(escala, escala); x.imageSmoothingQuality = "high";
       return x;
     };
-    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(alto, escala);
+    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista[lista.length - 1]);
     const nombres = hoja(); nombrar(nombres, pos);            // no cambian: se escriben una vez
     let estelas = conEstelas;
     const reiniciar = () => { estelas = Movimiento.paraVideo(lista, pos, caja); };
@@ -474,22 +526,23 @@ window.Mejoras = (function () {
     // cuadros reales ya compuestos, así que cuesta una copia. La hora no se mezcla (se leería doble): cambia a la mitad.
     const fundir = (a, t) => {
       mezclar(a);
-      ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, LADO); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
       ctx.restore();
+      sello(ctx, pos, lista[a < .5 ? iAntes : iAhora]);
     };
     const mezclar = a => {
-      const W = LADO, y = ARRIBA + LADO, f = j => Date.parse(lista[j].radar_utc);
+      const W = LADO, y = ARRIBA + am, f = j => Date.parse(lista[j].radar_utc);
       ctx.drawImage((a < .5 ? antes : ahora).canvas, 0, 0, W, alto);
       if (a >= 1) return;
       ctx.save();
-      ctx.beginPath(); ctx.rect(0, ARRIBA, W, LADO); ctx.clip();
+      ctx.beginPath(); ctx.rect(0, ARRIBA, W, am); ctx.clip();
       ctx.drawImage(antes.canvas, 0, 0, W, alto);
       ctx.globalAlpha = a; ctx.drawImage(ahora.canvas, 0, 0, W, alto);
       ctx.restore();
       ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, y, W, 44);  // la barra avanza de forma continua
-      lineaDeTiempo(ctx, f(iAntes) + (f(iAhora) - f(iAntes)) * a, tramo);
+      lineaDeTiempo(ctx, f(iAntes) + (f(iAhora) - f(iAntes)) * a, tramo, y);
     };
     return { lista, lienzo, ctx, pintar, fundir, reiniciar, fin, modo: e.modo };
   }
@@ -500,7 +553,7 @@ window.Mejoras = (function () {
   async function codecDeVideo(alto) {                        // null = este equipo no puede crear el video
     if (!window.VideoEncoder || !window.VideoFrame) return null;
     for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
-      const c = { codec, width: LADO * ESCALA_VIDEO, height: alto || (ARRIBA + LADO + ABAJO) * ESCALA_VIDEO, bitrate: 4e6, framerate: FPS, avc: { format: "avc" } };
+      const c = { codec, width: LADO * ESCALA_VIDEO, height: alto || ALTO * ESCALA_VIDEO, bitrate: 4e6, framerate: FPS, avc: { format: "avc" } };
       try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch (e) { /* se prueba el siguiente */ }
     }
     return null;
@@ -623,10 +676,9 @@ window.Mejoras = (function () {
 
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
   async function crearImagen() {
-    const e = P.estado(), c = e.cuadros[e.indice], estelas = Movimiento.paraImagen(c, encuadre(), [0, ARRIBA, LADO, ARRIBA + LADO]);
-    const alto = ARRIBA + LADO + ABAJO_IMAGEN - (Acumulado.visible() ? 0 : 17);
-    const pos = await prepararMapa(alto, ESCALA_IMAGEN), lienzo = document.createElement("canvas");
-    lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = alto * ESCALA_IMAGEN;
+    const e = P.estado(), c = e.cuadros[e.indice], am = altoMapa(false), estelas = Movimiento.paraImagen(c, encuadre(am), [0, ARRIBA, LADO, ARRIBA + am]);
+    const pos = await prepararMapa(am, ESCALA_IMAGEN, c), lienzo = document.createElement("canvas");
+    lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = ALTO * ESCALA_IMAGEN;
     pos.estelas = estelas;
     const ctx = lienzo.getContext("2d");
     ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
