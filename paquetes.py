@@ -84,17 +84,18 @@ def _contenidos(archivos, datos):
 
 def actualizar(datos, log=print):
     cuadros = _leer_js(datos / "index.js") or []
+    solos = _leer_js(datos / "sin_radar.js") or []             # momentos con nubes y sin radar (sin_radar.py)
     carpeta = datos / "paq"
     carpeta.mkdir(parents=True, exist_ok=True)
     existentes = {f.name for f in carpeta.glob("*.bin")}
 
     # Qué archivos lleva cada paquete
     contenido = {}
-    for c in cuadros:
-        hora = re.sub(r"\D", "", c["radar_utc"])[:10]            # AAAAMMDDHH, en UTC
+    for c in cuadros + solos:
+        hora = re.sub(r"\D", "", c.get("radar_utc") or c["utc"])[:10]            # AAAAMMDDHH, en UTC
         for tipo, sufijo in TIPOS.items():
             lista = contenido.setdefault((tipo, hora), [])
-            nuevos = [c["radar"]] if tipo == "azul" else []
+            nuevos = [c["radar"]] if tipo == "azul" and "radar" in c else []
             if c.get("sat"):
                 nuevos.append(c["sat"].replace("_sat.png", sufijo))
             lista += [n for n in nuevos if n not in lista]
@@ -128,7 +129,7 @@ def actualizar(datos, log=print):
             f.unlink()
 
     compacto = {"separators": (",", ":"), "ensure_ascii": False}
-    partes = {"CUADROS": cuadros, "EXTRA": _leer_js(datos / "extra.js") or {}, "PAQUETES": indice}
+    partes = {"CUADROS": cuadros, "SIN_RADAR": solos, "EXTRA": _leer_js(datos / "extra.js") or {}, "PAQUETES": indice}
     rayos = _leer_js(datos / "rayos.js")
     if rayos:
         partes["RAYOS"] = rayos

@@ -12,6 +12,7 @@ Fechas y horas en UTC (Perú + 5). Cada hora se guarda una sola vez, cuando ya c
 porque Senamhi a veces publica tarde. El formato de los paquetes está en paquetes.py; el de los mm, en worker/estaciones.js.
 """
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
@@ -49,7 +50,7 @@ def _escribir(s3, clave, valor):
                   ContentType="application/json; charset=utf-8", CacheControl="public, max-age=3600")
 
 
-def _guardar_hora(s3, hora, estado):
+def _guardar_hora(s3, hora, estado, sin=()):
     """Copia los paquetes de esa hora y, al final, su JSON: si el JSON está, la hora quedó completa."""
     carpeta, hh, clave = f"{CARPETA}{hora:%Y-%m-%d}/", f"{hora:%H}", f"{hora:%Y%m%d%H}"
     for tipo, horas in estado["PAQUETES"].items():
@@ -67,7 +68,8 @@ def _guardar_hora(s3, hora, estado):
         "cuadros": cuadros,
         "extra": {k: v for k, v in estado["EXTRA"].items() if k in nombres},
         "rayos": [r for r in estado["RAYOS"].get("lista", []) if ini <= r[0] < ini + 3600],
-        "movimiento": de_la_hora(estado["MOVIMIENTO"])})
+        "movimiento": de_la_hora(estado["MOVIMIENTO"]),
+        **({"sin_radar": sin} if sin else {})})
 
 
 def juntar_mm(guardado, nuevo, dia):
@@ -117,13 +119,17 @@ def actualizar(datos, ventana, log=print, ahora=None):
     estado, guardadas = None, 0
     # Hacia atrás, mientras la hora siga entera en la ventana: así se recupera solo si el proceso estuvo caído un rato
     while hora >= ahora - ventana:
-        if not _existe(s3, f"{CARPETA}{hora:%Y-%m-%d}/{hora:%H}.json"):
+        # Si a esa hora le faltó el radar, se espera a que esté por salir de la ventana: Senamhi puede completarla después
+        sin = [c for c in _leer_js(datos / "sin_radar.js") or [] if datetime.fromisoformat(c["utc"]).strftime("%Y%m%d%H") == f"{hora:%Y%m%d%H}"]
+        alguno = any(re.sub(r"\D", "", c["radar_utc"])[:10] == f"{hora:%Y%m%d%H}" for c in _leer_js(datos / "index.js") or [])
+        espera = (sin or not alguno) and hora - timedelta(hours=1) >= ahora - ventana
+        if not espera and not _existe(s3, f"{CARPETA}{hora:%Y-%m-%d}/{hora:%H}.json"):
             estado = estado or {k: _leer_js(datos / f) or {} for k, f in (
                 ("CUADROS", "index.js"), ("EXTRA", "extra.js"), ("RAYOS", "rayos.js"), ("MOVIMIENTO", "movimiento.js"))}
             if "PAQUETES" not in estado:
                 texto = (datos / "estado.js").read_text(encoding="utf-8")
                 estado["PAQUETES"] = json.loads(texto.split("window.PAQUETES=", 1)[1].split(";\n", 1)[0])
-            _guardar_hora(s3, hora, estado)
+            _guardar_hora(s3, hora, estado, sin)
             guardadas += 1
         hora -= timedelta(hours=1)
     if guardadas:                                    # una vez por hora

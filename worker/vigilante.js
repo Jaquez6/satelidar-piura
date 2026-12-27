@@ -115,10 +115,10 @@ async function avisar(env, [titulo, texto]) {
 async function revisarRadar(env, e, ahora, nombre = "", archivo = "datos/estado.js", campo = "radar", ruta = "lluvia.pe", limite = RADAR_VIEJO) {
   const o = await env.DATOS.get(archivo);
   if (!o) return;
-  const ultimo = Math.max(...[...(await o.text()).matchAll(/"radar_utc": ?"([^"]+)"/g)].map(q => Date.parse(q[1])));
+  const s = e[campo], horas = [...(await o.text()).matchAll(/"radar_utc": ?"([^"]+)"/g)].map(q => Date.parse(q[1]));
+  const ultimo = horas.length ? Math.max(...horas) : s ? s.desde : NaN;      // tras 6 horas de corte ya no queda ningún cuadro de radar
   if (!Number.isFinite(ultimo)) return;
   const edad = ahora - ultimo, min = Math.round(edad / MINUTO), hace = min < 120 ? `${min} minutos` : `${Math.round(min / 60)} horas`;
-  const s = e[campo];
   if (edad >= limite) {
     if (s && ahora - s.recordado < RECORDAR_RADAR) return;
     const corre = ahora - o.uploaded.getTime() < 15 * MINUTO;
@@ -126,7 +126,7 @@ async function revisarRadar(env, e, ahora, nombre = "", archivo = "datos/estado.
       `El último cuadro es de las ${hora(ultimo)}, hace ${hace}.\n` + (corre
         ? "Tu proceso sí está corriendo, así que lo más probable es que Senamhi no esté publicando, o que falle el intermediario. Suele volver solo."
         : `Tu proceso no publica nada desde las ${hora(o.uploaded)}. Revisa GitHub, pestaña Actions: puede haber fallado, o puede haber vencido el token que lo dispara.`) +
-      `\n${ruta} sigue abierta y muestra el aviso naranja con la hora del último cuadro.`]);
+      `\n${ruta} sigue abierta, con las nubes y los rayos, y avisa desde qué hora falta el radar.`]);
     e[campo] = { desde: s ? s.desde : ultimo, recordado: ahora };
   } else if (s) {
     await avisar(env, [`El radar${nombre || " de lluvia.pe"} volvió`, `Ya hay un cuadro de las ${hora(ultimo)}. Estuvo sin cuadros nuevos desde las ${hora(s.desde)}.`]);

@@ -80,6 +80,7 @@ window.Paquetes = (function () {
 
   // Dirección final de una imagen. Si ya está, responde al momento; si no, cuando llegue su paquete.
   function pedir(url, usar) {
+    if (url.startsWith("data:")) return usar(url);      // un momento sin radar (juntar, en index.html): no hay nada que bajar
     revisar();
     tipos.add(tipoDe(url));
     const p = falta(url);

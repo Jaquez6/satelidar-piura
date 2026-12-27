@@ -44,6 +44,7 @@ import rayos
 import movimiento
 import paquetes
 import historial
+import sin_radar
 from radares import ACTUAL
 
 RAIZ = Path(__file__).parent
@@ -187,8 +188,11 @@ def _limites(png):
     return json.loads(j.read_text(encoding="utf-8"))["limites"] if j.exists() else None
 
 
-def reconstruir_indice():
-    """Borra lo viejo, empareja radar con satélite y escribe datos/index.js y extra.js."""
+def reconstruir_indice(sin=()):
+    """Borra lo viejo, empareja radar con satélite y escribe datos/index.js y extra.js.
+
+    sin: momentos sin radar (sin_radar.py). Van aparte, en sin_radar.js, que paquetes.py junta en estado.js. -> (cuadros, los de sin)
+    """
     corte = datetime.now(timezone.utc) - VENTANA
     radares = []
     for p in sorted((DATOS / "radar").glob("*_lluvia.png")):
@@ -200,18 +204,24 @@ def reconstruir_indice():
             p.with_suffix(".json").unlink(missing_ok=True)
     sats = sorted((_hora_sat(p.name), p) for p in (DATOS / "sat").glob("*_sat.png") if _hora_sat(p.name))
 
-    cuadros, usados = [], set()
-    for t, p in radares:
+    cuadros, solos, usados = [], [], set()
+
+    def nubes(t):
         cerca = min(sats, key=lambda s: abs(s[0] - t), default=None)
         sat = cerca if cerca and abs(cerca[0] - t) <= MAX_DIF_SAT else None
         if sat:
             usados.add(sat[1].name[:-len("_sat.png")])
-        cuadros.append({
-            "radar_utc": t.isoformat(), "radar": f"{ACTUAL.datos}radar/{p.name}", "radar_limites": _limites(p),
-            "sat_utc": sat[0].isoformat() if sat else None,
-            "sat": f"{ACTUAL.datos}sat/{sat[1].name}" if sat else None,
-            "sat_limites": _limites(sat[1]) if sat else None,
-        })
+        return {"sat_utc": sat[0].isoformat() if sat else None,
+                "sat": f"{ACTUAL.datos}sat/{sat[1].name}" if sat else None,
+                "sat_limites": _limites(sat[1]) if sat else None}
+
+    for t, p in radares:
+        cuadros.append({"radar_utc": t.isoformat(), "radar": f"{ACTUAL.datos}radar/{p.name}", "radar_limites": _limites(p), **nubes(t)})
+    for t in sin:
+        n = nubes(t)
+        if n["sat"]:                          # sin nubes tampoco hay qué mostrar
+            solos.append({"utc": t.isoformat(), **n})
+    (DATOS / "sin_radar.js").write_text("window.SIN_RADAR = " + json.dumps(solos) + ";\n", encoding="utf-8")
 
     # Satélites que ningún cuadro usa: fuera
     for f in (DATOS / "sat").iterdir():
@@ -231,7 +241,7 @@ def reconstruir_indice():
                           encoding="utf-8")
     (DATOS / "index.js").write_text(
         "window.CUADROS = " + json.dumps(cuadros, indent=1, ensure_ascii=False) + ";\n", encoding="utf-8")
-    return cuadros
+    return cuadros, solos
 
 
 def lista_con_el_ultimo(fuente=PRINCIPAL):
@@ -359,7 +369,8 @@ def main():
         lista, fuente, motivo = elegir_lista()
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude pedir la lista a Senamhi: {e}")
-        lista, fuente, motivo = [], PRINCIPAL, None
+        lista, fuente, motivo = None, PRINCIPAL, None
+    responde, lista = lista is not None, lista or []
     lista = [(t, u) for t, u in lista if t >= ahora - VENTANA]
     nuevos = [(t, u) for t, u in lista
               if not (DATOS / "radar" / f"{nombre_cuadro(t)}_lluvia.png").exists()]
@@ -404,15 +415,24 @@ def main():
         except Exception as e:                               # noqa: BLE001
             log(f"  FALLÓ {nombre}: {type(e).__name__}: {e}")
 
-    for otro, sufijo in ACTUAL.otros_niveles if RELAY_URL else ():
+    for otro, sufijo in ACTUAL.otros_niveles if RELAY_URL and responde else ():      # si la lista falló, esta también: no esperar de nuevo
         try:
             archivar_nivel(RELAY_URL.rsplit("/", 1)[0] + "/" + otro, sufijo, temperaturas)
         except Exception as e:                               # noqa: BLE001
             log(f"No pude archivar el nivel {sufijo}: {type(e).__name__}: {e}")
 
-    cuadros = reconstruir_indice()
-    log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución).")
-    if not cuadros:
+    sin = []
+    try:
+        hay = [t for p in (DATOS / "radar").glob("*_lluvia.png") if ACTUAL.sufijo in p.name and (t := _hora_radar(p.name))]
+        sin = sin_radar.momentos(hay, datetime.now(timezone.utc), VENTANA)
+        if sin:
+            sin_radar.bajar_nubes(sin, DATOS, DESCARGAS, temperaturas, log)
+    except Exception as e:                                   # noqa: BLE001
+        log(f"No pude preparar las nubes del corte: {type(e).__name__}: {e}")
+
+    cuadros, solos = reconstruir_indice(sin)
+    log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución)" + (f" y {len(solos)} sin radar." if solos else "."))
+    if not cuadros and not solos:
         log("No hay ningún cuadro que publicar.")
         return 1
     rayos_faltan = 0

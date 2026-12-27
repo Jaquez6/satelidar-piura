@@ -272,6 +272,29 @@ def guardar_dbz(dbz, base, carpeta_datos):
     Image.fromarray(np.nan_to_num(dbz, nan=0.0).astype(np.uint8)).save(d_dbz / f"{base}_dbz.png")
 
 
+def guardar_satelite(temp_c, nombre_nc, hora_sat_iso, carpeta_datos):
+    """Las nubes de un momento, en los tres estilos que ofrece la página."""
+    base_s = Path(nombre_nc).stem
+    d_sat = carpeta_datos / "sat"
+    d_sat.mkdir(parents=True, exist_ok=True)
+    for modo, sufijo in (("azul", "_sat"), ("gris", "_sat_gris"), ("senamhi", "_sat_senamhi")):
+        Image.fromarray(pintar_satelite(temp_c, modo), "RGBA").save(
+            d_sat / f"{base_s}{sufijo}.png", pnginfo=MARCA)
+    meta_s = {
+        "satelite": "GOES-19",
+        "banda": "C13 (10.33 µm, infrarrojo limpio)",
+        "hora_inicio_barrido_utc": hora_sat_iso,
+        "limites": {"oeste": sx.OESTE, "este": sx.ESTE, "sur": sx.SUR, "norte": sx.NORTE},
+        "tamano_px": [int(temp_c.shape[1]), int(temp_c.shape[0])],
+        "paso_grados": sx.PASO_GRADOS,
+        "temp_min_c": float(np.nanmin(temp_c)),
+        "temp_max_c": float(np.nanmax(temp_c)),
+        "archivo_origen": Path(nombre_nc).name,
+    }
+    (d_sat / f"{base_s}_sat.json").write_text(
+        json.dumps(meta_s, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos, cuenta_cerros=None):
     ruta_radar = Path(ruta_radar)
     _, dbz_todo, meta_r = rx.extraer(ruta_radar, 2.0)
@@ -309,26 +332,7 @@ def generar(ruta_radar, temp_c, nombre_nc, hora_sat_iso, carpeta_datos, cuenta_c
     (d_radar / f"{base_r}_lluvia.json").write_text(
         json.dumps(meta_r, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    # --- satélite (tres estilos) ---
-    base_s = Path(nombre_nc).stem
-    d_sat = carpeta_datos / "sat"
-    d_sat.mkdir(parents=True, exist_ok=True)
-    for modo, sufijo in (("azul", "_sat"), ("gris", "_sat_gris"), ("senamhi", "_sat_senamhi")):
-        Image.fromarray(pintar_satelite(temp_c, modo), "RGBA").save(
-            d_sat / f"{base_s}{sufijo}.png", pnginfo=MARCA)
-    meta_s = {
-        "satelite": "GOES-19",
-        "banda": "C13 (10.33 µm, infrarrojo limpio)",
-        "hora_inicio_barrido_utc": hora_sat_iso,
-        "limites": {"oeste": sx.OESTE, "este": sx.ESTE, "sur": sx.SUR, "norte": sx.NORTE},
-        "tamano_px": [int(temp_c.shape[1]), int(temp_c.shape[0])],
-        "paso_grados": sx.PASO_GRADOS,
-        "temp_min_c": float(np.nanmin(temp_c)),
-        "temp_max_c": float(np.nanmax(temp_c)),
-        "archivo_origen": Path(nombre_nc).name,
-    }
-    (d_sat / f"{base_s}_sat.json").write_text(
-        json.dumps(meta_s, indent=2, ensure_ascii=False), encoding="utf-8")
+    guardar_satelite(temp_c, nombre_nc, hora_sat_iso, carpeta_datos)
 
     # --- dato "nube fría vs lluvia" (se guarda en datos/extra.js, junto a los demás cuadros) ---
     dato = calcular_dato(temp_c, dbz)

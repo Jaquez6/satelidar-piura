@@ -280,12 +280,15 @@ window.Mejoras = (function () {
     b.style.left = Math.max(0, Math.min(pista - 2 * m, x - m)) + "px";
   }
 
+  // Desde cuándo falta el radar en un cuadro que solo tiene nubes. Si pasó más de lo que dura la línea de tiempo, no se sabe la hora
+  const sinRadar = c => "Sin radar" + (c.desde ? " desde la" + (/^1:/.test(Cabecera.hora(c.desde)) ? " " : "s ") + Cabecera.hora(c.desde) : " por ahora");
+
   let firmaMarcas = "";
   function alDibujar() {
     if (!P) return;
     const e = P.estado(), c = e.cuadros[e.indice];
     if (!c) return;
-    el("hora").innerHTML = "<small>Radar " + Cabecera.hora(c.radar_utc) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
+    el("hora").innerHTML = "<small>" + (c.sinRadar ? "Sin radar" : "Radar " + Cabecera.hora(c.radar_utc)) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
     ciudades.forEach(f => f()); Temperatura.pintar();
@@ -410,6 +413,7 @@ window.Mejoras = (function () {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
     }
+    if (c.sinRadar) avisoSinRadar(ctx, c);
     ctx.restore();
 
     // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
@@ -429,7 +433,15 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c));
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c), !!tramo || !c.sinRadar);
+  }
+  // Una imagen suelta sin lluvia no debe parecer un día seco
+  function avisoSinRadar(ctx, c) {
+    const t = sinRadar(c), s = "Solo nubes y rayos: puede estar lloviendo", cx = LADO / 2, y = ARRIBA + 12;
+    ctx.font = "13px system-ui, sans-serif"; const w = ctx.measureText(s).width / 2 + 14;
+    ctx.fillStyle = "rgba(21,23,27,.94)"; ctx.strokeStyle = "#ffb454"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.roundRect(cx - w, y, 2 * w, 46, 9); ctx.fill(); ctx.stroke();
+    ctx.textAlign = "center"; ctx.fillStyle = "#ebeff3"; ctx.fillText(s, cx, y + 33);
+    ctx.font = "700 15px system-ui, sans-serif"; ctx.fillStyle = "#ffd27a"; ctx.fillText(t, cx, y + 15); ctx.textAlign = "left";
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -460,7 +472,7 @@ window.Mejoras = (function () {
 
   // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
   // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
-  function pie(ctx, y, mm, conOficial, pos, temp) {
+  function pie(ctx, y, mm, conOficial, pos, temp, conRadar) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -480,7 +492,7 @@ window.Mejoras = (function () {
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
     if (temp) { ctx.fillText(temp, 16, y + 50); y += 17; }
-    ctx.fillText([deSenamhi(+el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
+    ctx.fillText([deSenamhi(conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
@@ -881,5 +893,5 @@ window.Mejoras = (function () {
     window.addEventListener("resize", alDibujar);
   }
 
-  return { limitarMapa, icono, alDibujar, iniciar, vigilar };
+  return { limitarMapa, icono, alDibujar, iniciar, vigilar, sinRadar };
 })();

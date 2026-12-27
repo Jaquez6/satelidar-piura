@@ -143,21 +143,32 @@ def una_vez(destino, bajar, paciencia=40):
             aviso.unlink(missing_ok=True)
 
 
+def prefijo_de(hora):
+    """Carpeta de NOAA con los archivos de esa hora."""
+    return f"{PRODUCTO}/{hora.year}/{hora.timetuple().tm_yday:03d}/{hora.hour:02d}/"
+
+
+def es_del_canal(clave):
+    return f"{BANDA}_G19" in clave and clave.endswith(".nc")
+
+
+def bajar_clave(clave, carpeta):
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = carpeta / Path(clave).name
+    una_vez(destino, lambda tmp: urllib.request.urlretrieve(f"https://{BUCKET}.s3.amazonaws.com/{clave}", tmp))
+    return destino
+
+
 def descargar_cercano(hora_utc, carpeta):
     """Baja el archivo C13 de disco completo cuya hora de inicio esté más cerca."""
     claves = []
     for delta in (-1, 0, 1):   # la hora pedida y sus vecinas
-        t = hora_utc + timedelta(hours=delta)
-        doy = t.timetuple().tm_yday
-        claves += _listar(f"{PRODUCTO}/{t.year}/{doy:03d}/{t.hour:02d}/")
-    claves = [k for k in claves if f"{BANDA}_G19" in k and k.endswith(".nc")]
+        claves += _listar(prefijo_de(hora_utc + timedelta(hours=delta)))
+    claves = [k for k in claves if es_del_canal(k)]
     if not claves:
         raise RuntimeError("No encontré archivos GOES-19 C13 para esa hora.")
     mejor = min(claves, key=lambda k: abs(_hora_de_nombre(k) - hora_utc))
-    carpeta.mkdir(parents=True, exist_ok=True)
-    destino = carpeta / Path(mejor).name
-    una_vez(destino, lambda tmp: urllib.request.urlretrieve(f"https://{BUCKET}.s3.amazonaws.com/{mejor}", tmp))
-    return destino
+    return bajar_clave(mejor, carpeta)
 
 
 # --- Geometría GOES (fórmulas de la guía oficial PUG) ------------------------
