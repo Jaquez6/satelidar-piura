@@ -5,6 +5,7 @@ Aquí se decide en qué momentos faltó el radar y se bajan las nubes de esos mo
 estado.js): los cuadros de radar no se tocan, y vigilante.js, movimiento.py e historial.py los siguen viendo igual que siempre.
 Si el radar llega después, su cuadro ocupa ese lugar. Con el radar al día no se hace nada ni se pide nada.
 """
+import urllib.error
 from datetime import datetime, timedelta, timezone
 
 import procesar_cuadro as pc
@@ -17,6 +18,20 @@ JUNTO = timedelta(minutes=3)               # a menos de esto de un cuadro de rad
 CERCA = timedelta(minutes=6)               # hay una imagen de nubes cada 10 min: si la más cercana está más lejos, falta bajar una
 TOPE = 6                                   # imágenes de nubes por corrida, las más nuevas primero; las demás, en las siguientes
 RECIENTE = timedelta(minutes=1)            # los rayos llegan con unos 40 segundos de demora
+
+
+def causa(error):
+    """Por qué no llega, para decirlo en la página: "caido" si Senamhi no responde, "atrasado" si responde sin cuadros nuevos.
+
+    "" si la falla puede ser nuestra (la clave o la dirección del intermediario): ahí no se culpa a Senamhi.
+    """
+    if error is None:
+        return "atrasado"
+    if isinstance(error, urllib.error.HTTPError):
+        return "caido" if error.code >= 500 else ""
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    return "caido" if isinstance(error, TimeoutError) else ""
 
 
 def momentos(horas, ahora, ventana):

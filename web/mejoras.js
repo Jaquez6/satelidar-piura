@@ -280,8 +280,11 @@ window.Mejoras = (function () {
     b.style.left = Math.max(0, Math.min(pista - 2 * m, x - m)) + "px";
   }
 
-  // Desde cuándo falta el radar en un cuadro que solo tiene nubes. Si pasó más de lo que dura la línea de tiempo, no se sabe la hora
-  const sinRadar = c => "Sin radar" + (c.desde ? " desde la" + (/^1:/.test(Cabecera.hora(c.desde)) ? " " : "s ") + Cabecera.hora(c.desde) : " por ahora");
+  // Qué decir en un cuadro que solo tiene nubes -> [quién falla, desde cuándo]. Así no parece una falla de esta página. La causa la pone
+  // sin_radar.py; sin ella no se culpa a nadie. Si el corte pasa de lo que dura la línea de tiempo, no se sabe la hora
+  const CAUSAS = { caido: "Senamhi está caído", atrasado: "Senamhi no publica el radar" };
+  const sinRadar = c => [CAUSAS[c.causa] || (c.sigue ? "No llega el radar" : "Aquí faltó el radar"),
+    "Sin radar" + (c.desde ? " desde la" + (/^1:/.test(Cabecera.hora(c.desde)) ? " " : "s ") + Cabecera.hora(c.desde) : " por ahora")];
 
   let firmaMarcas = "";
   function alDibujar() {
@@ -437,7 +440,7 @@ window.Mejoras = (function () {
   }
   // Una imagen suelta sin lluvia no debe parecer un día seco
   function avisoSinRadar(ctx, c) {
-    const t = sinRadar(c), s = "Solo nubes y rayos: puede estar lloviendo", cx = LADO / 2, y = ARRIBA + 12;
+    const [t, desde] = sinRadar(c), s = desde + ": puede estar lloviendo", cx = LADO / 2, y = ARRIBA + 12;
     ctx.font = "13px system-ui, sans-serif"; const w = ctx.measureText(s).width / 2 + 14;
     ctx.fillStyle = "rgba(21,23,27,.94)"; ctx.strokeStyle = "#ffb454"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.roundRect(cx - w, y, 2 * w, 46, 9); ctx.fill(); ctx.stroke();
     ctx.textAlign = "center"; ctx.fillStyle = "#ebeff3"; ctx.fillText(s, cx, y + 33);

@@ -188,10 +188,11 @@ def _limites(png):
     return json.loads(j.read_text(encoding="utf-8"))["limites"] if j.exists() else None
 
 
-def reconstruir_indice(sin=()):
+def reconstruir_indice(sin=(), causa=""):
     """Borra lo viejo, empareja radar con satélite y escribe datos/index.js y extra.js.
 
     sin: momentos sin radar (sin_radar.py). Van aparte, en sin_radar.js, que paquetes.py junta en estado.js. -> (cuadros, los de sin)
+    causa: la del corte de ahora (sin_radar.causa). Se anota solo en los momentos de este corte, no en los de uno que ya pasó.
     """
     corte = datetime.now(timezone.utc) - VENTANA
     radares = []
@@ -220,7 +221,7 @@ def reconstruir_indice(sin=()):
     for t in sin:
         n = nubes(t)
         if n["sat"]:                          # sin nubes tampoco hay qué mostrar
-            solos.append({"utc": t.isoformat(), **n})
+            solos.append({"utc": t.isoformat(), **n, **({"causa": causa} if causa and (not radares or t > radares[-1][0]) else {})})
     (DATOS / "sin_radar.js").write_text("window.SIN_RADAR = " + json.dumps(solos) + ";\n", encoding="utf-8")
 
     # Satélites que ningún cuadro usa: fuera
@@ -288,6 +289,8 @@ def elegir_lista():
     except Exception as e:                                   # noqa: BLE001
         log(f"El respaldo tampoco respondió: {type(e).__name__}: {e}")
         otra = []
+        if error and not sin_radar.causa(error):             # el que diga mejor qué pasó
+            error = e
     if otra and (ultimo is None or otra[-1][0] > ultimo):
         return otra, RESPALDO, motivo
     if error:
@@ -364,10 +367,11 @@ def main():
     else:
         restaurar()
 
-    ahora = datetime.now(timezone.utc)
+    ahora, falla = datetime.now(timezone.utc), None
     try:
         lista, fuente, motivo = elegir_lista()
     except Exception as e:                                   # noqa: BLE001
+        falla = e
         log(f"No pude pedir la lista a Senamhi: {e}")
         lista, fuente, motivo = None, PRINCIPAL, None
     responde, lista = lista is not None, lista or []
@@ -430,7 +434,7 @@ def main():
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude preparar las nubes del corte: {type(e).__name__}: {e}")
 
-    cuadros, solos = reconstruir_indice(sin)
+    cuadros, solos = reconstruir_indice(sin, sin_radar.causa(falla))
     log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución)" + (f" y {len(solos)} sin radar." if solos else "."))
     if not cuadros and not solos:
         log("No hay ningún cuadro que publicar.")
