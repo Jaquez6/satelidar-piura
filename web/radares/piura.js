@@ -10,6 +10,8 @@ window.RADAR = {
   kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
   retraso: 20,                                      // minutos sin cuadro nuevo para avisarlo; lo normal es entre 5 y 11
+  // Enlace que sale en el aviso cuando falta el radar de Senamhi. Solo abre su página: no se copia nada de ella
+  otroRadar: '<a href="https://ecrmm.udep.edu.pe/Radar/lluvia.html" target="_blank" rel="noopener">Ver el radar de la UDEP</a>',
   fuentes: "radar y estaciones de Senamhi", fuenteRadar: "imagen del radar de Senamhi en Piura",
   noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.",
   movimiento: "",
