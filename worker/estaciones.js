@@ -17,7 +17,9 @@ const ESTACIONES = [
     ["105143", "EMA", "San Miguel", "Catacaos", -5.24619, -80.68425],
     ["105144", "EMA", "Bernal", "Bernal", -5.45449, -80.74262],
     ["104109", "EAMA", "El Chira", "Marcavelica", -4.85519, -80.73433],
-    ["105120", "EMA", "Chusis", "Sechura", -5.51694, -80.83361],
+    // Chusis: con las coordenadas de la manual (105105). Senamhi ubica la automática a 2,6 km (-5.51694, -80.83361), pero miden casi lo
+    // mismo cada día y la vecina Bernal no: es el mismo sitio. Así oficial.js las une en una sola
+    ["105120", "EMA", "Chusis", "Sechura", -5.52756, -80.81275],
     ["104113", "EMA", "Partidor", "Las Lomas", -4.73197, -80.27978],
     ["104114", "EMA", "Alto de Poclus", "Frías", -4.91691, -79.89052],
     ["105145", "EMA", "Santo Domingo", "Santo Domingo", -5.03827, -79.87049],
