@@ -173,8 +173,8 @@ window.Acumulado = (function () {
   // si puede, los nombres de ciudades. El nombre de la estación sale desde el primer acercamiento y solo si hay lluvia que
   // contar; las de 0 mm también lo llevan, pero recién aparecen desde TODAS. Las "s/d" lo muestran solo al tocarlas.
   const CON_NOMBRE = .45;
-  function elegir(h, xy, acerc, rayos, ciudades, im, limites, sello) {      // sello: recuadro que no se puede tapar (lo exportado)
-    const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]).concat(sello ? [sello] : []), r = [];
+  function elegir(h, xy, acerc, rayos, ciudades, im, limites) {
+    const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
     const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
     todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1)
@@ -238,7 +238,7 @@ window.Acumulado = (function () {
   // Devuelve lo que el pie debe explicar: si hay relojes, si hay totales oficiales y entre qué horas se midió. Null si está apagado
   function enGif(ctx, pos, c, rayos, im) {
     if (!ver || !datos) return null;
-    const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas, im, limitesDe(c), pos.sello);
+    const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas, im, limitesDe(c));
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
     lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre, q.hasta, q.mas));
     const medidas = lista.filter(q => horaMedida(q.s) && (!q.nombre || q.hasta)).map(q => q.s.ultimo), a = Math.min(...medidas), b = Math.max(...medidas);

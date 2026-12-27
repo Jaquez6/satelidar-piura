@@ -284,7 +284,6 @@ window.Mejoras = (function () {
   const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
   const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
   const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
-  const SELLO = { ancho: 178, alto: 30, logo: 20 };         // logo y hora dentro del mapa, para que queden si recortan la imagen en cuadrado
   let marca = null;
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
@@ -315,37 +314,14 @@ window.Mejoras = (function () {
     return pos;
   }
 
-  // Esquina de abajo donde va el sello: la que tenga menos lluvia y nombres. En el video se elige una vez, con el último cuadro
-  function esquina(pos, lluvia, c) {
-    const { ancho: w, alto: h } = SELLO, y = ARRIBA + pos.am - h - 10, k = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-    k.canvas.width = w; k.canvas.height = h;
-    const lista = [14, LADO - w - 14].map(x => {
-      const caja = [x, y, x + w, y + h];
-      let peso = pos.ciudades.cajas.filter(q => q[0] < caja[2] && q[2] > x && q[1] < caja[3] && q[3] > y).length * w * h / 12;
-      if (lluvia) try {
-        const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
-        k.clearRect(0, 0, w, h); k.drawImage(lluvia, p[0] - x, p[1] - y, q[0] - p[0], q[1] - p[1]);
-        const d = k.getImageData(0, 0, w, h).data;
-        for (let i = 3; i < d.length; i += 4) if (d[i] > 40) peso++;
-      } catch (e) { /* imagen de otro sitio: no se puede leer */ }
-      return { caja, peso };
-    });
-    return (lista[1].peso < lista[0].peso ? lista[1] : lista[0]).caja;
-  }
-
-  // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final. c: cuadro con que se ubica el sello
+  // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final.
   async function prepararMapa(am, escala, c) {
     const pos = encuadre(am);
-    const [lluvia] = await Promise.all([imagen(c.radar), Mapa.cargar(pos.vista, pos.acerc)]);
-    const s = pos.sello = esquina(pos, lluvia, c), cajas = pos.ciudades.cajas;
-    // Una ciudad que quedaría debajo del sello no se escribe; los nombres del mapa y los mm lo esquivan
-    const tapa = q => q[0] < s[2] && q[2] > s[0] && q[1] < s[3] && q[3] > s[1];
-    pos.ciudades = pos.ciudades.filter((q, i) => !tapa(cajas[2 * i]) && !tapa(cajas[2 * i + 1]));      // cada ciudad: su nombre y su punto
-    pos.ciudades.cajas = cajas;
+    await Mapa.cargar(pos.vista, pos.acerc);
     [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
       const l = pos[n] = document.createElement("canvas"), x = l.getContext("2d");
       l.width = LADO * escala; l.height = ALTO * escala; x.scale(escala, escala);
-      dibujar(x, pos.t, pos.vista, pos.acerc, cajas.concat([s]));
+      dibujar(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
     });
     pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
     pos.tapado = Mapa.hayTapado(pos.vista);
@@ -357,17 +333,6 @@ window.Mejoras = (function () {
     marca = marca || [["gota", "#27a4f2"], ["pixel", "#ffffff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
     ctx.save(); ctx.translate(x, y); ctx.scale(alto / 590, alto / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
   }
-  function sello(ctx, pos, c) {
-    const [x, y, x2, y2] = pos.sello, h = y2 - y;
-    ctx.save();
-    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, x2 - x, h, 7) : ctx.rect(x, y, x2 - x, h);
-    ctx.fillStyle = "rgba(11,15,20,.8)"; ctx.fill();
-    dibujarMarca(ctx, x + 8, y + (h - SELLO.logo) / 2, SELLO.logo);
-    ctx.fillStyle = "#fff"; ctx.font = "700 14px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    ctx.fillText(hora(c.radar_utc), x2 - 8, y + h / 2 + 1, x2 - x - 24 - SELLO.logo * RAZON_MARCA);
-    ctx.restore();
-  }
-
   function nombrar(ctx, pos) {                               // ciudades
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     pos.ciudades.forEach(q => {
@@ -441,7 +406,7 @@ window.Mejoras = (function () {
     ctx.fillText(lugar, x, BASE_MARCA, W - 16 - ah - (junto ? af + 22 : 12) - x);
     ctx.textBaseline = "middle";
 
-    if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo); else sello(ctx, pos, c);      // en el video el sello va al final
+    if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
     pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos);
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
@@ -530,7 +495,6 @@ window.Mejoras = (function () {
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
       ctx.restore();
-      sello(ctx, pos, lista[a < .5 ? iAntes : iAhora]);
     };
     const mezclar = a => {
       const W = LADO, y = ARRIBA + am, f = j => Date.parse(lista[j].radar_utc);
