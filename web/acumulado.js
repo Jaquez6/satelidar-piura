@@ -29,7 +29,7 @@ window.Acumulado = (function () {
   //   mas: lo de hoy, aparte, si en la mañana cayó 1 mm o más. No se suman: la manual y la automática son instrumentos distintos
   function situacion(e, h) {
     const V = e.v, D = datos.desde, siete = sieteDe(h), inicio = siete - 24, manana = enManana(h);
-    const s = { siete, manana, ayer: { mm: 0, faltan: 0 }, hoy: { mm: 0, faltan: 0 }, mas: null, llueve: false, valor: 0, faltan: 0 };
+    const s = { siete, manana, ayer: { mm: 0, faltan: 0 }, hoy: { mm: 0, faltan: 0 }, mas: null, llueve: false, valor: 0, faltan: 0, perdidas: new Set() };
     const O = (datos.oficial || {})[siete], de = k => k <= siete ? s.ayer : s.hoy;
 
     let u = Math.min(h - D, V.length - 1);
@@ -38,7 +38,7 @@ window.Acumulado = (function () {
     if (!s.sinDatos) { s.ultimo = u + D; s.hora = V[u]; }
     // Suma cada día. Una hora vacía cuenta como faltante si está dentro de una lluvia o pegada a ella: ahí también pudo llover
     let huecos = [], pegados = false, secas = SECAS;
-    const anotar = l => l.forEach(k => de(k).faltan++);
+    const anotar = l => l.forEach(k => { de(k).faltan++; s.perdidas.add(k); });
     for (let k = inicio + 1; k <= u + D; k++) {
       const v = V[k - D];
       if (vacio(v)) { if (!huecos.length || huecos[huecos.length - 1] !== k - 1) pegados = secas === 0; huecos.push(k); continue; }
@@ -82,30 +82,51 @@ window.Acumulado = (function () {
   const corto = s => verde(s) ? uno(s.valor) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.valor ? uno(s.valor) : "0") + " mm";
   const masDe = s => !s.mas ? "" : s.mas.faltan ? "+ faltan datos" : "+" + uno(s.mas.mm);
   const reloj = h => new Date(h * 3600000).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "numeric", hour12: true });
-  const dia = h => new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "short", day: "numeric" });
   const horas = n => n + (n === 1 ? " hora" : " horas");
-  // Las dos lecturas del mismo día (7 a. m. a 7 a. m.), una debajo de la otra: arriba la manual, que es la que manda en el mapa
-  const fila = (nombre, color, valor) => '<span style="color:' + color + '">' + nombre + '</span><b style="font-size:13px;text-align:right">' + valor + "</b>";
-  const delDia = f => dia(f - 24) + " a " + dia(f) + ", 7 a. m.";
-  const lecturas = o => '<div style="display:grid;grid-template-columns:max-content max-content;column-gap:12px;align-items:baseline">' + fila("Manual ✓", "#34d399", uno(o.mm) + " mm") + (o.solo ? "" : fila("Automática", "#5fc3ff", o.faltan === 24 ? "sin datos" : uno(o.auto) + " mm")) + "</div>" +
-    (o.duda ? "Automática en duda" : o.faltan && o.faltan < 24 ? (o.faltan === 1 ? "Falta " : "Faltan ") + horas(o.faltan) + " en la automática" : "");
-  const medido = t => (t.faltan ? "al menos " : "") + uno(t.mm) + " mm" + (t.faltan ? (t.faltan === 1 ? ", falta " : ", faltan ") + horas(t.faltan) : "");
+
+  // El cuadro al tocar una estación: cuándo llovió, cuánto hoy (izquierda) y ayer (derecha), y barras con la lluvia de cada hora.
+  // Los días van de 7 a. m. a 7 a. m. Colores: celeste, lo de hoy; gris, lo de ayer; verde, lectura manual; ámbar, hora medida o datos que faltan
+  const BARRAS = 12, LLENA = 5;    // horas que se ven; y desde cuántos mm una barra llega arriba (más, si alguna hora la supera): así una garúa no parece aguacero
+  const diaLima = h => Math.floor((h - 5) / 24), hace = h => diaLima(Date.now() / 3600000) - diaLima(h);      // hace cuántos días fue, en hora de Lima
+  const las = h => (/^1\s/.test(reloj(h)) ? "la " : "las ") + reloj(h);
+  const entre = b => { const a = las(b - 1), c = las(b); return "entre " + (a.slice(-5) === c.slice(-5) ? a.slice(0, -6) : a) + " y " + c; };
+  const cuando = h => reloj(h) + (hace(h) <= 0 ? "" : hace(h) === 1 ? " de ayer" : " del " + new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "long" }));
+  const columna = (titulo, clase, valor, nota) => "<div><h4" + clase + ">" + titulo + "</h4>" + valor + "<small>" + nota + "</small></div>";
+  const cifra = (n, resto, clase) => '<b class="' + (clase || "") + '">' + n + "<i> " + resto + "</i></b>", palabra = t => '<b class="nada">' + t + "</b>";
+  const total = (t, clase) => t.faltan ? t.mm ? cifra(uno(t.mm), "o más", clase) : palabra("Faltan datos") : t.mm ? cifra(uno(t.mm), "mm", clase) : palabra("Sin lluvia");
+
+  function barras(e, s, u) {
+    const v = []; for (let k = u - BARRAS + 1; k <= u; k++) v.push([k, e.v[k - datos.desde]]);
+    const tope = Math.max(LLENA, ...v.map(q => q[1] || 0));
+    return '<div class="barras">' + v.map(([k, mm]) => "<i" + (vacio(mm) ? s.perdidas.has(k) ? ' class="falta"' : ' class="vacia"'
+      : (k > s.siete ? ' class="hoy"' : "") + (mm > 0 ? ' style="height:' + Math.max(4, Math.round(mm / tope * 34)) + 'px"' : ' style="height:2px;background:#3a4756"')) + "></i>").join("") +
+      '</div><div class="eje"><span>' + reloj(u - BARRAS) + "</span><span>medido hasta " + reloj(u) + "</span></div>";
+  }
+
   function texto(e, s, h) {
-    const lugar = "Estación " + e.n + (e.n === e.d ? "" : ", " + e.d), o = s.of;
-    const bloque = o ? '<div style="margin-top:4px">' + delDia(o.f) + lecturas(o) + "</div>" : "";
-    // Lo que va desde las últimas 7 a. m.
-    const hoy = () => "Desde las 7 a. m." + (dia(s.siete) === dia(h) ? "" : " (" + dia(s.siete) + ")") + ": " + medido(s.hoy);
-    if (verde(s)) return "<b>" + e.n + "</b><br>" + delDia(o.f) + lecturas(o) +
-      (o.solo || !s.ayer.mm ? "" : (o.duda || o.faltan ? "<br>" : "") + "Llovió de " + reloj(s.ayer.ini - 1) + " a " + reloj(s.ayer.fin)) +
-      (!o.solo && s.hoy.mm ? '<div style="margin-top:4px">' + hoy() + "</div>" : "");
-    if (s.sinDatos) return "<b>Sin datos</b><br>" + lugar + "<br>No ha reportado en las últimas horas" + bloque;
-    const l = ["<b>" + (s.faltan ? "Faltan datos" : corto(s)) + (s.mas ? " " + masDe(s) : "") + "</b>", lugar];
-    if (s.faltan) l.push("Pudo llover mucho más que lo reportado");
-    // El total automático de ayer, si no está la lectura manual y el registro de la estación lo cubre entero
-    if (!o && (s.ayer.mm || s.ayer.faltan) && e.v.findIndex(v => !vacio(v)) + datos.desde <= s.siete - 24) l.push(delDia(s.siete) + ": " + medido(s.ayer));
-    if (s.ultimo > s.siete) l.push(hoy());
-    l.push("Última hora: " + uno(s.hora) + " mm (" + reloj(s.ultimo - 1) + " a " + reloj(s.ultimo) + ")");
-    return l.join("<br>") + (bloque || "<br>Estación automática de Senamhi");
+    const o = s.of, siete = o && o.solo ? o.f : s.siete, esHoy = hace(siete) <= 0;
+    // De medianoche a 7 a. m. el día en curso empezó ayer
+    const titulo = esHoy ? "Hoy" : "Desde ayer", nota = esHoy ? "desde las 7 a. m." : "7 a. m.", antes = esHoy ? "Ayer" : "Día anterior", hasta = esHoy ? "hasta hoy, 7 a. m." : "hasta ayer, 7 a. m.";
+    const armar = (frase, alerta, hoy, notaHoy, ayer, grafico, pie) => "<h3>" + e.n + '</h3><p' + (alerta ? ' class="alerta"' : "") + ">" + frase + '</p><div class="dias">' +
+      columna(titulo, ' class="hoy"', hoy, notaHoy) + columna(antes, "", ayer, hasta) + "</div>" + grafico + (pie ? "<small>" + pie + "</small>" : "");
+    const manual = o && (o.mm ? cifra(uno(o.mm), "mm ✓", "manual") : '<b class="nada manual">Sin lluvia ✓</b>'), leido = "✓ Leído a mano por Senamhi.";
+    if (o && o.solo) return armar("Se lee una vez al día, a las 7 a. m.", false, palabra("Mañana"), "se publica por la mañana", manual, "", leido);
+
+    const V = e.v, D = datos.desde, alguno = (a, b) => { for (let k = a; k <= b; k++) if (!vacio(V[k - D])) return true; return false; };
+    let u = Math.min(h - D, V.length - 1);
+    while (u >= 0 && vacio(V[u])) u--;
+    u += D;
+    // Ayer: la manual si ya salió; si no, la automática, siempre que el registro de la estación cubra ese día
+    const cubre = V.findIndex(v => !vacio(v)) + D <= s.siete - 24 && alguno(s.siete - 23, s.siete);
+    const ayer = manual || (cubre ? s.sinDatos && u < s.siete && s.ayer.mm ? cifra(uno(s.ayer.mm), "o más") : s.sinDatos && u < s.siete ? palabra("Sin datos") : total(s.ayer) : palabra("Sin datos"));
+    const hoy = u <= s.siete ? palabra(s.sinDatos ? "Sin datos" : "Aún sin datos") : s.sinDatos && !s.hoy.mm ? palabra("Sin datos") : s.sinDatos ? cifra(uno(s.hoy.mm), "o más") : total(s.hoy);
+    const pie = !o ? "" : leido + (o.faltan === 24 ? "" : " La automática marcó " + (o.auto ? uno(o.auto) : "0") + (o.duda ? ", en duda" : o.faltan ? " y le " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "") + ".");
+    if (s.sinDatos) return armar(u < D ? "Sin señal" : "Sin señal desde " + las(u) + cuando(u).slice(reloj(u).length), true, hoy, nota, ayer, "", pie);
+
+    const faltan = s.hoy.faltan || (s.manana && !o ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
+    const frase = faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
+      : o && o.mm ? "La automática no registró lluvia" : "Sin lluvia hasta " + las(u);
+    return armar(frase, !!faltan, hoy, nota, ayer, barras(e, s, u), pie);
   }
 
   // ---------------------------------------------------------------- Dibujo
@@ -201,6 +222,15 @@ window.Acumulado = (function () {
     _containsPoint(p) { const q = this.options.q; return Math.abs(p.x - this._point.x) <= q.w && Math.abs(p.y - this._point.y - q.dy) <= q.m + 1; }
   });
 
+  // Dónde queda el cuadro: arriba de la etiqueta o, si no entra, abajo. En pantallas chicas se corre lo justo para no salirse del mapa
+  function ubicar(marca, map, q) {
+    const f = marca.getTooltip(), d = f.getElement(), p = map.latLngToContainerPoint(marca.getLatLng()), t = map.getSize(), alto = d.offsetHeight, medio = d.offsetWidth / 2 + 6;
+    const arriba = p.y - q.m + Math.min(q.dy, 0) - 5 - alto, abajo = p.y + q.m + Math.max(q.dy, 0) + 7, sube = arriba >= 4 || p.y > t.y - p.y;      // 5 y 7: lo que Leaflet separa el cuadro
+    const y = sube ? arriba : abajo, corre = Math.max(4, Math.min(t.y - alto - 4, y)) - y;
+    Object.assign(f.options, { direction: sube ? "top" : "bottom", offset: [Math.max(medio, Math.min(t.x - medio, p.x)) - p.x, (sube ? 1 - q.m + Math.min(q.dy, 0) : q.m + 1 + Math.max(q.dy, 0)) + corre] });
+    f.update();
+  }
+
   const limitesDe = c => c.radar_limites || { sur: P.VISTA[0][0], oeste: P.VISTA[0][1], norte: P.VISTA[1][0], este: P.VISTA[1][1] };
   let ultimo = null;
   function pintar(c, lado) {                         // lo llama mejoras.js cada vez que cambia el cuadro o el zoom
@@ -230,8 +260,8 @@ window.Acumulado = (function () {
       g.clearLayers();
       lista.filter(q => q.dy).forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: 5, interactive: false, punto: true, q }).addTo(g));
       lista.forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, Math.abs(q.dy) + q.m + 2), q })
-        .bindTooltip(() => texto(q.e, q.s, h), Object.assign({ className: "rayo", pane: "fichas" },
-          map.latLngToContainerPoint([q.e.la, q.e.lo]).y < 170 ? { direction: "bottom", offset: [0, q.m + 1 + Math.max(q.dy, 0)] } : { direction: "top", offset: [0, 1 - q.m + Math.min(q.dy, 0)] }))
+        .on("tooltipopen", ev => ubicar(ev.target, map, q))
+        .bindTooltip(() => texto(q.e, q.s, h), { className: "ficha-mm", pane: "fichas", opacity: 1 })
         .addTo(g));
     });
   }
@@ -281,7 +311,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">Se cuenta desde las 7 a. m., como Senamhi; en gris, la lluvia que ya terminó (6 horas secas). De 7 a. m. a 1 p. m. se ve el total de ayer y, con un “+”, lo que ha llovido hoy. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver el detalle.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
 
