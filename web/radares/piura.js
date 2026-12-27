@@ -57,6 +57,24 @@ window.RADAR = {
     ["Bagua",-5.6330,-78.5340],["Bellavista",-5.6640,-78.6770],["Chirinos",-5.3050,-78.8980],
     ["Pomahuaca",-5.9290,-79.2260],["Chota",-6.5500,-78.6500],["Bambamarca",-6.6830,-78.5330]
   ],
+  temperatura: {
+    // Lo normal de cada mes, de enero a diciembre: temperatura máxima y mínima promedio 1991-2020 (Senamhi, normales climatológicas:
+    // https://repositorio.senamhi.gob.pe). c: la estación automática del mismo sitio, que es la que se compara. null: sin dato, no se compara
+    normales: {
+      "Tumbes": { c: "103068", max: [32.8,null,null,null,null,null,null,null,null,null,null,32.4], min: [23.4,null,null,null,null,null,null,null,null,null,null,22.5] },      // Puerto Pizarro
+      "Sullana": { c: "104109", max: [34.5,null,null,null,null,null,null,null,null,null,null,33.1], min: [21.7,null,null,null,null,null,null,null,null,null,null,19.7] },      // El Chira (normal de Mallares)
+      "Piura": { c: "105143", max: [33.9,null,null,null,null,null,null,null,null,null,null,32.1], min: [21.2,null,null,null,null,null,null,null,null,null,null,19.1] },      // San Miguel, Catacaos
+      "Catacaos": { c: "105143", max: [33.9,null,null,null,null,null,null,null,null,null,null,32.1], min: [21.2,null,null,null,null,null,null,null,null,null,null,19.1] },      // San Miguel, Catacaos
+      "Sechura": { c: "105120", max: [31.9,null,null,null,null,null,null,null,null,null,null,30.1], min: [21.7,null,null,null,null,null,null,null,null,null,null,19.6] },      // Chusis
+      "Huancabamba": { c: "472FE354", max: [24.3,null,null,null,null,null,null,null,null,null,null,24.9], min: [13.4,null,null,null,null,null,null,null,null,null,null,13.4] },      // Huancabamba
+      "Jaén": { c: "47269398", max: [31.4,null,null,null,null,null,null,null,null,null,null,31.6], min: null },      // Jaén: solo hay normal de máximas
+      "Chiclayo": { c: "106148", max: [28.5,null,null,null,null,null,null,null,null,null,null,26.5], min: [20.3,null,null,null,null,null,null,null,null,null,null,18.4] },      // Lambayeque
+      "Lambayeque": { c: "106148", max: [28.5,null,null,null,null,null,null,null,null,null,null,26.5], min: [20.3,null,null,null,null,null,null,null,null,null,null,18.4] }      // Lambayeque
+    },
+    sin: ["Ayabaca"],                               // su estación más cercana, Hualcuy, está 660 m más abajo: marca varios grados de más
+    // Temperatura del mar (Marina de Guerra, DHN): [nombre en su tabla, cómo se muestra, lat y lon del número, mar adentro]
+    mar: [["Talara","Mar Talara",-4.60,-81.98],["Paita","Mar Paita",-5.10,-82.02],["I. Lobos de Afuera","Mar Lobos de Afuera",-6.88,-80.95]]
+  },
   avisos: [[-5.42, -78.93], [-4.5, -79.02], [-5.12, -79.18], [-4.72, -79.55], [-5.6, -79.2], [-4.26, -82.03]],
   tapado: [[35.5,[154,154]],[42.5,[86,85,132,132]],[45.5,[84,86]],[49.5,[139,138,138,137,135,135,93,90,81,79,80,78,79,74,75,78,76,79,80,78,77,72,66,63,72,65,69,73,73,73,76,77,79,76,76,73,73,71,71,68,68,69,75,76,78,74,74,72,72,69,69,69,76,76,75,69,74,75,72,72,78,80,76,81,83,83,83,83,83,83,84,84,90,89,89,89,88,88,84,98,106,109,113,113,121,120,120,120,121,121,122,117,117,117,122,122,121,121,120,121,125,124,124,124,127,128,130,127,127,127,136,134,137,137,136,136,136,136,137,137,136,135,132,132,136,136,137,136,136,135,135,135,134,130,130,130,135,135,140,140,146,153,157,157]],[123.5,[162,162]],[125.5,[184,183,175,175,175,175,180,180]],[293.5,[8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8]],[332.5,[67,65,66,64,65,66]],[337.5,[67,67,67,67,67,67,68,68,68,68]]]
 };

@@ -68,25 +68,36 @@ window.Mejoras = (function () {
   const medidor = document.createElement("canvas").getContext("2d");
   // Elige qué nombres caben sin chocar. xy(lat, lon) da píxeles; acerc = niveles de zoom desde el mapa completo.
   // Devuelve [nombre, lat, lon, lado del texto]. Las primeras de la lista tienen prioridad.
-  function elegirCiudades(xy, acerc, fuente) {
-    const z = window.RADAR;
+  // Con la temperatura encendida, debajo del nombre van el número y la pastilla (temperatura.js). k: tamaño respecto de la página
+  function elegirCiudades(xy, acerc, fuente, k = 1) {
+    const z = window.RADAR, conT = Temperatura.visible(), LADOS = ["right", "left", "bottom", "top"];
     const lista = P.CIUDADES.concat(acerc >= 0.7 ? z.cerca : [], acerc >= 1.5 ? z.masCerca : []);
-    const ocupado = [], salida = [];
+    const ocupado = Temperatura.cajasMar(xy, k).map(caja => ({ caja, punto: caja })), salida = [];
+    const choca = (m, n, e) => m[0] < n[2] + e && m[2] > n[0] - e && m[1] < n[3] && m[3] > n[1];
     medidor.font = fuente;
-    lista.forEach((c, i) => {
-      const [x, y] = xy(c[1], c[2]), w = medidor.measureText(c[0]).width, h = 14;
-      const opciones = { right: [x + 5, y - h / 2], left: [x - 7 - w, y - h / 2], bottom: [x - w / 2, y + 4], top: [x - w / 2, y - 4 - h] };
-      for (const lado of i < P.CIUDADES.length ? ["right"] : ["right", "left", "bottom", "top"]) {
-        const [a, b] = opciones[lado], caja = [a, b, a + w, b + h], punto = [x - 3, y - 3, x + 3, y + 3];
-        const choca = (m, n, e) => m[0] < n[2] + e && m[2] > n[0] - e && m[1] < n[3] && m[3] > n[1];
-        if (i >= P.CIUDADES.length && ocupado.some(o => choca(caja, o.caja, 3) || choca(caja, o.punto, 0) || choca(punto, o.punto, 1))) continue;
-        ocupado.push({ caja, punto }); salida.push([c[0], c[1], c[2], lado]);
-        break;
+    const puntoDe = c => { const [x, y] = xy(c[1], c[2]); return [x - 3, y - 3, x + 3, y + 3]; };
+    const cajaEn = (c, T, lado) => {
+      const [x, y] = xy(c[1], c[2]), letra = medidor.measureText(c[0]).width, w = T ? Math.max(letra, Temperatura.ANCHO * k) : letra, h = T ? Temperatura.alto(T) * k : 14;
+      const [a, b] = { right: [x + 5, y - h / 2], left: [x - 7 - w, y - h / 2], bottom: [x - w / 2, y + 4], top: [x - w / 2, y - 4 - h] }[lado];
+      return [a, b, a + w, b + h];
+    };
+    const poner = (c, T, lado, principal) => { ocupado.push({ caja: cajaEn(c, T, lado), punto: puntoDe(c) }); salida.push([c[0], c[1], c[2], lado, T, principal]); };
+    // Las principales salen siempre: a la derecha de su punto o, con la temperatura, del lado en que menos se pisen
+    const temps = P.CIUDADES.map(c => conT ? Temperatura.de(c, true) : null), [[s, o], [n, e]] = P.VISTA, [x0, y0] = conT ? xy(n, o) : [], [x1, y1] = conT ? xy(s, e) : [];
+    const lados = conT && Temperatura.acomodar(P.CIUDADES.map((c, i) => Object.fromEntries(LADOS.map(l => [l, cajaEn(c, temps[i], l)]))), P.CIUDADES.map(puntoDe), ocupado.map(q => q.caja), [x0, y0, x1, y1]);
+    P.CIUDADES.forEach((c, i) => poner(c, temps[i], lados ? lados[i] : "right", true));
+    lista.slice(P.CIUDADES.length).forEach(c => {
+      const punto = puntoDe(c), libre = caja => !ocupado.some(o => choca(caja, o.caja, 3) || choca(caja, o.punto, 0) || choca(punto, o.punto, 1));
+      const T = conT ? Temperatura.de(c, false) : null;
+      for (const t of T ? [T, null] : [null]) {              // si con el número no entra, queda el nombre solo
+        const lado = LADOS.find(l => libre(cajaEn(c, t, l)));
+        if (lado) { poner(c, t, lado, false); break; }
       }
     });
     salida.cajas = ocupado.flatMap(o => [o.caja, o.punto]);  // para que los nombres del mapa no las pisen
     return salida;
   }
+  const ciudades = [];       // para volver a escribir los nombres cuando cambia la temperatura
   function crearCapaCiudades(map) {
     map.eachLayer(l => {                                     // las que puso index.html: ahora se manejan aquí
       if (l instanceof L.CircleMarker && l.getTooltip && l.getTooltip() && l.getTooltip().options.className === "ciudad") l.remove();
@@ -95,20 +106,27 @@ window.Mejoras = (function () {
     let cajas = [];
     const puestas = new Map();                               // ciudad y lado -> marca ya dibujada
     const corrido = { right: [4, 0], left: [-4, 0], bottom: [0, 1], top: [0, -1] };
+    const clave = c => c.slice(0, 4).join() + (c[4] ? "|" + Math.round(c[4].t) + "|" + c[4].a : "");
     let ultimo = null;
     function pintar() {
-      const z = map.getZoom();
-      if (map.getSize().x < 20 || z === ultimo) return;
-      ultimo = z;
+      const z = map.getZoom(), firma = z + "|" + Temperatura.firma();
+      if (map.getSize().x < 20 || firma === ultimo) return;
+      const mismoZoom = ultimo && ultimo.startsWith(z + "|"), antes = cajas.join();
+      ultimo = firma;
       const lista = elegirCiudades((a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; }, z - map.getMinZoom(), "600 11px system-ui, sans-serif");
       cajas = lista.cajas;
-      const claves = new Set(lista.map(c => c.join()));
+      const claves = new Set(lista.map(clave));
       puestas.forEach((m, k) => { if (!claves.has(k)) { grupo.removeLayer(m); puestas.delete(k); } });
-      lista.filter(c => !puestas.has(c.join())).forEach(c => puestas.set(c.join(), L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1,
-          fillColor: "#fff", fillOpacity: 1, interactive: false })
-          .bindTooltip(c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad" }).addTo(grupo)));
+      lista.filter(c => !puestas.has(clave(c))).forEach(c => {
+        const m = L.circleMarker([c[1], c[2]], { pane: "lineas", radius: 2.5, color: "#0b0f14", weight: 1, fillColor: "#fff", fillOpacity: 1, interactive: false })
+          .bindTooltip(c[4] ? Temperatura.rotulo(c[0], c[4]) : c[0], { permanent: true, direction: c[3], offset: corrido[c[3]], className: "ciudad", opacity: c[4] ? 1 : .9 }).addTo(grupo);
+        if (c[4]) Temperatura.conectarCiudad(map, m.getTooltip().getElement(), c, c[4]);
+        puestas.set(clave(c), m);
+      });
+      if (mismoZoom && cajas.join() !== antes) Mapa.repintar();      // los nombres del mapa se acomodan a lo que cambió
     }
     map.on("zoomend resize", pintar);
+    ciudades.push(pintar);
     pintar();
     return () => cajas;
   }
@@ -270,6 +288,7 @@ window.Mejoras = (function () {
     el("hora").innerHTML = "<small>Radar " + Cabecera.hora(c.radar_utc) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c, e.lado);
+    ciudades.forEach(f => f()); Temperatura.pintar();
     Acumulado.pintar(c, e.lado);
     Movimiento.pintar(c, e.lado);
     Cabecera.revisar();
@@ -281,7 +300,8 @@ window.Mejoras = (function () {
   // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
   // muestra sin recortar. Lo que no ocupan la cabecera ni el pie es para el mapa.
   const LADO = 600, ALTO = 750, ARRIBA = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 38;      // TIEMPO: la línea de tiempo del video
-  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const LETRA = 13 / 11;                                     // los nombres de ciudades, respecto de los de la página
   const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
   const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
   let marca = null;
@@ -304,7 +324,7 @@ window.Mejoras = (function () {
     const x0 = cx - lado / 2, y0 = cy + medio, k = LADO / lado;
     const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
     pos.acerc = Math.log2(total / lado); pos.am = am;
-    pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif");
+    pos.ciudades = elegirCiudades(pos, pos.acerc, "600 13px system-ui, sans-serif", LETRA);
     // Para el encabezado, el mismo lugar que muestra la cabecera de la página: así nunca dicen cosas distintas
     const c = pos.lugar = Cabecera.lugar(), p = pos(c[1], c[2]);
     pos.zona = (pos.acerc < 1 ? "" : Math.hypot(p[0] - LADO / 2, p[1] - ARRIBA - am / 2) < LADO / 2 ? "Zona de " : "Cerca de ") + c[0];
@@ -333,11 +353,13 @@ window.Mejoras = (function () {
     marca = marca || [["gota", "#27a4f2"], ["pixel", "#ffffff"], ["marca", "#ffffff"]].map(([id, color]) => [new Path2D(document.getElementById(id).getAttribute("d")), color]);
     ctx.save(); ctx.translate(x, y); ctx.scale(alto / 590, alto / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
   }
-  function nombrar(ctx, pos) {                               // ciudades
+  function nombrar(ctx, pos, c) {                            // ciudades, y la temperatura de ese cuadro si está encendida
+    Temperatura.dibujarMar(ctx, pos, LETRA);
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     pos.ciudades.forEach(q => {
       const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill();
+      if (q[4]) { Temperatura.dibujarCiudad(ctx, p, q, Temperatura.de(q, q[5], c), LETRA); ctx.font = "600 13px system-ui, sans-serif"; return; }
       ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
       ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
     });
@@ -381,7 +403,7 @@ window.Mejoras = (function () {
       lineas(window.LIMITES.pais, "rgba(11,15,20,.7)", 4); lineas(window.LIMITES.pais, "#fff", 1.6);
     }
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
-    if (!tramo) nombrar(ctx, pos);                           // en el video van al final, encima de las estelas
+    if (!tramo) nombrar(ctx, pos, c);                           // en el video van al final, encima de las estelas
     ctx.textBaseline = "middle";
     const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : [], lluvia);
     if (verRayos) {
@@ -407,7 +429,7 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos);
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c));
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -438,7 +460,7 @@ window.Mejoras = (function () {
 
   // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
   // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
-  function pie(ctx, y, mm, conOficial, pos) {
+  function pie(ctx, y, mm, conOficial, pos, temp) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     CLASES.forEach(k => {
@@ -457,7 +479,8 @@ window.Mejoras = (function () {
       if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 49.5, 5);
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
-    ctx.fillText([deSenamhi(+el("opRad").value > 0, !!mm || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
+    if (temp) { ctx.fillText(temp, 16, y + 50); y += 17; }
+    ctx.fillText([deSenamhi(+el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
@@ -477,7 +500,12 @@ window.Mejoras = (function () {
       return x;
     };
     const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista[lista.length - 1]);
-    const nombres = hoja(); nombrar(nombres, pos);            // no cambian: se escriben una vez
+    const nombres = hoja(); let escrito = null;               // solo cambian si se ve la temperatura, y una vez por hora
+    const escribir = c => {
+      const f = Temperatura.firma(c);
+      if (f === escrito) return;
+      escrito = f; nombres.clearRect(0, 0, LADO, alto); nombrar(nombres, pos, c);
+    };
     let estelas = conEstelas;
     const reiniciar = () => { estelas = Movimiento.paraVideo(lista, pos, caja); };
     let antes = hoja(), ahora = hoja(), iAntes = 0, iAhora = 0;
@@ -493,7 +521,7 @@ window.Mejoras = (function () {
       mezclar(a);
       ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
-      ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
+      escribir(lista[iAhora]); ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
       ctx.restore();
     };
     const mezclar = a => {
@@ -762,7 +790,8 @@ window.Mejoras = (function () {
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
       "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
-      "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas.</p>" +
+      "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas. " +
+      "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
@@ -844,6 +873,7 @@ window.Mejoras = (function () {
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     Movimiento.iniciar(P);
     Cabecera.iniciar(P);
+    Temperatura.iniciar(P, alDibujar);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
     prepararTextos();
     prepararImagen();

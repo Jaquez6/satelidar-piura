@@ -239,7 +239,7 @@ window.Mapa = (function () {
     ctx.strokeStyle = "rgba(215,218,226,.5)"; ctx.lineWidth = 1; ctx.stroke();
   }
   const cargar = (vista, acerc) => inicio.then(() => Promise.all(necesarios(vista, acerc).map(traer)));
-  return { Capa, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
+  return { Capa, repintar: () => avisar.forEach(f => f()), muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
 /* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar, con un contorno sutil. Los colores ya vienen en la imagen

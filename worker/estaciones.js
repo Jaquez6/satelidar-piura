@@ -96,6 +96,7 @@ const SIN_SERVICIO = 3;          // fallas seguidas del servicio (15 min) para p
 const CLAVE = "datos/lluvia.json", HORAS = 96, HORAS_T = 30, MAX_MM = 200;      // más de 200 mm en una hora no es creíble
 const PAGINA = "https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/map_red_graf.php";
 const UA = "satelidar-piura/1.0 (proyecto personal; consulta cada 5 minutos; datos de Senamhi con credito)";
+const UA_MAR = "satelidar-piura/1.0 (proyecto personal lluvia.pe; consulta cada 3 horas; datos de la DHN con credito)";
 
 // Texto entre corchetes que sigue a "marca", como lista. "" si no está.
 function lista(html, marca, desde) {
@@ -177,6 +178,38 @@ async function pedirServicio(variable, minimo, maximo, ahora, crudo) {
   return leido;
 }
 
+// Temperatura del mar y cuánto se aparta de lo normal: la publica la Marina de Guerra (DHN), un valor por día y puerto, con 1 o 2 días de
+// retraso. Se consulta cada 3 horas, o cada hora si falló. Se lee solo la primera tabla ("últimos 4 días"): la segunda repite el día anterior.
+const MAR = "https://www.naylamp.dhn.mil.pe/tsm_tabla.php", CADA_MAR = 180, CADA_MAR_FALLA = 60;
+// La página -> { puerto: [°C, diferencia con lo normal, "AAAA-MM-DD"] }, con el último día que tenga valor
+export function leerMar(html) {
+  const a = html.indexOf("<table"), tabla = a < 0 ? "" : html.slice(a, html.indexOf("</table>", a));
+  const dias = [...tabla.matchAll(/<th[^>]*>\s*(\d\d)\/(\d\d)\/(\d{4})\s*<\/th>/g)].map(m => `${m[3]}-${m[2]}-${m[1]}`), l = {};
+  for (const [, fila] of tabla.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
+    const [nombre, ...v] = [...fila.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, "").trim());
+    if (!nombre || v.length !== dias.length * 2) continue;
+    const num = s => /^[+-]?\d+([.,]\d+)?$/.test(s) ? Number(s.replace(",", ".")) : NaN;
+    for (let i = dias.length - 1; i >= 0; i--) {
+      const t = num(v[2 * i]), d = num(v[2 * i + 1]);
+      if (t > 8 && t < 40 && Math.abs(d) < 20) { l[nombre] = [t, d, dias[i]]; break; }
+    }
+  }
+  if (!Object.keys(l).length) throw new Error("respuesta inesperada");
+  return l;
+}
+// Lo guardado, { g: minuto de la última consulta, l: lo leído }, o lo nuevo si ya toca. Si falla, queda lo último: cada valor lleva su fecha
+async function traerMar(previo, minuto) {
+  if (previo && minuto - previo.g < CADA_MAR) return previo;
+  try {
+    const r = await fetch(MAR, { headers: { "User-Agent": UA_MAR }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return { g: minuto, l: leerMar(await r.text()) };
+  } catch (err) {
+    console.log("Temperatura del mar: " + err.message);
+    return { g: minuto - CADA_MAR + CADA_MAR_FALLA, l: (previo && previo.l) || {} };
+  }
+}
+
 // Cada cuántos minutos conviene abrir el gráfico de una estación, o 0 si no hace falta. v: sus horas, hasta "hasta"
 export function espera(v, sinServicio) {
   const dia = v.slice(-24), vacia = x => x === null;
@@ -196,7 +229,7 @@ const archivoPais = ahora => { const h = new Date(ahora).toISOString(); return `
 async function guardarPais(env, crudo, ahora) {
   if (!crudo.LLUVIA && !crudo.TEMPERATURA) return;
   await env.DATOS.put(archivoPais(ahora),
-    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null},"oficial":${JSON.stringify(crudo.oficial || {})},"manuales":${JSON.stringify(crudo.manuales || {})}}`,
+    `{"lluvia":${crudo.LLUVIA || null},"temperatura":${crudo.TEMPERATURA || null},"oficial":${JSON.stringify(crudo.oficial || {})},"manuales":${JSON.stringify(crudo.manuales || {})},"mar":${JSON.stringify(crudo.mar || null)}}`,
     { httpMetadata: { contentType: "application/json; charset=utf-8" } }).catch(e => console.log("No pude guardar las estaciones del país: " + e.message));
 }
 
@@ -215,6 +248,7 @@ export async function actualizar(env, ahora = Date.now()) {
   const poner = (l, inicio, hora, valor) => { if (hora >= inicio && hora - inicio < l.length) l[hora - inicio] = valor; };
 
   const crudo = {};
+  const elMar = traerMar(previo.mar, minuto);                        // va en paralelo y nunca falla: no demora ni detiene lo demás
   const [lluvia, temperatura] = await Promise.allSettled([pedirServicio("LLUVIA", 0, MAX_MM, ahora, crudo), pedirServicio("TEMPERATURA", -10, 50, ahora, crudo)]);
   if (lluvia.status === "fulfilled") for (const e of estaciones) { const q = lluvia.value.get(e.c); if (q) poner(e.v, desde, ...q); }
   else console.log("Servicio de lluvia: " + lluvia.reason.message);
@@ -247,6 +281,7 @@ export async function actualizar(env, ahora = Date.now()) {
   const { oficial, manuales: { piura, ...otros } } = await traerOficial(previo.oficial, { piura: ESTACIONES, ...OTROS }, ahora, UA);
   const manuales = vigentes(hasta, previo.manuales, piura);
   crudo.manuales = otros;
+  const mar = crudo.mar = await elMar;
   crudo.oficial = {};
   for (const cierre in oficial) {
     const mias = Object.entries(oficial[cierre]).filter(([c]) => DE_PIURA.has(c)), otras = Object.entries(oficial[cierre]).filter(([c]) => !DE_PIURA.has(c));
@@ -256,8 +291,8 @@ export async function actualizar(env, ahora = Date.now()) {
   await guardarPais(env, crudo, ahora);
   // "lectura": [consultas, fallas] de esta pasada, para los avisos del vigilante
   const lectura = rescate ? [porAbrir.length || 1, porAbrir.length ? fallos : 1] : [1, sinServicio ? 1 : 0];
-  const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.manuales, o.lectura, o.sinServicio, o.estaciones]);
-  const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, lectura, sinServicio, estaciones };
+  const contenido = o => JSON.stringify([o.desde, o.desdeT, o.oficial, o.manuales, o.lectura, o.sinServicio, o.mar, o.estaciones]);
+  const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, lectura, sinServicio, mar, estaciones };
   // Si nada cambió no se guarda, salvo cada 15 minutos: así el vigilante sabe que el proceso sigue vivo
   if (contenido(nuevo) === contenido(previo) && nuevo.hecho - previo.hecho < 840) return;
   await env.DATOS.put(CLAVE, JSON.stringify(nuevo),
@@ -288,8 +323,9 @@ export async function actualizarOtros(env, ahora = Date.now()) {
       if (q.length) oficial[cierre] = Object.fromEntries(q);
     }
     const manuales = vigentes(hasta, previo.manuales, (pais.manuales || {})[radar]);
-    const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, estaciones };
-    const contenido = x => JSON.stringify([x.desde, x.desdeT, x.oficial, x.manuales, x.estaciones]);
+    const mar = radar === "ica" && (pais.mar || previo.mar) || undefined;      // el mapa de Lima no llega al mar que mide la Marina
+    const nuevo = { hecho: Math.round(ahora / 1000), desde, desdeT, oficial, manuales, mar, estaciones };
+    const contenido = x => JSON.stringify([x.desde, x.desdeT, x.oficial, x.manuales, x.mar, x.estaciones]);
     if (contenido(nuevo) === contenido(previo) && nuevo.hecho - previo.hecho < 840) continue;
     await env.DATOS.put(clave, JSON.stringify(nuevo),
       { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });

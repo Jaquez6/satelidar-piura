@@ -304,7 +304,7 @@ window.Acumulado = (function () {
     b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
     b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
-    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); avisar(); if (ver) ponerAlDia(); };
+    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); avisar(); if (ver) ponerAlDia(); };
     document.getElementById("btnRayos").before(b);
 
     const l = document.createElement("div");
@@ -319,5 +319,7 @@ window.Acumulado = (function () {
     traer();
     document.addEventListener("visibilitychange", ponerAlDia);
   }
-  return { iniciar, pintar, enGif, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
+  // Lo llama temperatura.js al encenderse: los dos juntos se taparían
+  function apagar() { if (ver) { ver = false; document.getElementById("btnMm").classList.remove("activo"); } }
+  return { iniciar, apagar, pintar, enGif, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
 })();
