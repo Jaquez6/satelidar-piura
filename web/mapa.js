@@ -139,18 +139,19 @@ window.Mapa = (function () {
   }
   function preparar(ctx) { ctx.save(); ctx.lineJoin = ctx.lineCap = "round"; }
 
-  function bajoLluvia(ctx, t, vista, acerc) {      // calles y lagunas: la lluvia va encima
+  // solo: { radar: false } deja el mapa sin lo propio del radar (zona tapada y alcance), para exportar un momento que solo tiene nubes
+  function bajoLluvia(ctx, t, vista, acerc, solo) {      // calles y lagunas: la lluvia va encima
     const { piezas } = elegir(vista, acerc);
     const velo = .42 * entre(acerc, 1.5, 4);       // de cerca oscurece un poco las nubes, para que se lea el mapa
     if (velo) { ctx.fillStyle = "rgba(11,15,20," + velo + ")"; ctx.fillRect(vista[0] * t.k + t.x, vista[1] * t.k + t.y, (vista[2] - vista[0]) * t.k, (vista[3] - vista[1]) * t.k); }
-    sombrear(ctx, t, vista);
+    if (!solo || solo.radar !== false) sombrear(ctx, t, vista);
     preparar(ctx);
     if (camino(ctx, piezas, ["L"], t, vista, true)) { ctx.globalAlpha = .45; ctx.fillStyle = "#4b87b3"; ctx.fill(); }
     if (acerc >= CERCA && camino(ctx, piezas, ["M"], t, vista)) linea(ctx, "#8a98ab", .8, .16 + .24 * entre(acerc, CERCA, 4.6));
     ctx.restore();
   }
 
-  function sobreLluvia(ctx, t, vista, acerc, ocupado, pantalla) {
+  function sobreLluvia(ctx, t, vista, acerc, ocupado, pantalla, solo) {
     const { piezas, completo } = elegir(vista, acerc), f = entre(acerc, 0, 5);
     const trazo = (clases, ...estilo) => { if (camino(ctx, piezas, clases, t, vista)) linea(ctx, ...estilo); };
     preparar(ctx);
@@ -170,7 +171,7 @@ window.Mapa = (function () {
       trazo(["P"], "#f0e2c4", .8, .3);
       trazo(["T"], "#f0e2c4", 1.3, .7, 1.2);
     }
-    rotular(ctx, (completo ? piezas : []).concat(AVISO), t, vista, acerc, ocupado || [], pantalla || vista);
+    rotular(ctx, (completo ? piezas : []).concat(solo && solo.radar === false ? [] : AVISO), t, vista, acerc, ocupado || [], pantalla || vista);
     ctx.restore();
   }
 

@@ -341,16 +341,18 @@ window.Mejoras = (function () {
   }
 
   // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final.
-  async function prepararMapa(am, escala, c) {
-    const pos = encuadre(am);
+  // conRadar: false si nada de lo que se exporta tiene radar. Entonces va solo el satélite, sin la leyenda de lluvia ni la zona tapada
+  async function prepararMapa(am, escala, c, conRadar) {
+    const pos = encuadre(am), solo = { radar: conRadar };
+    pos.conRadar = conRadar;
     await Mapa.cargar(pos.vista, pos.acerc);
-    [["bajo", Mapa.bajoLluvia], ["alto", Mapa.sobreLluvia]].forEach(([n, dibujar]) => {
+    [["bajo", x => Mapa.bajoLluvia(x, pos.t, pos.vista, pos.acerc, solo)], ["alto", x => Mapa.sobreLluvia(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas, null, solo)]].forEach(([n, dibujar]) => {
       const l = pos[n] = document.createElement("canvas"), x = l.getContext("2d");
       l.width = LADO * escala; l.height = ALTO * escala; x.scale(escala, escala);
-      dibujar(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas);
+      dibujar(x);
     });
     pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
-    pos.tapado = Mapa.hayTapado(pos.vista);
+    pos.tapado = conRadar && Mapa.hayTapado(pos.vista);
     pos.conSat = !!c.sat;
     return pos;
   }
@@ -416,7 +418,6 @@ window.Mejoras = (function () {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
     }
-    if (c.sinRadar) avisoSinRadar(ctx, c);
     ctx.restore();
 
     // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
@@ -436,15 +437,7 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c), !!tramo || !c.sinRadar);
-  }
-  // Una imagen suelta sin lluvia no debe parecer un día seco
-  function avisoSinRadar(ctx, c) {
-    const [t, desde] = sinRadar(c), s = desde + ": puede estar lloviendo", cx = LADO / 2, y = ARRIBA + 12;
-    ctx.font = "13px system-ui, sans-serif"; const w = ctx.measureText(s).width / 2 + 14;
-    ctx.fillStyle = "rgba(21,23,27,.94)"; ctx.strokeStyle = "#ffb454"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.roundRect(cx - w, y, 2 * w, 46, 9); ctx.fill(); ctx.stroke();
-    ctx.textAlign = "center"; ctx.fillStyle = "#ebeff3"; ctx.fillText(s, cx, y + 33);
-    ctx.font = "700 15px system-ui, sans-serif"; ctx.fillStyle = "#ffd27a"; ctx.fillText(t, cx, y + 15); ctx.textAlign = "left";
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c), e.modo);
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -473,12 +466,26 @@ window.Mejoras = (function () {
     return radar || estaciones ? (radar ? "Radar" + (estaciones ? " y estaciones" : "") : "Estaciones") + ": Senamhi" : "";
   }
 
+  // La escala de colores de las nubes, la misma del panel. Sin radar reemplaza a la de lluvia: con los colores de Senamhi, un rojo o un
+  // verde de las nubes se leería como lluvia
+  function escalaNubes(ctx, x, y, modo) {
+    const { fondo, etiquetas } = P.LEYENDAS[modo], W = 170, g = l => { ctx.fillStyle = "#ebeff3"; ctx.fillText(l, x, y + 24); x += ctx.measureText(l).width + 8; };
+    const puntos = [...fondo.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?: (\d+)%)?/g)];
+    g("Nubes"); x += 4; g(etiquetas[0]);
+    const d = ctx.createLinearGradient(x, 0, x + W, 0);
+    puntos.forEach((p, i) => d.addColorStop(p[2] ? p[2] / 100 : i ? 1 : 0, "#" + p[1]));
+    ctx.fillStyle = d; ctx.fillRect(x, y + 17, W, 12); x += W + 8;
+    g(etiquetas[etiquetas.length - 1]);
+    return x + 6;
+  }
+
   // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
   // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
-  function pie(ctx, y, mm, conOficial, pos, temp, conRadar) {
+  function pie(ctx, y, mm, conOficial, pos, temp, modo) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
-    CLASES.forEach(k => {
+    if (!pos.conRadar) x = escalaNubes(ctx, x, y, modo);
+    else CLASES.forEach(k => {
       ctx.fillStyle = k[1]; ctx.fillRect(x, y + 17, 16, 12);
       ctx.fillStyle = "#ebeff3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
     });
@@ -495,7 +502,7 @@ window.Mejoras = (function () {
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
     if (temp) { ctx.fillText(temp, 16, y + 50); y += 17; }
-    ctx.fillText([deSenamhi(conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
+    ctx.fillText([deSenamhi(pos.conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
   }
@@ -514,7 +521,7 @@ window.Mejoras = (function () {
       x.scale(escala, escala); x.imageSmoothingQuality = "high";
       return x;
     };
-    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista[lista.length - 1]);
+    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista[lista.length - 1], lista.some(c => !c.sinRadar));
     const nombres = hoja(); let escrito = null;               // solo cambian si se ve la temperatura, y una vez por hora
     const escribir = c => {
       const f = Temperatura.firma(c);
@@ -684,7 +691,7 @@ window.Mejoras = (function () {
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
   async function crearImagen() {
     const e = P.estado(), c = e.cuadros[e.indice], am = altoMapa(false), estelas = Movimiento.paraImagen(c, encuadre(am), [0, ARRIBA, LADO, ARRIBA + am]);
-    const pos = await prepararMapa(am, ESCALA_IMAGEN, c), lienzo = document.createElement("canvas");
+    const pos = await prepararMapa(am, ESCALA_IMAGEN, c, !c.sinRadar), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = ALTO * ESCALA_IMAGEN;
     pos.estelas = estelas;
     const ctx = lienzo.getContext("2d");

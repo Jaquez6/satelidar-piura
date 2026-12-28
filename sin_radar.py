@@ -21,14 +21,19 @@ RECIENTE = timedelta(minutes=1)            # los rayos llegan con unos 40 segund
 
 
 def causa(error):
-    """Por qué no llega, para decirlo en la página: "caido" si Senamhi no responde, "atrasado" si responde sin cuadros nuevos.
+    """Por qué no llega, para decirlo en la página: "caido" si Senamhi no responde, "atrasado" si responde, pero sin cuadros nuevos o diciendo
+    que no tiene imágenes (así contesta mientras vuelve de un corte).
 
     "" si la falla puede ser nuestra (la clave o la dirección del intermediario): ahí no se culpa a Senamhi.
     """
     if error is None:
         return "atrasado"
     if isinstance(error, urllib.error.HTTPError):
-        return "caido" if error.code >= 500 else ""
+        try:
+            detalle = error.read(200).decode("utf-8", "replace")      # el intermediario dice qué le contestó Senamhi
+        except Exception:                                    # noqa: BLE001
+            detalle = ""
+        return "atrasado" if "respondió 4" in detalle else "caido" if error.code >= 500 else ""
     if isinstance(error, urllib.error.URLError):
         error = error.reason
     return "caido" if isinstance(error, TimeoutError) else ""
