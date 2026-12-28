@@ -285,23 +285,31 @@ window.Acumulado = (function () {
     if (a && a[0]._map && map.getBounds().contains(a[0].getLatLng())) ubicar(a[0], map, a[1]);
   }
 
-  // El cuadro fijo en lo que se exporta. Se arma con el mismo HTML y los mismos estilos de la página, y de ahí se copia al lienzo
-  // letra por letra y barra por barra: así los dos se ven siempre iguales. k: tamaño respecto de la página
-  const copias = new Map();                          // "estación|hora|datos" -> lista de trazos
-  function copiar(q, h) {
-    const clave = [q.e.c, h, datos.hecho].join("|");
+  // El cuadro fijo en lo que se exporta, el de mm y el de temperatura. Se arma con el mismo HTML y los mismos estilos de la página, y de
+  // ahí se copia al lienzo letra por letra y barra por barra: así los dos se ven siempre iguales
+  const copias = new Map();                          // clase y HTML -> lista de trazos
+  function copiar(clase, html) {
+    const clave = clase + html;
     if (copias.has(clave)) return copias.get(clave);
     const d = document.createElement("div");
-    d.className = "leaflet-tooltip ficha-mm"; d.style.cssText = "position:fixed;left:-9999px;top:0;margin:0";
-    d.innerHTML = texto(q.e, q.s, h);
+    d.className = "leaflet-tooltip " + clase; d.style.cssText = "position:fixed;left:-9999px;top:0;margin:0";
+    d.innerHTML = html;
     document.body.append(d);
     const o = d.getBoundingClientRect(), cajas = [], letras = [];
     d.querySelectorAll(".barras i").forEach(x => {
       const r = x.getBoundingClientRect(), e = getComputedStyle(x);
       if (!x.classList.contains("vacia")) cajas.push([r.left - o.left, r.top - o.top, r.width, r.height, x.classList.contains("falta") ? null : e.backgroundColor]);
     });
+    // La barra de temperatura es un SVG: se copia de sus propias medidas, que cada navegador da igual
+    d.querySelectorAll("svg").forEach(s => {
+      const r = s.getBoundingClientRect(), X = r.left - o.left, Y = r.top - o.top, n = (x, a) => +x.getAttribute(a);
+      s.querySelectorAll("rect, circle").forEach(x => cajas.push(x.tagName === "rect" ? [X + n(x, "x"), Y + n(x, "y"), n(x, "width"), n(x, "height"), x.getAttribute("fill"), n(x, "rx")]
+        : [X + n(x, "cx") - n(x, "r"), Y + n(x, "cy") - n(x, "r"), 2 * n(x, "r"), 2 * n(x, "r"), x.getAttribute("fill"), n(x, "r")]));
+      s.querySelectorAll("text").forEach(x => { const e = getComputedStyle(x); letras.push([x.textContent, X + n(x, "x"), Y + n(x, "y"), 0, e.fontWeight + " " + e.fontSize + " " + e.fontFamily, e.fill]); });
+    });
     const nodos = document.createTreeWalker(d, NodeFilter.SHOW_TEXT), rango = document.createRange();
     for (let n; (n = nodos.nextNode());) {
+      if (n.parentNode.closest("svg")) continue;      // ya copiado
       const e = getComputedStyle(n.parentNode), fuente = e.fontWeight + " " + e.fontSize + " " + e.fontFamily;
       let linea = null;
       for (const p of n.data.matchAll(/\S+\s*/g)) {      // por palabras, porque un texto largo puede ocupar varias líneas
@@ -319,23 +327,27 @@ window.Acumulado = (function () {
     return c;
   }
   function dibujarFicha(ctx, pos, arriba, ancho, k) {
-    const f = pos.ficha;
-    if (!f) return;
-    const c = copiar(f.q, f.h), w = c.w * k, alto = c.h * k, [px, py] = f.q.p, dy = f.q.dy;
-    if (px < 0 || px > ancho || py < arriba || py > arriba + pos.am) return;      // su estación quedó fuera de lo que se exporta
-    const encima = py - f.q.m + Math.min(dy, 0) - 5 - alto, debajo = py + f.q.m + Math.max(dy, 0) + 5, y0 = encima >= arriba + 5 || py - arriba > pos.am / 2 ? encima : debajo;
-    const x = Math.max(6, Math.min(ancho - w - 6, px - w / 2)), y = Math.max(arriba + 5, Math.min(arriba + pos.am - alto - 5, y0));
+    if (!pos.ficha) return;
+    const { q, h } = pos.ficha, [px, py] = q.p;
+    dibujarCuadro(ctx, "ficha-mm", texto(q.e, q.s, h), q.p, [px, py - q.m + Math.min(q.dy, 0), px, py + q.m + Math.max(q.dy, 0)], pos, arriba, ancho, k);
+  }
+  // p: el lugar en el lienzo. caja: su etiqueta, para no taparla. k: tamaño respecto de la página
+  function dibujarCuadro(ctx, clase, html, [px, py], caja, pos, arriba, ancho, k) {
+    if (px < 0 || px > ancho || py < arriba || py > arriba + pos.am) return;      // quedó fuera de lo que se exporta
+    const c = copiar(clase, html), w = c.w * k, alto = c.h * k, encima = caja[1] - 5 - alto, y0 = encima >= arriba + 5 || py - arriba > pos.am / 2 ? encima : caja[3] + 5;
+    const x = Math.max(6, Math.min(ancho - w - 6, (caja[0] + caja[2]) / 2 - w / 2)), y = Math.max(arriba + 5, Math.min(arriba + pos.am - alto - 5, y0));
     const redondo = (...r) => ctx.roundRect ? ctx.roundRect(...r) : ctx.rect(...r.slice(0, 4));      // los iPhone antiguos no lo tienen
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
     ctx.beginPath(); redondo(.5, .5, c.w - 1, c.h - 1, 10); ctx.fillStyle = "#10161d"; ctx.fill(); ctx.strokeStyle = "#3a4756"; ctx.lineWidth = 1; ctx.stroke();
-    c.cajas.forEach(([a, b, u, v, color]) => {
+    c.cajas.forEach(([a, b, u, v, color, r = [2, 2, 0, 0]]) => {
       ctx.beginPath();
-      if (color) { redondo(a, b, u, v, [2, 2, 0, 0]); ctx.fillStyle = color; ctx.fill(); }
+      if (color) { redondo(a, b, u, v, r); ctx.fillStyle = color; ctx.fill(); }
       else { ctx.setLineDash([3, 2]); ctx.strokeStyle = "#ffb454"; ctx.strokeRect(a + .5, b + .5, u - 1, v - 1); ctx.setLineDash([]); }
     });
-    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.textBaseline = "alphabetic";
     c.letras.forEach(([t, a, b, v, fuente, color]) => {
-      ctx.font = fuente; ctx.fillStyle = color;
+      ctx.font = fuente; ctx.fillStyle = color; ctx.textAlign = v ? "left" : "center";
+      if (!v) { ctx.fillText(t, a, b); return; }      // las del SVG: centradas y ya en su línea
       const m = ctx.measureText("Hg"), sube = m.fontBoundingBoxAscent || v * .8, baja = m.fontBoundingBoxDescent || v * .2;
       ctx.fillText(t, a, b + (v - sube - baja) / 2 + sube);
     });
@@ -405,5 +417,5 @@ window.Acumulado = (function () {
   }
   // Lo llama temperatura.js al encenderse: los dos juntos se taparían
   function apagar() { if (ver) { ver = false; fija = null; document.getElementById("btnMm").classList.remove("activo"); } }
-  return { iniciar, apagar, pintar, enGif, dibujarFicha, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
+  return { iniciar, apagar, pintar, enGif, dibujarFicha, dibujarCuadro, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
 })();

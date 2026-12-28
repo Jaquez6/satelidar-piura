@@ -10,8 +10,9 @@ window.Temperatura = (function () {
   const NORMAL = 1;                // hasta 1° de diferencia es lo normal (criterio de Senamhi): sin pastilla
   const DIAS_MAR = 6;              // la Marina publica con 1 o 2 días de retraso; más viejo que esto no se muestra
   const FUENTE = "system-ui, sans-serif", TEAL = "#7be3dc";
-  let P = null, ver = false, avisar = null, abierta = null, puntero = "", calculado = null, anomalias = {};
-  const grupos = [], firmas = [];
+  let P = null, ver = false, avisar = null, abierta = null, fija = null, clavada = null, calculado = null, anomalias = {};
+  // abierta: el cuadro que sigue al mouse. fija: el lugar que se eligió con un clic o un toque; clavada: su cuadro, si ahora se ve
+  const grupos = [], firmas = [], lugares = new Map();      // lugares: nombre -> [mapa, elemento, lugar, texto del cuadro]
 
   const datos = () => window.Acumulado.datos(), visible = () => ver && !!datos();
   const hora = c => Math.floor(Date.parse(c.radar_utc) / 3600000);
@@ -129,27 +130,38 @@ window.Temperatura = (function () {
   }
 
   function cerrar() { if (abierta) { abierta.ficha.remove(); abierta = null; } }
+  function desclavar() { if (clavada) { clavada.ficha.remove(); clavada = null; } }
   // El cuadro va arriba de lo que se tocó o, si no entra, abajo; y se corre lo justo para no salirse del mapa
   function abrir(map, nodo, lugar, html) {
-    cerrar();
     const f = L.tooltip({ className: "ficha-t", pane: "fichas", opacity: 1, direction: "top", permanent: true }).setLatLng(lugar).setContent(html).addTo(map);
     const d = f.getElement(), m = map.getContainer().getBoundingClientRect(), r = nodo.getBoundingClientRect(), p = map.latLngToContainerPoint(lugar), t = map.getSize();
     const h = d.offsetHeight, w = d.offsetWidth / 2, cx = (r.left + r.right) / 2 - m.left, arriba = r.top - m.top - 5 - h, abajo = r.bottom - m.top + 5;
     const y = arriba >= 4 ? arriba : Math.min(abajo, t.y - h - 4), x = Math.max(w + 6, Math.min(t.x - w - 6, cx));
     f.options.offset = L.point(x - p.x, y + h - p.y); f.update();
-    abierta = { ficha: f, nodo };
+    return { ficha: f, nodo };
   }
-  // Con el mouse basta pasar por encima; en el celular, tocar
-  function conectar(map, nodo, lugar, html) {
-    const mostrar = () => abrir(map, nodo, lugar, html());
-    nodo.addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && !e.buttons) mostrar(); });
+  // El cuadro fijo sigue abierto al mover el mapa y al cambiar de hora. Se rehace solo si cambió lo que dice o dónde va
+  function acomodarFija() {
+    const l = fija && visible() && lugares.get(fija);
+    if (!l || !l[1].isConnected || !l[0].getBounds().contains(l[2])) { desclavar(); return; }
+    const [map, nodo, lugar, texto] = l, html = texto(), vista = [map.getCenter(), map.getZoom(), map.getSize()].join();
+    if (clavada && clavada.nodo === nodo && clavada.html === html && clavada.vista === vista) return;
+    desclavar();
+    clavada = Object.assign(abrir(map, nodo, lugar, html), { html, vista });
+  }
+  function fijar(nombre) { fija = nombre; cerrar(); acomodarFija(); }
+  // Con el mouse basta pasar por encima. Un clic o un toque lo deja abierto; se cierra tocándolo otra vez o tocando el mapa
+  function conectar(map, nodo, nombre, lugar, html) {
+    lugares.set(nombre, [map, nodo, lugar, html]);
+    nodo.addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && !e.buttons && fija !== nombre) { cerrar(); abierta = abrir(map, nodo, lugar, html()); } });
     nodo.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") cerrar(); });
-    nodo.addEventListener("click", () => {
-      if (puntero === "mouse" || map.dragging.moved()) return;      // arrastrar el mapa desde un número no es tocarlo
-      if (abierta && abierta.nodo === nodo) cerrar(); else mostrar();
+    nodo.addEventListener("click", e => {
+      if (map.dragging.moved()) return;                      // arrastrar el mapa desde un número no es tocarlo
+      e.stopPropagation();                                   // que no cuente como toque en el mapa, que lo cerraría
+      fijar(fija === nombre ? null : nombre);
     });
   }
-  function conectarCiudad(map, nodo, c, T) { const n = nodo && nodo.querySelector(".con-t"); if (n) conectar(map, n, [c[1], c[2]], () => ficha(c[0], T)); }
+  function conectarCiudad(map, nodo, c, T) { const n = nodo && nodo.querySelector(".con-t"); if (n) conectar(map, n, c[0], [c[1], c[2]], () => ficha(c[0], T)); }
 
   function pintar() {                                        // el mar; los nombres con su número los pone mejoras.js
     const l = mares(), f = l.map(m => [m.nombre, m.t, m.a, m.dia]).join();
@@ -159,10 +171,11 @@ window.Temperatura = (function () {
       l.forEach(m => {
         const h = altoMar(m), k = L.marker([m.la, m.lo], { pane: "tooltipPane", interactive: false, keyboard: false, icon: L.divIcon({ className: "", iconSize: [MAR_W, h],
           html: '<div class="mar-t">' + ONDA + '<div class="con-t"><b>' + coma(m.t) + "°</b>" + conPastilla(m.a) + "</div></div>" }) }).addTo(grupos[i]);
-        conectar(map, k.getElement().firstChild, [m.la, m.lo], () => fichaMar(m));
+        conectar(map, k.getElement().firstChild, m.nombre, [m.la, m.lo], () => fichaMar(m));
       });
     });
     if (abierta && !abierta.nodo.isConnected) cerrar();
+    acomodarFija();
   }
 
   // Lo mismo en la imagen, el video y el GIF. k: tamaño respecto de la página. lado: de qué lado del punto va el texto
@@ -171,27 +184,39 @@ window.Temperatura = (function () {
     const al = lado === "right" ? 0 : lado === "left" ? 1 : .5;
     let b = y + { bottom: 4 * k, top: -4 * k - h * k }[lado]; if (isNaN(b)) b = y - h * k / 2;
     const px = x + (al === 0 ? 6 * k : al === 1 ? -6 * k : 0);
+    const caja = [px, b, px, b + h * k];                     // lo que ocupa, para poner el cuadro sin taparlo
     ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.lineJoin = "round";
     filas.forEach(([s, letra, peso, alt], i) => {
       ctx.font = peso + " " + letra * k + "px " + FUENTE;
       const w = ctx.measureText(s).width, p = i && s === pastilla(a), pad = p ? 5 * k : 0, x0 = px - al * (w + 2 * pad), yc = b + alt * k / 2;
+      caja[0] = Math.min(caja[0], x0); caja[2] = Math.max(caja[2], x0 + w + 2 * pad);
       if (p) {
         const [fondo, tinta] = color(a), r = 7.5 * k;
         ctx.fillStyle = fondo; ctx.beginPath(); ctx.arc(x0 + r, yc, r, Math.PI / 2, Math.PI * 1.5); ctx.arc(x0 + w + 2 * pad - r, yc, r, -Math.PI / 2, Math.PI / 2); ctx.fill(); ctx.fillStyle = tinta;
       } else { ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14"; ctx.strokeText(s, x0, yc); ctx.fillStyle = "#fff"; }
       ctx.fillText(s, x0 + pad, yc + (p ? .5 * k : 0)); b += alt * k;
     });
+    return caja;
   }
-  function dibujarCiudad(ctx, p, c, T, k) { columna(ctx, p[0], p[1], alto(c[4]), c[3], k, c[0], T && grados(T.t), T ? T.a : null); }
-  function dibujarMar(ctx, pos, k) {
+  function dibujarCiudad(ctx, pos, p, c, T, k) {
+    const caja = columna(ctx, p[0], p[1], alto(c[4]), c[3], k, c[0], T && grados(T.t), T ? T.a : null);
+    if (T && c[0] === fija) pos.fichaT = { html: ficha(fija, T), p, caja };
+  }
+  // Se llama antes que las ciudades. cuadro: el momento que se dibuja
+  function dibujarMar(ctx, pos, k, cuadro) {
+    // Si la ciudad fija no entró con su número en este encuadre, su cuadro sale igual, junto a su punto
+    const l = visible() && lugares.get(fija), T = l && !mares().some(m => m.nombre === fija) && de([fija, ...l[2]], true, cuadro), q = T && pos(...l[2]);
+    pos.fichaT = T ? { html: ficha(fija, T), p: q, caja: [q[0], q[1] - 8 * k, q[0], q[1] + 8 * k] } : null;
     mares().forEach(m => {
       const [x, y] = pos(m.la, m.lo), h = altoMar(m), a = x - MAR_W * k / 2, b = y - h * k / 2;
       ctx.save(); ctx.translate(a, b + 3 * k); ctx.scale(19 * k / 16, 14 * k / 12); ctx.lineCap = "round";
       const o = new Path2D("M1 4c2-3 4-3 7 0s5 3 7 0M1 9c2-3 4-3 7 0s5 3 7 0");
       ctx.strokeStyle = "#0b0f14"; ctx.lineWidth = 4; ctx.stroke(o); ctx.strokeStyle = TEAL; ctx.lineWidth = 2; ctx.stroke(o); ctx.restore();
       columna(ctx, a + 17 * k, y, h, "right", k, "", coma(m.t) + "°", m.a);
+      if (m.nombre === fija) pos.fichaT = { html: fichaMar(m), p: [x, y], caja: [a, b, a + MAR_W * k, b + h * k] };
     });
   }
+  function dibujarFicha(ctx, pos, arriba, ancho, k) { const f = pos.fichaT; if (f && visible()) Acumulado.dibujarCuadro(ctx, "ficha-t", f.html, f.p, f.caja, pos, arriba, ancho, k); }
   // Qué significan los números, para el pie de lo exportado. Con lo que no se entiende solo: con qué se compara y de cuándo es el mar
   function nota(c) {
     if (!visible()) return "";
@@ -201,10 +226,10 @@ window.Temperatura = (function () {
 
   // ---------------------------------------------------------------- Inicio
   const boton = () => document.getElementById("btnTemp");
-  function apagar() { if (ver) { ver = false; boton().classList.remove("activo"); cerrar(); } }
+  function apagar() { if (ver) { ver = false; fija = null; desclavar(); boton().classList.remove("activo"); cerrar(); } }
   function iniciar(compartido, alCambiar) {
     P = compartido; avisar = alCambiar;
-    [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); });
+    [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); m.map.on("moveend", acomodarFija); m.map.on("click", () => fijar(null)); });
     const b = document.createElement("button");
     b.id = "btnTemp"; b.title = "Temperatura en las ciudades" + (CONF.mar.length ? " y en el mar" : "") + ", y cuánto se aparta de lo normal";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg>Temperatura';
@@ -215,15 +240,14 @@ window.Temperatura = (function () {
     };
     if (Gustos.capa === "temp") { ver = true; b.className = "activo"; }
     document.getElementById("btnMm").after(b);
-    document.addEventListener("pointerdown", e => { puntero = e.pointerType; if (abierta && !e.target.closest(".con-t, .mar-t")) cerrar(); }, true);
 
     const l = document.createElement("div");
     l.innerHTML = "<h3>Temperatura" + (CONF.mar.length ? " · aire y mar" : "") + '</h3><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" class="ley-t">' +
       [2, 4, 7].map(conPastilla).join("") + "<span>grados sobre lo normal</span></div>" +
       '<p class="nota" style="margin-top:4px">El número blanco es la última lectura de la estación de Senamhi más cercana. La pastilla compara las últimas 24 horas, de día y de noche, con lo normal del mes en ese sitio ' +
       "(promedio 1991–2020 de Senamhi); en azul, si está más frío. Hasta 1° es lo normal y no lleva pastilla. Sin pastilla también quedan las ciudades sin un promedio publicado, y sin número las que no tienen una estación cerca." +
-      (CONF.mar.length ? " Con olas, la temperatura del mar: la publica la Marina de Guerra (DHN) una vez al día, con 1 o 2 días de retraso." : "") + " Toca un número para ver la comparación.</p>";
+      (CONF.mar.length ? " Con olas, la temperatura del mar: la publica la Marina de Guerra (DHN) una vez al día, con 1 o 2 días de retraso." : "") + " Toca un número para ver la comparación: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
     document.getElementById("dato").before(l);
   }
-  return { iniciar, pintar, visible, apagar, firma, de, alto, ANCHO, acomodar, rotulo, conectarCiudad, cajasMar, dibujarCiudad, dibujarMar, nota };
+  return { iniciar, pintar, visible, apagar, firma, de, alto, ANCHO, acomodar, rotulo, conectarCiudad, cajasMar, dibujarCiudad, dibujarMar, dibujarFicha, nota };
 })();

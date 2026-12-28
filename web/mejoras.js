@@ -361,12 +361,12 @@ window.Mejoras = (function () {
     ctx.save(); ctx.translate(x, y); ctx.scale(alto / 590, alto / 590); marca.forEach(([trazo, color]) => { ctx.fillStyle = color; ctx.fill(trazo, "evenodd"); }); ctx.restore();
   }
   function nombrar(ctx, pos, c) {                            // ciudades, y la temperatura de ese cuadro si está encendida
-    Temperatura.dibujarMar(ctx, pos, LETRA);
+    Temperatura.dibujarMar(ctx, pos, LETRA, c);
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     pos.ciudades.forEach(q => {
       const p = pos(q[1], q[2]), d = { right: [6, 0, "left"], left: [-6, 0, "right"], bottom: [0, 12, "center"], top: [0, -12, "center"] }[q[3]];
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill();
-      if (q[4]) { Temperatura.dibujarCiudad(ctx, p, q, Temperatura.de(q, q[5], c), LETRA); ctx.font = "600 13px system-ui, sans-serif"; return; }
+      if (q[4]) { Temperatura.dibujarCiudad(ctx, pos, p, q, Temperatura.de(q, q[5], c), LETRA); ctx.font = "600 13px system-ui, sans-serif"; return; }
       ctx.textAlign = d[2]; ctx.lineWidth = 3; ctx.strokeStyle = "#0b0f14";
       ctx.strokeText(q[0], p[0] + d[0], p[1] + d[1]); ctx.fillText(q[0], p[0] + d[0], p[1] + d[1]);
     });
@@ -417,7 +417,7 @@ window.Mejoras = (function () {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
     }
-    if (!tramo) Acumulado.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA);      // en el video va al final, encima de los nombres
+    if (!tramo) [Acumulado, Temperatura].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));      // en el video va al final, encima de los nombres
     ctx.restore();
 
     // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
@@ -544,7 +544,7 @@ window.Mejoras = (function () {
       ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       escribir(lista[iAhora]); ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
-      Acumulado.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA);
+      [Acumulado, Temperatura].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));
       ctx.restore();
     };
     const mezclar = a => {
