@@ -258,7 +258,7 @@ window.Lluvia = (function () {
   const css = k => "rgb(" + k.color.join(",") + ")";
 
   // Contorno que separa la lluvia de las nubes: [grosor en píxeles de pantalla, fuerza]. Translúcido, para que sea sutil.
-  // Colores Senamhi lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
+  // "Infrarrojo" (colores de Senamhi) lo necesita más marcado: usa los mismos verdes, amarillos y naranjas que la lluvia.
   const CONTORNO = { azul: [.6, .36], gris: [.6, .36], senamhi: [1.1, .46] };
   // Igual en todos los acercamientos. Solo con el mapa completo baja: ahí los puntos son más chicos que el propio
   // contorno, hay muchos bordes juntos y a plena fuerza se vería negro y sucio.

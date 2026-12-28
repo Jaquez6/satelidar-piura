@@ -811,7 +811,7 @@ window.Mejoras = (function () {
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
-      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
+      "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Las tres vistas de nubes usan su canal infrarrojo; “Infrarrojo” lleva la paleta de colores de Senamhi. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
       "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas. " +
       "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
