@@ -438,7 +438,7 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c) || Rios.nota(), e.modo);
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c) || Rios.nota(c), e.modo);
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -815,7 +815,7 @@ window.Mejoras = (function () {
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
       "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Las tres vistas de nubes usan su canal infrarrojo; “Infrarrojo” lleva la paleta de colores de Senamhi. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
       "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas. " +
-      "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + (RADAR.rios ? " Ríos: caudal, nivel y umbrales de las estaciones de Senamhi; son datos automáticos y pueden fallar." : "") + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
+      "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + (RADAR.rios ? " Ríos: caudal, nivel y umbrales de las estaciones de Senamhi; son datos automáticos y pueden fallar. Tambogrande: informe diario del Proyecto Especial Chira Piura." : "") + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
