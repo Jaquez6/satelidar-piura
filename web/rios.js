@@ -82,7 +82,7 @@ window.Rios = (function () {
     const estado = e.um ? r.nivel ? NIVELES[r.nivel][0] : "Bajo los umbrales" : "Sin umbral publicado";
     return "<h3>" + e.n + " <b>" + cifra(e, r.v) + "<i>" + unidad(e) + "</i></b></h3><small>" + e.r + " · " + (e.u === "N" ? "nivel" : "caudal") + " a las " + cuando(r.h, h) + "</small>" +
       '<p style="color:' + (r.nivel ? color(r) : "#c3ccd6") + '">' + estado + (r.va === null ? "" : " · " + (FLECHA[r.va] ? FLECHA[r.va] + " " : "") + VA[r.va]) + "</p>" + grafico(e, r) +
-      "<small>Máx. " + cifra(e, max) + ", " + cuando(hm, r.h) + "</small><small>Senamhi, sin control de calidad</small>";
+      "<small>Máx. " + cifra(e, max) + ", " + cuando(hm, r.h) + "</small><small>Senamhi · dato automático, puede fallar</small>";
   }
 
   // ---------------------------------------------------------------- Dónde va cada número
@@ -225,8 +225,8 @@ window.Rios = (function () {
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Ríos · estaciones de Senamhi</h3><div class="ley-r">' + NIVELES.slice(1).map(q => '<i style="background:' + q[1] + ";color:" + q[2] + '">' + q[0].split(" ")[1] + "</i>").join("") + "<span>umbral que superó</span></div>" +
-      '<p class="nota" style="margin-top:4px">Cuánta agua lleva el río: caudal en m³/s o, en algunas estaciones, nivel en metros. Se mide cada hora. En azul, por debajo de los umbrales o sin umbral publicado; la flecha dice si subió o bajó en las últimas horas. ' +
-      "Un río puede crecer sin que llueva ahí, porque el agua baja de la parte alta. Son datos en tiempo real sin control de calidad y no dicen si el río se va a desbordar: guíate por los avisos de Senamhi e Indeci. Toca una estación para ver su evolución.</p>";
+      '<p class="nota" style="margin-top:4px">Cuánta agua lleva el río (m³/s) o qué tan alto está (m), medido cada hora. En azul, los que no llegan a un umbral o no lo tienen. La flecha dice si sube o baja. ' +
+      "Un río puede crecer sin que llueva ahí: el agua baja de la parte alta. Son datos automáticos, pueden fallar y no avisan de un desborde: para eso, guíate por Senamhi e Indeci. Toca un número para ver cómo ha cambiado.</p>";
     document.getElementById("dato").before(l);
   }
   return { iniciar, apagar, pintar, visible, dibujar, dibujarFicha, nota };
