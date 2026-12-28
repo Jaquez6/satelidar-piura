@@ -161,6 +161,31 @@ window.Temperatura = (function () {
       fijar(fija === nombre ? null : nombre);
     });
   }
+  // El lienzo de los rayos y los mm queda encima de los números, aun apagado, y se quedaba con sus toques. Aquí pasan al número de abajo,
+  // salvo que ahí haya un rayo: ese va primero
+  function pasarToques(map) {
+    const caja = map.getContainer(); let encima = null;
+    const debajo = e => {
+      if (!visible() || e.target.tagName !== "CANVAS") return null;
+      const n = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest(".con-t, .mar-t")).find(Boolean);
+      if (!n) return null;
+      const p = map.mouseEventToLayerPoint(e); let rayo = false;
+      map.eachLayer(l => { rayo = rayo || l.options.pane === "rayos" && !!l._containsPoint && l._containsPoint(p); });
+      return rayo ? null : n;
+    };
+    const avisarA = (n, tipo, e) => n.dispatchEvent(new PointerEvent(tipo, { pointerType: "mouse", buttons: e.buttons }));
+    const seguir = e => {
+      if (e.pointerType !== "mouse") return;
+      const n = e.type === "pointerleave" ? null : debajo(e);
+      if (n === encima) return;
+      if (encima) avisarA(encima, "pointerleave", e);
+      encima = n;
+      if (e.target.tagName === "CANVAS") e.target.style.cursor = n ? "pointer" : "";
+      if (n) avisarA(n, "pointerenter", e);
+    };
+    caja.addEventListener("pointermove", seguir); caja.addEventListener("pointerleave", seguir);
+    caja.addEventListener("click", e => { const n = debajo(e); if (n) { e.stopPropagation(); n.click(); } }, true);
+  }
   function conectarCiudad(map, nodo, c, T) { const n = nodo && nodo.querySelector(".con-t"); if (n) conectar(map, n, c[0], [c[1], c[2]], () => ficha(c[0], T)); }
 
   function pintar() {                                        // el mar; los nombres con su número los pone mejoras.js
@@ -229,7 +254,7 @@ window.Temperatura = (function () {
   function apagar() { if (ver) { ver = false; fija = null; desclavar(); boton().classList.remove("activo"); cerrar(); } }
   function iniciar(compartido, alCambiar) {
     P = compartido; avisar = alCambiar;
-    [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); m.map.on("moveend", acomodarFija); m.map.on("click", () => fijar(null)); });
+    [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); m.map.on("moveend", acomodarFija); m.map.on("click", () => fijar(null)); pasarToques(m.map); });
     const b = document.createElement("button");
     b.id = "btnTemp"; b.title = "Temperatura en las ciudades" + (CONF.mar.length ? " y en el mar" : "") + ", y cuánto se aparta de lo normal";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg>Temperatura';
