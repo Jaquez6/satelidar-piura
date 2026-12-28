@@ -12,6 +12,7 @@ window.Acumulado = (function () {
   const TURNO = 300000, PRIMERO = 60000, LISTO = 90000;
 
   let datos = null, pedido = 0, ocupado = false, espera = null, ver = false, P = null, renderers = [], avisar = null;
+  let fija = null;                 // código de la estación con el cuadro abierto a clic: sigue abierto al moverse por el mapa y las horas
   const grupos = [], firmas = [];
 
   // ---------------------------------------------------------------- Cálculo
@@ -200,8 +201,8 @@ window.Acumulado = (function () {
     const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
     const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
-    todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1)
-      .sort((a, b) => (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor + (b.s.mas ? b.s.mas.mm : 0) - a.s.valor - (a.s.mas ? a.s.mas.mm : 0))
+    todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.e.c === fija)
+      .sort((a, b) => (b.e.c === fija) - (a.e.c === fija) || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor + (b.s.mas ? b.s.mas.mm : 0) - a.s.valor - (a.s.mas ? a.s.mas.mm : 0))
       .forEach(q => {
         const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
         const hasta = nombre && (t !== CERO || mojadas.has(q.e.c)) ? horaMedida(q.s) : "", mas = masDe(q.s), w = ancho(t, nombre, hasta, mas) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
@@ -256,23 +257,100 @@ window.Acumulado = (function () {
         }
       });
       const lista = elegir(h, xy, z - map.getMinZoom(), rayos, ciudades, Lluvia.imagen(map), limitesDe(c));
-      const firma = base + h + "|" + lista.map(q => q.e.c + q.dy + q.hasta + q.mas).join();
+      const firma = base + h + "|" + fija + "|" + lista.map(q => q.e.c + q.dy + q.hasta + q.mas).join();
       if (firma === firmas[i]) return;               // nada cambió: no se redibuja
       firmas[i] = firma;
       g.clearLayers();
       lista.filter(q => q.dy).forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: 5, interactive: false, punto: true, q }).addTo(g));
-      lista.forEach(q => new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, Math.abs(q.dy) + q.m + 2), q })
-        .on("tooltipopen", ev => ubicar(ev.target, map, q))
-        .bindTooltip(() => texto(q.e, q.s, h), { className: "ficha-mm", pane: "fichas", opacity: 1 })
-        .addTo(g));
+      abiertas[i] = null;
+      lista.forEach(q => {
+        const esta = q.e.c === fija, m = new Marca([q.e.la, q.e.lo], { pane: "rayos", renderer: renderers[i], radius: Math.max(q.w, Math.abs(q.dy) + q.m + 2), bubblingMouseEvents: false, q })
+          .on("tooltipopen", ev => ubicar(ev.target, map, q))
+          .on("click", () => fijar(esta ? null : q.e.c))
+          .bindTooltip(() => texto(q.e, q.s, h), { className: "ficha-mm", pane: "fichas", opacity: 1, permanent: esta })
+          .addTo(g);
+        if (esta) { abiertas[i] = [m, q]; m.openTooltip(); }
+      });
     });
   }
+  const abiertas = [];                               // por mapa, [marca, q] de la estación fija
+  function fijar(codigo) {
+    if (codigo === fija) return;
+    fija = codigo;
+    if (ultimo) pintar(...ultimo);
+  }
+  // Al terminar de mover el mapa, el cuadro fijo se acomoda para seguir entero, si su estación todavía se ve
+  function reubicar(i) {
+    const a = abiertas[i], map = [P.A, P.B][i].map;
+    if (a && a[0]._map && map.getBounds().contains(a[0].getLatLng())) ubicar(a[0], map, a[1]);
+  }
+
+  // El cuadro fijo en lo que se exporta. Se arma con el mismo HTML y los mismos estilos de la página, y de ahí se copia al lienzo
+  // letra por letra y barra por barra: así los dos se ven siempre iguales. k: tamaño respecto de la página
+  const copias = new Map();                          // "estación|hora|datos" -> lista de trazos
+  function copiar(q, h) {
+    const clave = [q.e.c, h, datos.hecho].join("|");
+    if (copias.has(clave)) return copias.get(clave);
+    const d = document.createElement("div");
+    d.className = "leaflet-tooltip ficha-mm"; d.style.cssText = "position:fixed;left:-9999px;top:0;margin:0";
+    d.innerHTML = texto(q.e, q.s, h);
+    document.body.append(d);
+    const o = d.getBoundingClientRect(), cajas = [], letras = [];
+    d.querySelectorAll(".barras i").forEach(x => {
+      const r = x.getBoundingClientRect(), e = getComputedStyle(x);
+      if (!x.classList.contains("vacia")) cajas.push([r.left - o.left, r.top - o.top, r.width, r.height, x.classList.contains("falta") ? null : e.backgroundColor]);
+    });
+    const nodos = document.createTreeWalker(d, NodeFilter.SHOW_TEXT), rango = document.createRange();
+    for (let n; (n = nodos.nextNode());) {
+      const e = getComputedStyle(n.parentNode), fuente = e.fontWeight + " " + e.fontSize + " " + e.fontFamily;
+      let linea = null;
+      for (const p of n.data.matchAll(/\S+\s*/g)) {      // por palabras, porque un texto largo puede ocupar varias líneas
+        rango.setStart(n, p.index); rango.setEnd(n, p.index + p[0].length);
+        const r = rango.getClientRects()[0];
+        if (!r) continue;
+        if (linea && Math.abs(linea[2] - (r.top - o.top)) < 3) linea[0] += p[0];
+        else letras.push(linea = [p[0], r.left - o.left, r.top - o.top, r.height, fuente, e.color]);
+      }
+    }
+    d.remove();
+    if (copias.size > 40) copias.clear();
+    const c = { w: o.width, h: o.height, cajas, letras };
+    copias.set(clave, c);
+    return c;
+  }
+  function dibujarFicha(ctx, pos, arriba, ancho, k) {
+    const f = pos.ficha;
+    if (!f) return;
+    const c = copiar(f.q, f.h), w = c.w * k, alto = c.h * k, [px, py] = f.q.p, dy = f.q.dy;
+    if (px < 0 || px > ancho || py < arriba || py > arriba + pos.am) return;      // su estación quedó fuera de lo que se exporta
+    const encima = py - f.q.m + Math.min(dy, 0) - 5 - alto, debajo = py + f.q.m + Math.max(dy, 0) + 5, y0 = encima >= arriba + 5 || py - arriba > pos.am / 2 ? encima : debajo;
+    const x = Math.max(6, Math.min(ancho - w - 6, px - w / 2)), y = Math.max(arriba + 5, Math.min(arriba + pos.am - alto - 5, y0));
+    const redondo = (...r) => ctx.roundRect ? ctx.roundRect(...r) : ctx.rect(...r.slice(0, 4));      // los iPhone antiguos no lo tienen
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+    ctx.beginPath(); redondo(.5, .5, c.w - 1, c.h - 1, 10); ctx.fillStyle = "#10161d"; ctx.fill(); ctx.strokeStyle = "#3a4756"; ctx.lineWidth = 1; ctx.stroke();
+    c.cajas.forEach(([a, b, u, v, color]) => {
+      ctx.beginPath();
+      if (color) { redondo(a, b, u, v, [2, 2, 0, 0]); ctx.fillStyle = color; ctx.fill(); }
+      else { ctx.setLineDash([3, 2]); ctx.strokeStyle = "#ffb454"; ctx.strokeRect(a + .5, b + .5, u - 1, v - 1); ctx.setLineDash([]); }
+    });
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    c.letras.forEach(([t, a, b, v, fuente, color]) => {
+      ctx.font = fuente; ctx.fillStyle = color;
+      const m = ctx.measureText("Hg"), sube = m.fontBoundingBoxAscent || v * .8, baja = m.fontBoundingBoxDescent || v * .2;
+      ctx.fillText(t, a, b + (v - sube - baja) / 2 + sube);
+    });
+    ctx.restore();
+  }
+
   // Devuelve lo que el pie debe explicar: si hay relojes, si hay totales oficiales y entre qué horas se midió. Null si está apagado
   function enGif(ctx, pos, c, rayos, im) {
+    pos.ficha = null;
     if (!ver || !datos) return null;
     const lista = elegir(horaDe(c), pos, pos.acerc, rayos, pos.ciudades.cajas, im, limitesDe(c));
     lista.filter(q => q.dy).forEach(q => punto(ctx, q.p[0], q.p[1], q.t, q.s.llueve));
     lista.forEach(q => etiqueta(ctx, q.p[0], q.p[1], q.dy, q.t, q.s.llueve, q.nombre, q.hasta, q.mas));
+    const suya = lista.find(q => q.e.c === fija);
+    if (suya) pos.ficha = { q: suya, h: horaDe(c) };
     const medidas = lista.filter(q => horaMedida(q.s) && (!q.nombre || q.hasta)).map(q => q.s.ultimo), a = Math.min(...medidas), b = Math.max(...medidas);
     return { relojes: pos.acerc >= CON_NOMBRE, oficial: lista.some(q => verde(q.s)), horas: medidas.length ? reloj(a) + (a === b ? "" : " a " + reloj(b)) : "" };
   }
@@ -301,19 +379,22 @@ window.Acumulado = (function () {
   function ponerAlDia() { if (!alDia()) traer(); else if (!ocupado) programar(); }
   function iniciar(compartido, lienzos, alCambiar) {
     P = compartido; renderers = lienzos; avisar = alCambiar;
-    [P.A, P.B].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); });
+    [P.A, P.B].forEach((m, i) => {
+      grupos.push(L.layerGroup().addTo(m.map)); firmas.push("");
+      m.map.on("click", () => fijar(null)); m.map.on("moveend", () => reubicar(i));      // tocar el mapa, fuera de una estación, lo cierra
+    });
     const b = document.createElement("button");
     b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
     b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
-    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); avisar(); if (ver) ponerAlDia(); };
+    b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); avisar(); if (ver) ponerAlDia(); };
     document.getElementById("btnRayos").before(b);
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">Se cuenta desde las 7 a. m., como Senamhi; en gris, la lluvia que ya terminó (6 horas secas). De 7 a. m. a 1 p. m. se ve el total de ayer y, con un “+”, lo que ha llovido hoy. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
 
@@ -322,6 +403,6 @@ window.Acumulado = (function () {
     document.addEventListener("visibilitychange", ponerAlDia);
   }
   // Lo llama temperatura.js al encenderse: los dos juntos se taparían
-  function apagar() { if (ver) { ver = false; document.getElementById("btnMm").classList.remove("activo"); } }
-  return { iniciar, apagar, pintar, enGif, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
+  function apagar() { if (ver) { ver = false; fija = null; document.getElementById("btnMm").classList.remove("activo"); } }
+  return { iniciar, apagar, pintar, enGif, dibujarFicha, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
 })();

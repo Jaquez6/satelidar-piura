@@ -418,6 +418,7 @@ window.Mejoras = (function () {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
     }
+    if (!tramo) Acumulado.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA);      // en el video va al final, encima de los nombres
     ctx.restore();
 
     // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
@@ -544,6 +545,7 @@ window.Mejoras = (function () {
       ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       escribir(lista[iAhora]); ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
+      Acumulado.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA);
       ctx.restore();
     };
     const mezclar = a => {
