@@ -168,7 +168,8 @@ window.Temperatura = (function () {
     const caja = map.getContainer(); let encima = null;
     const debajo = e => {
       if (!visible() || e.target.tagName !== "CANVAS") return null;
-      const n = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest(".con-t, .mar-t")).find(Boolean);
+      // el del mar lleva olas y número: cuenta entero, porque quien abre el cuadro es .mar-t
+      const n = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest(".mar-t") || x.closest(".con-t")).find(Boolean);
       if (!n) return null;
       const p = map.mouseEventToLayerPoint(e); let rayo = false;
       map.eachLayer(l => { rayo = rayo || l.options.pane === "rayos" && !!l._containsPoint && l._containsPoint(p); });
