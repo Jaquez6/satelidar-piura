@@ -98,8 +98,10 @@ window.Acumulado = (function () {
   function barras(e, s, u) {
     const v = []; for (let k = u - BARRAS + 1; k <= u; k++) v.push([k, e.v[k - datos.desde]]);
     const tope = Math.max(LLENA, ...v.map(q => q[1] || 0));
+    // Encima de cada barra, los mm de esa hora. Desde 10 van sin decimales: con ellos se pisarían con los de al lado
+    const numero = mm => mm > 0 ? "<u>" + (mm >= 9.95 ? Math.round(mm) : uno(mm)) + "</u>" : "";
     return '<div class="barras">' + v.map(([k, mm]) => "<i" + (vacio(mm) ? s.perdidas.has(k) ? ' class="falta"' : ' class="vacia"'
-      : (k > s.siete ? ' class="hoy"' : "") + (mm > 0 ? ' style="height:' + Math.max(4, Math.round(mm / tope * 34)) + 'px"' : ' style="height:2px;background:#3a4756"')) + "></i>").join("") +
+      : (k > s.siete ? ' class="hoy"' : "") + (mm > 0 ? ' style="height:' + Math.max(4, Math.round(mm / tope * 31)) + 'px"' : ' style="height:2px;background:#3a4756"')) + ">" + numero(mm) + "</i>").join("") +
       '</div><div class="eje"><span>' + reloj(u - BARRAS) + "</span><span>medido hasta " + reloj(u) + "</span></div>";
   }
 

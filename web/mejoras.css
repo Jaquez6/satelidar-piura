@@ -70,7 +70,7 @@
 .ficha-mm p { color: #c3ccd6; }
 .ficha-mm .alerta { color: #ffb454; }
 .ficha-mm small { display: block; font-size: 11px; color: #a9b5c2; }
-.ficha-mm .dias { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.ficha-mm .dias { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 5px; }
 .ficha-mm h4 { font-size: 12px; font-weight: 700; color: #a9b5c2; }
 .ficha-mm h4.hoy { color: #5fc3ff; }
 .ficha-mm b { display: block; font-size: 21px; line-height: 27px; color: #c3ccd6; white-space: nowrap; }
@@ -78,8 +78,10 @@
 .ficha-mm b i { font-size: 13px; font-style: normal; }
 .ficha-mm b.nada, .ficha-mm .dias > :first-child b.nada { font-size: 14px; color: #a9b5c2; }
 .ficha-mm b.manual, .ficha-mm b.nada.manual { color: #34d399; }
-.ficha-mm .barras { display: flex; align-items: flex-end; gap: 3px; height: 34px; }
-.ficha-mm .barras i { flex: 1; box-sizing: border-box; border-radius: 2px 2px 0 0; background: #8c99a8; }
+.ficha-mm .barras { display: flex; align-items: flex-end; gap: 3px; height: 42px; }
+.ficha-mm .barras i { position: relative; flex: 1; box-sizing: border-box; border-radius: 2px 2px 0 0; background: #8c99a8; }
+.ficha-mm .barras u { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 1px; color: #dfe6ee;
+  font: 600 9px/9px system-ui, sans-serif; letter-spacing: -.2px; text-decoration: none; }
 .ficha-mm .barras .hoy { background: #5fc3ff; }
 .ficha-mm .barras .falta { height: 34px; border: 1px dashed #ffb454; background: none; }
 .ficha-mm .barras .vacia { background: none; }
