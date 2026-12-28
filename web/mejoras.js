@@ -281,9 +281,9 @@ window.Mejoras = (function () {
   }
 
   // Qué decir en un cuadro que solo tiene nubes -> [quién falla, desde cuándo]. Así no parece una falla de esta página. La causa la pone
-  // sin_radar.py; sin ella no se culpa a nadie. Si el corte pasa de lo que dura la línea de tiempo, no se sabe la hora
+  // sin_radar.py; sin ella no se nombra a nadie, porque puede no ser Senamhi. Si el corte pasa de lo que dura la línea de tiempo, no se sabe la hora
   const CAUSAS = { caido: "Senamhi está caído", atrasado: "Senamhi no publica el radar" };
-  const sinRadar = c => [CAUSAS[c.causa] || (c.sigue ? "No llega el radar" : "Aquí faltó el radar"),
+  const sinRadar = c => [!c.causa ? "Radar no disponible" : c.sigue ? CAUSAS[c.causa] : "Senamhi no publicó el radar",
     "Sin radar" + (c.desde ? " desde la" + (/^1:/.test(Cabecera.hora(c.desde)) ? " " : "s ") + Cabecera.hora(c.desde) : " por ahora")];
 
   let firmaMarcas = "";
@@ -843,7 +843,8 @@ window.Mejoras = (function () {
 
   // ================================================================ Actualización sola
   // Senamhi publica un cuadro cada 5 min, siempre 3 min 38 s después de su hora (medido el 22-dic-2026).
-  // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos.
+  // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos. Si Senamhi viene atrasado,
+  // sigue preguntando cada 20 y luego cada 30 segundos por unos 13 minutos; después, cada 2 minutos.
   const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 55000;
   function vigilar(recargar, verCuadros, alFallar) {
     let reloj = null, intentos = 0, fallas = 0, ocupado = false;
@@ -856,7 +857,7 @@ window.Mejoras = (function () {
       }
       const l = verCuadros(), ultimo = l.length ? Date.parse(l[l.length - 1].radar_utc) : 0;
       const falta = ultimo + CICLO + DEMORA_SENAMHI + PROCESO - Date.now();
-      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 10 ? 20000 : 120000);
+      reloj = setTimeout(revisar, falta > 0 ? Math.max(falta, 15000) : intentos < 10 ? 20000 : intentos < 30 ? 30000 : 120000);
     }
     async function revisar() {
       if (ocupado) return;

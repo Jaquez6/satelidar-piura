@@ -5,6 +5,8 @@ Aquí se decide en qué momentos faltó el radar y se bajan las nubes de esos mo
 estado.js): los cuadros de radar no se tocan, y vigilante.js, movimiento.py e historial.py los siguen viendo igual que siempre.
 Si el radar llega después, su cuadro ocupa ese lugar. Con el radar al día no se hace nada ni se pide nada.
 """
+import json
+import re
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
@@ -37,6 +39,26 @@ def causa(error):
     if isinstance(error, urllib.error.URLError):
         error = error.reason
     return "caido" if isinstance(error, TimeoutError) else ""
+
+
+def causas(faltan, hay, lista, error, estado):
+    """La causa de cada momento sin radar. hay: horas de los cuadros que tenemos; lista: las que ofrece Senamhi ahora; estado: el índice
+    anterior, para no olvidar lo que ya se sabía cuando el corte termina."""
+    try:
+        previas = {datetime.fromisoformat(s["utc"]): s.get("causa") for s in
+                   json.loads(re.search(r"window\.SIN_RADAR=(\[.*?\]);\n", estado.read_text(encoding="utf-8"))[1])}
+    except Exception:                                        # noqa: BLE001  (primera vez, o un índice anterior a esto)
+        previas = {}
+    ultimo, ahora = max(hay, default=None), causa(error)
+    salida = {}
+    for t in faltan:
+        if ultimo is None or t > ultimo:                     # el corte de ahora
+            salida[t] = ahora or previas.get(t)
+        elif lista and lista[0] < t < lista[-1] and min(abs(x - t) for x in lista) >= JUNTO:
+            salida[t] = "atrasado"                           # su propia lista salta de antes a después: no lo publicó
+        else:
+            salida[t] = previas.get(t)
+    return salida
 
 
 def momentos(horas, ahora, ventana):

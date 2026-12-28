@@ -54,9 +54,15 @@ DESCARGAS = Path(os.environ.get("DESCARGAS", "descargas"))
 VENTANA = timedelta(hours=float(os.environ.get("VENTANA_HORAS", "6")))
 SENAMHI = os.environ.get("SENAMHI_BASE", "https://www.senamhi.gob.pe").rstrip("/")
 MAX_DIF_SAT = timedelta(minutes=20)
-CICLO, DEMORA = ACTUAL.ciclo, ACTUAL.demora               # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora
+CICLO, DEMORA = ACTUAL.ciclo, ACTUAL.demora               # segundos: Senamhi publica un cuadro cada 5 min, 3 min 38 s después de su hora (4 min 2 s el 27-dic)
 LISTADO = 15                               # y aparece en la lista 18 a 31 s después de eso: antes de 15 no vale la pena preguntar
 PACIENCIA, CADA = 90, 4                    # si aún no salió, cuánto se le espera y cada cuánto se vuelve a preguntar
+# Cuando Senamhi viene atrasado: hasta cuándo se le espera, en segundos desde que arranca la corrida (la siguiente arranca a los 300),
+# y cada cuánto se pregunta. Los demás radares tienen menos tiempo por el límite de todos.py
+ESPERA_ATRASO, CADA_ATRASO = 200 if os.environ.get("RESPALDO_URL") else 100, 12
+CORTE = 16 * 60                            # último cuadro más viejo que esto: es un corte, no un atraso
+INICIO = time.time()
+NUEVOS = []                                # los cuadros que publicó esta corrida
 
 # Los campos que envía el visor de Senamhi (se vieron en la pestaña Red del navegador)
 CAMPOS = {"localidad": ACTUAL.localidad, "producto": ACTUAL.producto, "nivel": ACTUAL.nivel}
@@ -188,11 +194,11 @@ def _limites(png):
     return json.loads(j.read_text(encoding="utf-8"))["limites"] if j.exists() else None
 
 
-def reconstruir_indice(sin=(), causa=""):
+def reconstruir_indice(sin=(), causas=None):
     """Borra lo viejo, empareja radar con satélite y escribe datos/index.js y extra.js.
 
     sin: momentos sin radar (sin_radar.py). Van aparte, en sin_radar.js, que paquetes.py junta en estado.js. -> (cuadros, los de sin)
-    causa: la del corte de ahora (sin_radar.causa). Se anota solo en los momentos de este corte, no en los de uno que ya pasó.
+    causas: por qué faltó el radar en cada momento, si se sabe (sin_radar.causas).
     """
     corte = datetime.now(timezone.utc) - VENTANA
     radares = []
@@ -221,7 +227,7 @@ def reconstruir_indice(sin=(), causa=""):
     for t in sin:
         n = nubes(t)
         if n["sat"]:                          # sin nubes tampoco hay qué mostrar
-            solos.append({"utc": t.isoformat(), **n, **({"causa": causa} if causa and (not radares or t > radares[-1][0]) else {})})
+            solos.append({"utc": t.isoformat(), **n, **({"causa": causas[t]} if (causas or {}).get(t) else {})})
     (DATOS / "sin_radar.js").write_text("window.SIN_RADAR = " + json.dumps(solos) + ";\n", encoding="utf-8")
 
     # Satélites que ningún cuadro usa: fuera
@@ -245,24 +251,38 @@ def reconstruir_indice(sin=(), causa=""):
     return cuadros, solos
 
 
-def lista_con_el_ultimo(fuente=PRINCIPAL):
-    """La lista de Senamhi. Si el cuadro que toca todavía no salió, espera un poco y vuelve a preguntar.
+def ultimo_publicado():
+    """La hora del cuadro de radar más nuevo que ya tiene la página, o None."""
+    return max((t for p in (DATOS / "radar").glob("*_lluvia.png") if ACTUAL.sufijo in p.name and (t := _hora_radar(p.name))), default=None)
 
-    Solo cuando Senamhi viene al día: si ya faltaba el cuadro anterior hay un corte, y esperar no sirve.
+
+def cuadro_que_toca():
+    """El que Senamhi ya debería haber publicado, o el que sale en los próximos 40 segundos, si viene con su demora normal."""
+    return datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
+
+
+def lista_con_el_ultimo(fuente=PRINCIPAL):
+    """La lista de Senamhi. Si no trae nada nuevo, espera un poco y vuelve a preguntar.
+
+    Si trae uno que la página no tiene, se publica ya, aunque no sea el que toca: cuando Senamhi viene atrasado, esperar al
+    siguiente demora los dos. Si su último cuadro ya es muy viejo hay un corte, y esperar no sirve.
     """
     if not CICLO:                             # ritmo irregular: no se sabe cuál toca
         return lista_radar(fuente)
-    # El que ya debería estar, o el que sale en los próximos 40 segundos
-    toca = datetime.fromtimestamp((time.time() + 40 - DEMORA) // CICLO * CICLO, timezone.utc)
-    limite = toca.timestamp() + DEMORA + PACIENCIA
-    time.sleep(max(0, toca.timestamp() + DEMORA + LISTADO - time.time()))
+    toca, tengo = cuadro_que_toca(), ultimo_publicado()
+    al_dia = tengo is None or tengo >= toca - timedelta(seconds=CICLO)
+    if al_dia:                                # antes de esta hora no vale la pena preguntar
+        time.sleep(max(0, toca.timestamp() + DEMORA + LISTADO - time.time()))
+    normal = toca.timestamp() + DEMORA + PACIENCIA
+    limite = max(normal, INICIO + ESPERA_ATRASO)
     while True:
         lista = lista_radar(fuente)
-        ultimo = lista[-1][0] if lista else None
-        if ultimo is None or ultimo >= toca or ultimo < toca - timedelta(seconds=CICLO) or time.time() + CADA > limite:
+        ultimo, ahora = lista[-1][0] if lista else None, time.time()
+        cada = CADA if al_dia and not NUEVOS and ahora < normal else CADA_ATRASO
+        if ultimo is None or ultimo >= toca or tengo is None or ultimo > tengo or ahora - ultimo.timestamp() > CORTE or ahora + cada > limite:
             return lista
-        log(f"Aún no sale el cuadro de las {toca:%H:%M}; vuelvo a preguntar en {CADA} s.")
-        time.sleep(CADA)
+        log(f"Aún no hay cuadro nuevo (toca el de las {toca:%H:%M}); vuelvo a preguntar en {cada} s.")
+        time.sleep(cada)
 
 
 def elegir_lista():
@@ -415,6 +435,7 @@ def main():
             if ACTUAL.aprender:
                 cerros.anotar(ACTUAL.sufijo, rx.extraer(ruta_radar)[1], temperaturas[clave])
             hechos += 1
+            NUEVOS.append(t)
             log(f"  listo {nombre}")
         except Exception as e:                               # noqa: BLE001
             log(f"  FALLÓ {nombre}: {type(e).__name__}: {e}")
@@ -425,16 +446,17 @@ def main():
         except Exception as e:                               # noqa: BLE001
             log(f"No pude archivar el nivel {sufijo}: {type(e).__name__}: {e}")
 
-    sin = []
+    sin, causas = [], {}
     try:
         hay = [t for p in (DATOS / "radar").glob("*_lluvia.png") if ACTUAL.sufijo in p.name and (t := _hora_radar(p.name))]
         sin = sin_radar.momentos(hay, datetime.now(timezone.utc), VENTANA)
         if sin:
+            causas = sin_radar.causas(sin, hay, [t for t, _ in lista], falla, DATOS / "estado.js")
             sin_radar.bajar_nubes(sin, DATOS, DESCARGAS, temperaturas, log)
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude preparar las nubes del corte: {type(e).__name__}: {e}")
 
-    cuadros, solos = reconstruir_indice(sin, sin_radar.causa(falla))
+    cuadros, solos = reconstruir_indice(sin, causas)
     log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución)" + (f" y {len(solos)} sin radar." if solos else "."))
     if not cuadros and not solos:
         log("No hay ningún cuadro que publicar.")
@@ -480,5 +502,17 @@ def main():
     return 0
 
 
+def correr():
+    """Una pasada y, si Senamhi viene atrasado, otra: la primera publica lo que ya hay y la segunda espera al siguiente."""
+    codigo = main()
+    if CICLO and codigo == 0:
+        tengo = ultimo_publicado()
+        if (NUEVOS and tengo and tengo < cuadro_que_toca() and time.time() - tengo.timestamp() < CORTE
+                and time.time() < INICIO + ESPERA_ATRASO - 30):
+            log("Senamhi viene atrasado: espero el siguiente en esta misma corrida.")
+            codigo = main()
+    return codigo
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(correr())

@@ -381,7 +381,7 @@
     el("sinRadar").hidden = !aviso;
     if (indice === cuadros.length - 1 && min > RADAR.retraso)
       avisos.push((c.sinRadar ? "Sin datos nuevos: lo último" : "Sin cuadros nuevos del radar: el último") + " es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h"));
-    if (!c.sat) avisos.push("Sin satélite cercano para este cuadro");
+    if (!c.sat) avisos.push("Nubes de esta hora no disponibles");
     el("estado").textContent = avisos.join(" · ");
   }
 
