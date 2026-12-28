@@ -233,8 +233,16 @@ async function guardarPais(env, crudo, ahora) {
     { httpMetadata: { contentType: "application/json; charset=utf-8" } }).catch(e => console.log("No pude guardar las estaciones del país: " + e.message));
 }
 
-// Estaciones con solo lectura manual: lo guardado más lo recién leído, sin los días que ya salieron de la ventana
-const vigentes = (hasta, ...partes) => Object.fromEntries(Object.entries(Object.assign({}, ...partes)).filter(([cierre]) => hasta - cierre < HORAS));
+// Estaciones con solo lectura manual: lo guardado con lo recién leído encima, sin los días que ya salieron de la ventana ni las que
+// marcaron 0, que llenarían el mapa sin decir nada
+function vigentes(hasta, ...partes) {
+  const dias = {};
+  for (const p of partes) for (const cierre in p || {}) if (hasta - cierre < HORAS) {
+    const m = dias[cierre] || (dias[cierre] = new Map());
+    for (const q of p[cierre]) m.set(q[0], q);
+  }
+  return Object.fromEntries(Object.entries(dias).map(([cierre, m]) => [cierre, [...m.values()].filter(q => q[4] > 0)]));
+}
 
 export async function actualizar(env, ahora = Date.now()) {
   const guardado = await env.DATOS.get(CLAVE), previo = guardado ? await guardado.json() : { desde: 0, desdeT: 0, estaciones: [] };
@@ -277,8 +285,8 @@ export async function actualizar(env, ahora = Date.now()) {
   }
   for (const e of estaciones) e.t = resumenT(e.h, desdeT);
 
-  // Decide sola cuándo consultar. Trae las de todos los radares de una vez: aquí quedan las de Piura y el resto va al archivo del país
-  const { oficial, manuales: { piura, ...otros } } = await traerOficial(previo.oficial, { piura: ESTACIONES, ...OTROS }, ahora, UA);
+  // Trae las de todos los radares de una vez: aquí quedan las de Piura y el resto va al archivo del país
+  const { oficial, manuales: { piura, ...otros } } = await traerOficial(env, previo.oficial, { piura: ESTACIONES, ...OTROS }, ahora);
   const manuales = vigentes(hasta, previo.manuales, piura);
   crudo.manuales = otros;
   const mar = crudo.mar = await elMar;
@@ -320,7 +328,7 @@ export async function actualizarOtros(env, ahora = Date.now()) {
     for (const origen of [previo.oficial || {}, pais.oficial || {}]) for (const cierre in origen) {
       if (hasta - cierre >= HORAS) continue;
       const q = Object.entries(origen[cierre]).filter(([c]) => suyas.has(c));
-      if (q.length) oficial[cierre] = Object.fromEntries(q);
+      if (q.length) oficial[cierre] = { ...oficial[cierre], ...Object.fromEntries(q) };
     }
     const manuales = vigentes(hasta, previo.manuales, (pais.manuales || {})[radar]);
     const mar = radar === "ica" && (pais.mar || previo.mar) || undefined;      // el mapa de Lima no llega al mar que mide la Marina

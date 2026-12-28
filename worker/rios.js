@@ -39,6 +39,12 @@ const TOPE = { C: 20000, N: 25 };            // más que esto no es creíble, au
 // tambogrande.py, desde GitHub: aquí no se puede pedir, porque el certificado de ese servidor llega incompleto (HTTP 526).
 const TAMBOGRANDE = "47E0522C", UMBRAL_TAMBOGRANDE = [500, 700, 1200];      // por si Senamhi no los da: los publica en su gráfico y en la prensa
 const DIARIO = "pechp/";                     // carpeta en R2
+// Del mismo informe, dos puntos del Chira que Senamhi no mide: van en "diarias", sin umbral. Lugares: OpenStreetMap (la presa de Sullana, y
+// el río al pie de la de Poechos). [código propio, CUENCA y ESTACION en el informe, nombre, río, latitud, longitud]
+const DIARIAS = [
+  ["PECHP-SULLANA", "PRESA SULLANA", "RÍO CHIRA(SULLANA)", "Sullana", "Río Chira", -4.8955, -80.7045],
+  ["PECHP-POECHOS", "SALIDA DE RESERVORIO", "TOTAL RIO CHIRA", "Salida de Poechos", "Río Chira", -4.6831, -80.5228]
+];
 const PAGINA = "https://www.senamhi.gob.pe/mapas/mapa-monitoreohidro/include/mnt-grafica-new.php";
 const UA = "satelidar-piura/1.0 (proyecto personal lluvia.pe; consulta cada hora por estacion; datos de Senamhi con credito)";
 
@@ -58,29 +64,34 @@ export function leerRio(html, variable, ahora) {
   return { horas, umbrales };
 }
 
-// El informe de un día (AAAA-MM-DD) -> { h: hora desde 1970 de las 7 a. m., v, max } o null si no trae Tambogrande
-export function leerDiario(csv, dia) {
+// El informe de un día (AAAA-MM-DD) -> { h: hora desde 1970 de las 7 a. m., v, max } o null si no trae esa estación
+export function leerDiario(csv, dia, cuenca = "RÍO PIURA", estacion = "TAMBOGRANDE") {
   const filas = csv.replace(/^\uFEFF/, "").split(/\r?\n/).map(l => (l.match(/("[^"]*"|[^,]*)(,|$)/g) || []).map(c => c.replace(/,$/, "").replace(/^"|"$/g, "").trim()));
-  const col = n => filas[0].indexOf(n), [F, E, U, A, M] = ["FECHA", "ESTACION", "UNIDAD_MEDIDA", "CAUDAL07H", "MAXIMO24H"].map(col);
-  if ([F, E, U, A, M].includes(-1)) throw new Error("respuesta inesperada");
-  const f = filas.find(l => l[E] === "TAMBOGRANDE");
+  const col = n => filas[0].indexOf(n), [F, C, E, U, A, M] = ["FECHA", "CUENCA", "ESTACION", "UNIDAD_MEDIDA", "CAUDAL07H", "MAXIMO24H"].map(col);
+  if ([F, C, E, U, A, M].includes(-1)) throw new Error("respuesta inesperada");
+  const f = filas.find(l => l[E] === estacion && l[C] === cuenca);
   if (!f) return null;
   if (f[F] !== dia.split("-").reverse().join("/") || f[U] !== "m3/s") throw new Error("otra fecha o unidad: " + f[F] + " " + f[U]);
   const num = t => t && Number(t) > 0 && Number(t) <= TOPE.C ? Number(t) : null, v = num(f[A]), max = num(f[M]);
   return v === null ? null : { h: Date.parse(dia + "T12:00:00Z") / 3600000, v, max: max !== null && max >= v ? max : null };
 }
 const diaDe = ms => new Date(ms - 5 * 3600000).toISOString().slice(0, 10);      // en hora de Perú
-// Busca en R2 el informe de hoy si todavía falta. Guarda los dos últimos. -> true si hay uno nuevo
-async function actualizarDiario(env, d, ahora) {
-  const dia = diaDe(ahora);
-  if (d.datos.some(x => x.h === Date.parse(dia + "T12:00:00Z") / 3600000)) return false;
+// Busca en R2 el informe de hoy si a alguna todavía le falta. Guarda los dos últimos de cada una. -> true si hay algo nuevo
+// l: [[dónde se guarda, con su lista "datos", CUENCA, ESTACION], ...]
+async function actualizarDiario(env, l, ahora) {
+  const dia = diaDe(ahora), siete = Date.parse(dia + "T12:00:00Z") / 3600000, faltan = l.filter(([d]) => !d.datos.some(x => x.h === siete));
+  if (!faltan.length) return false;
   try {
     const o = await env.DATOS.get(DIARIO + dia + ".csv");
     if (!o) return false;                                   // aún no sale
-    const x = leerDiario(await o.text(), dia);
-    if (x) d.datos = d.datos.concat(x).sort((a, b) => a.h - b.h).slice(-2);
-    return !!x;
-  } catch (err) { console.log(`Tambogrande, informe del ${dia}: ${err.message}`); return false; }
+    const texto = await o.text();
+    let hay = false;
+    for (const [d, cuenca, estacion] of faltan) {
+      const x = leerDiario(texto, dia, cuenca, estacion);
+      if (x) { d.datos = d.datos.concat(x).sort((a, b) => a.h - b.h).slice(-2); hay = true; }
+    }
+    return hay;
+  } catch (err) { console.log(`Informe del PECHP del ${dia}: ${err.message}`); return false; }
 }
 
 const ultima = v => { let i = v.length - 1; while (i >= 0 && v[i] === null) i--; return i; };
@@ -98,7 +109,9 @@ export async function actualizarRios(env, ahora = Date.now()) {
     const falta = HORAS - 1 - ultima(e.v);
     return falta > 0 && minuto - e.g >= (falta <= 3 || !e.g ? CADA : CADA_CALLADA) - 1;
   }).sort((a, b) => a.g - b.g).slice(0, POR_PASADA);
-  const diario = { datos: previo.diario?.datos || [] }, cambio = await actualizarDiario(env, diario, ahora);
+  const diario = { datos: previo.diario?.datos || [] }, anteriores = new Map((previo.diarias || []).map(e => [e.c, e.datos]));
+  const diarias = DIARIAS.map(([c, , , n, r, la, lo]) => ({ c, u: "C", n, r, la, lo, datos: anteriores.get(c) || [] }));
+  const cambio = await actualizarDiario(env, [[diario, "RÍO PIURA", "TAMBOGRANDE"], ...diarias.map((d, i) => [d, DIARIAS[i][1], DIARIAS[i][2]])], ahora);
   if (!porPedir.length && !cambio) return;
   let fallos = 0;
   const hora = new Date(ahora - ahora % 3600000).toISOString().slice(0, 19).replace("T", " ");
@@ -115,7 +128,7 @@ export async function actualizarRios(env, ahora = Date.now()) {
       e.v = e.c === TAMBOGRANDE && pegada(v) ? v.fill(null) : v;
     } catch (err) { fallos++; console.log(`Río ${e.c}: ${err.message}`); }
   }));
-  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, estaciones, diario }),
+  await env.DATOS.put(CLAVE, JSON.stringify({ hecho: Math.round(ahora / 1000), desde, estaciones, diario, diarias }),
     { httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=0, s-maxage=60" } });
   console.log(`Ríos: ${porPedir.length} pedidas, ${fallos} con falla.`);
 }

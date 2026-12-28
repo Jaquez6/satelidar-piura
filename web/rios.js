@@ -4,8 +4,9 @@
    Nunca se deja ver un dato viejo como si fuera de ahora: siempre lleva su hora, pasadas 3 horas sale apagado y pasadas 6 no sale. */
 window.Rios = (function () {
   "use strict";
-  const TAMBOGRANDE = "47E0522C";      // se inunda y Senamhi ya no la publica: sale siempre, aunque sea "sin dato"
-  // Mientras falte, va el dato diario del Proyecto Especial Chira Piura, de las 7 a. m. Siempre con su hora en el mapa; apagado pasado
+  const TAMBOGRANDE = "47E0522C";      // se inunda y Senamhi deja de publicarla a ratos: sale siempre, aunque sea "sin dato"
+  // Mientras falte, va el dato diario del Proyecto Especial Chira Piura, de las 7 a. m. Sullana y la salida de Poechos solo tienen ese
+  // ("diarias" en el archivo; llevan su lista en "datos"). Siempre con su hora en el mapa; apagado pasado
   // el mediodía y, si a las 10 a. m. del día siguiente no salió el nuevo, ya no se muestra
   const DIARIO_VIEJO = 5, DIARIO_VENCE = 27;
   const HAY = !!RADAR.rios, VIEJO = 3, VENCE = 6, HORAS = 48, CADA = 300000;
@@ -19,6 +20,7 @@ window.Rios = (function () {
   // ---------------------------------------------------------------- Lectura
   // Hora hasta la que se mira: la del cuadro o, en el último, la de ahora
   function horaDe(c) { const l = P.estado().cuadros; return Math.floor((c === l[l.length - 1] ? Date.now() : Date.parse(c.radar_utc)) / 3600000); }
+  const PECHP = "Proyecto Especial Chira Piura";
   const nivelDe = (e, v) => e.um ? e.um.filter(u => v >= u).length : 0;
   // Hacia dónde va: primero lo que cambió en la última hora (5 % o 10 cm); si fue poco, en unas 3 horas (3 % o 10 cm), porque un río
   // grande crece despacio y decir "estable" engañaría. 1 sube, -1 baja, 0 estable, null si no se sabe
@@ -39,7 +41,7 @@ window.Rios = (function () {
     while (i >= 0 && e.v[i] === null) i--;
     const suya = datos.desde + i;
     if (i < 0 || h - suya > VENCE) {
-      const d = e.c === TAMBOGRANDE && datos.diario && datos.diario.datos.filter(x => x.h <= h && h - x.h <= DIARIO_VENCE).pop();
+      const l = e.datos || e.c === TAMBOGRANDE && datos.diario && datos.diario.datos, d = l && l.filter(x => x.h <= h && h - x.h <= DIARIO_VENCE).pop();
       if (d) return { v: d.v, h: d.h, max: d.max, diario: true, viejo: h - d.h > DIARIO_VIEJO, nivel: nivelDe(e, d.v), va: null };
       return { v: null, antes: i < 0 ? null : suya };
     }
@@ -85,11 +87,11 @@ window.Rios = (function () {
   }
   function ficha(e, h) {
     const r = leer(e, h);
-    if (r.v === null) return "<h3>" + e.n + "</h3><small>" + e.r + '</small><p class="sin">Sin dato de Senamhi' + (r.antes ? " desde las " + cuando(r.antes, h) : "").replace(/\.$/, "") + ".<br>El río podría estar crecido.</p>";
+    if (r.v === null) return "<h3>" + e.n + "</h3><small>" + e.r + '</small><p class="sin">Sin dato ' + (e.datos ? "del " + PECHP : "de Senamhi") + (r.antes ? " desde las " + cuando(r.antes, h) : "").replace(/\.$/, "") + ".<br>El río podría estar crecido.</p>";
     if (r.diario) return "<h3>" + e.n + " <b>" + cifra(e, r.v) + "<i>" + unidad(e) + "</i></b></h3><small>" + e.r + " · caudal " + deHoy(r.h, h) + "</small>" +
-      '<p style="color:' + (r.nivel ? color(r) : "#c3ccd6") + '">' + (r.nivel ? NIVELES[r.nivel][0] : "Bajo los umbrales") + "</p>" +
-      "<small>Umbrales: " + e.um.map((u, i) => '<b style="color:' + NIVELES[i + 1][1] + '">' + tope(e, u) + "</b>").join(" · ") + "</small>" +
-      (r.max ? "<small>Máx. en 24 horas: " + cifra(e, r.max) + "</small>" : "") + "<small>Dato del Proyecto Especial Chira Piura</small><small>Un dato al día: puede haber cambiado</small>";
+      '<p style="color:' + (r.nivel ? color(r) : "#c3ccd6") + '">' + (r.nivel ? NIVELES[r.nivel][0] : e.um ? "Bajo los umbrales" : "Sin umbral publicado") + "</p>" +
+      (e.um ? "<small>Umbrales: " + e.um.map((u, i) => '<b style="color:' + NIVELES[i + 1][1] + '">' + tope(e, u) + "</b>").join(" · ") + "</small>" : "") +
+      (r.max ? "<small>Máx. en 24 horas: " + cifra(e, r.max) + "</small>" : "") + "<small>Dato del " + PECHP + "</small><small>Un dato al día: puede haber cambiado</small>";
     const v = e.v.slice(Math.max(0, r.i - HORAS), r.i + 1), max = Math.max(...v.filter(q => q !== null)), hm = datos.desde + Math.max(0, r.i - HORAS) + v.lastIndexOf(max);
     const estado = e.um ? r.nivel ? NIVELES[r.nivel][0] : "Bajo los umbrales" : "Sin umbral publicado";
     return "<h3>" + e.n + " <b>" + cifra(e, r.v) + "<i>" + unidad(e) + "</i></b></h3><small>" + e.r + " · " + (e.u === "N" ? "nivel" : "caudal") + " a las " + cuando(r.h, h) + "</small>" +
@@ -100,13 +102,13 @@ window.Rios = (function () {
   // ---------------------------------------------------------------- Dónde va cada número
   const medidor = document.createElement("canvas").getContext("2d");
   const anchoDe = (t, letra, peso, k) => { medidor.font = peso + " " + letra * k + "px " + FUENTE; return medidor.measureText(t).width; };
-  // Prueba arriba, abajo y a los lados del punto, sin pisar otra estación ni, si se puede, un nombre. Las que pasaron un umbral salen
-  // siempre; otra que no entra, o sin dato si se ve el mapa completo, queda como un punto, que también se toca
+  // Prueba arriba, abajo y a los lados del punto, sin pisar otra estación ni, si se puede, un nombre. Las que pasaron un umbral,
+  // Tambogrande, Sullana y Poechos salen siempre; otra que no entra, o sin dato si se ve el mapa completo, queda como un punto, que también se toca
   function elegir(h, xy, nombres, marco, acerc, k) {
     const cajas = [], pisa = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
     const lista = datos.estaciones.map(e => ({ e, r: leer(e, h), p: xy(e.la, e.lo) })).filter(q => q.p[0] > marco[0] && q.p[0] < marco[2] && q.p[1] > marco[1] && q.p[1] < marco[3]);
     const puntos = lista.map(q => [q.p[0] - 5 * k, q.p[1] - 5 * k, q.p[0] + 5 * k, q.p[1] + 5 * k]);
-    const peso = q => q.r.nivel || (q.e.c === TAMBOGRANDE ? .5 : 0);
+    const peso = q => q.r.nivel || (q.e.c === TAMBOGRANDE ? .5 : q.e.datos && q.r.v !== null ? .3 : 0);
     lista.map((q, i) => [q, i]).sort((a, b) => peso(b[0]) - peso(a[0]) || a[1] - b[1]).forEach(([q, i]) => {
       const { e, r, p: [x, y] } = q, sin = r.v === null;
       q.t = sin ? "sin dato" : cifra(e, r.v); q.uni = sin ? "" : unidad(e); q.f = sin ? "" : r.diario ? (mismoDia(r.h, h) ? reloj12(r.h) : "ayer") : FLECHA[r.va] || ""; q.nombre = acerc >= .7 ? e.n : "";
@@ -197,8 +199,8 @@ window.Rios = (function () {
     ctx.restore();
   }
   function dibujarFicha(ctx, pos, arriba, ancho, k) { const f = pos.fichaR; if (f && visible()) Acumulado.dibujarCuadro(ctx, "ficha-t ficha-rio", f.html, f.p, f.caja, pos, arriba, ancho, k); }
-  const conDiario = c => { const e = datos.estaciones.find(q => q.c === TAMBOGRANDE); return !!e && !!leer(e, horaDe(c)).diario; };
-  const nota = c => visible() ? "Ríos: caudal o nivel medido · color: umbral de Senamhi" + (conDiario(c) ? " · Tambogrande: Proyecto Especial Chira Piura" : " (amarillo, naranja o rojo)") : "";
+  const conDiario = c => datos.estaciones.filter(e => leer(e, horaDe(c)).diario).map(e => e.n.replace("Salida de ", ""));
+  const nota = c => visible() ? "Ríos: caudal o nivel medido · color: umbral de Senamhi" + (conDiario(c).length ? " · " + conDiario(c).join(", ").replace(/, ([^,]*)$/, " y $1") + ": PECHP" : " (amarillo, naranja o rojo)") : "";
 
   // ---------------------------------------------------------------- Datos e inicio
   function programar() { clearTimeout(reloj); if (ver && !document.hidden) reloj = setTimeout(traer, CADA + Math.random() * 20000); }
@@ -208,7 +210,7 @@ window.Rios = (function () {
     try {
       const r = await Paquetes.bajar(CARPETA + "rios.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
-      datos = await r.json(); pedido = Date.now(); avisar(); programar();
+      datos = await r.json(); datos.estaciones.push(...(datos.diarias || []).map(e => ({ ...e, um: null, v: [] }))); pedido = Date.now(); avisar(); programar();
     } catch (e) { console.warn("Sin datos de ríos por ahora:", e); clearTimeout(reloj); reloj = setTimeout(traer, 15000); }
     ocupado = false;
     if (ver) boton().classList.toggle("cargando", !datos);
@@ -239,7 +241,7 @@ window.Rios = (function () {
     const l = document.createElement("div");
     l.innerHTML = '<h3>Ríos · estaciones de Senamhi</h3><div class="ley-r">' + NIVELES.slice(1).map(q => '<i style="background:' + q[1] + ";color:" + q[2] + '">' + q[0].split(" ")[1] + "</i>").join("") + "<span>umbral que superó</span></div>" +
       '<p class="nota" style="margin-top:4px">Cuánta agua lleva el río (m³/s) o qué tan alto está (m), medido cada hora. En azul, los que no llegan a un umbral o no lo tienen. La flecha dice si sube o baja. ' +
-      "Un río puede crecer sin que llueva ahí: el agua baja de la parte alta. Son datos automáticos, pueden fallar y no avisan de un desborde: para eso, guíate por Senamhi e Indeci. Tambogrande tiene un solo dato al día, el de las 7 a. m., del Proyecto Especial Chira Piura. Toca un número para ver cómo ha cambiado.</p>";
+      "Un río puede crecer sin que llueva ahí: el agua baja de la parte alta. Son datos automáticos, pueden fallar y no avisan de un desborde: para eso, guíate por Senamhi e Indeci. Sullana y la salida de Poechos tienen un solo dato al día, el de las 7 a. m., del " + PECHP + " (PECHP). Tambogrande también, cuando Senamhi no lo publica. Toca un número para ver cómo ha cambiado.</p>";
     document.getElementById("dato").before(l);
   }
   return { iniciar, apagar, pintar, visible, dibujar, dibujarFicha, nota };

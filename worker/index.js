@@ -4,12 +4,16 @@
 import { actualizar, actualizarOtros } from "./estaciones.js";
 import { vigilar } from "./vigilante.js";
 import { actualizarRios } from "./rios.js";
+import { actualizarManuales } from "./manuales.js";
 
 const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|rios\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async scheduled(evento, env) {
-    if (evento.cron.startsWith("*/5")) return vigilar(env);      // cada 5 min: avisa si hay mucha gente o un ataque
+    if (evento.cron.startsWith("*/5")) {                          // cada 5 min: avisa si hay mucha gente o un ataque; después, lecturas manuales de lluvia
+      try { await vigilar(env); } finally { await actualizarManuales(env); }
+      return;
+    }
     if (evento.cron.startsWith("2-")) {
       try { await actualizarOtros(env); } finally { await actualizarRios(env); }      // mm y temperatura de los demás radares; después, los ríos
       return;
