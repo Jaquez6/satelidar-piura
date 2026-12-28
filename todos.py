@@ -47,16 +47,28 @@ def correr(radar, compartida, resultado):
     resultado[radar] = codigo, texto, time.time() - ini
 
 
+def tambogrande(salida):
+    """El informe diario del PECHP (tambogrande.py). Si falla, solo queda anotado."""
+    try:
+        p = subprocess.run([sys.executable, str(RAIZ / "tambogrande.py")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"}, text=True, encoding="utf-8", errors="replace")
+        if p.stdout.strip():
+            salida.append(p.stdout.strip().splitlines()[-1])
+    except Exception as e:                                   # noqa: BLE001
+        salida.append(f"Tambogrande: {type(e).__name__}")
+
+
 def main():
     otros = [r for r in RADARES if r != PRINCIPAL] if os.environ.get("RADARES_CLAVE") else []
-    resultado = {}
+    resultado, informe = {}, []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as carpeta:
-        hilos = [threading.Thread(target=correr, args=(r, carpeta, resultado)) for r in otros]
+        hilos = [threading.Thread(target=correr, args=(r, carpeta, resultado)) for r in otros] + [threading.Thread(target=tambogrande, args=(informe,))]
         for h in hilos:
             h.start()
         codigo = subprocess.run([sys.executable, str(RAIZ / "actualizar.py")], env=entorno(PRINCIPAL, carpeta)).returncode
         for h in hilos:
             h.join()
+    print(*informe, sep="\n", end="\n" if informe else "", flush=True)
     for r in otros:
         cod, texto, seg = resultado.get(r, ("no arrancó", "", 0))
         print(f"::group::{r} ({seg:.0f} s)\n{texto}\n::endgroup::")

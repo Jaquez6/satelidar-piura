@@ -35,9 +35,10 @@ const PEGADA = 6;                            // Tambogrande repetía 372,84 al f
 const TOPE = { C: 20000, N: 25 };            // más que esto no es creíble, aunque no tenga umbral
 // Tambogrande: Senamhi la sacó de su lista el 23-dic-2026. Mientras no vuelva se usa el informe diario del Proyecto Especial Chira Piura
 // (PECHP), que trae un solo dato, el de las 7 a. m., y suele salir entre las 8 y las 9:30. Va aparte, en "diario": sus cifras no son
-// comparables con las de Senamhi (hasta 55 % de diferencia a la misma hora) y no se mezclan en el gráfico.
+// comparables con las de Senamhi (hasta 55 % de diferencia a la misma hora) y no se mezclan en el gráfico. El informe lo deja en R2
+// tambogrande.py, desde GitHub: aquí no se puede pedir, porque el certificado de ese servidor llega incompleto (HTTP 526).
 const TAMBOGRANDE = "47E0522C", UMBRAL_TAMBOGRANDE = [500, 700, 1200];      // por si Senamhi no los da: los publica en su gráfico y en la prensa
-const DIARIO = "https://servicios.regionpiura.gob.pe/datosh/csv/", CADA_DIARIO = 15;      // minutos entre pedidos de las 7:30 a. m. a la 1 p. m.; después, cada hora
+const DIARIO = "pechp/";                     // carpeta en R2
 const PAGINA = "https://www.senamhi.gob.pe/mapas/mapa-monitoreohidro/include/mnt-grafica-new.php";
 const UA = "satelidar-piura/1.0 (proyecto personal lluvia.pe; consulta cada hora por estacion; datos de Senamhi con credito)";
 
@@ -69,24 +70,17 @@ export function leerDiario(csv, dia) {
   return v === null ? null : { h: Date.parse(dia + "T12:00:00Z") / 3600000, v, max: max !== null && max >= v ? max : null };
 }
 const diaDe = ms => new Date(ms - 5 * 3600000).toISOString().slice(0, 10);      // en hora de Perú
-// Pide el informe de hoy si todavía falta y, la primera vez, también el de ayer. Guarda los dos últimos. -> true si hay que guardar
-async function actualizarDiario(d, ahora) {
-  const minuto = Math.floor(ahora / 60000), delDia = (minuto - 300) % 1440, hoy = diaDe(ahora), siete = Date.parse(hoy + "T12:00:00Z") / 3600000;
-  const tiene = h => d.datos.some(x => x.h === h), dias = [];
-  if (!tiene(siete) && delDia >= 450 && minuto - d.g >= (delDia < 780 ? CADA_DIARIO : 60) - 1) dias.push(hoy);
-  if (!d.datos.length && !tiene(siete - 24) && minuto - d.g >= CADA_DIARIO - 1) dias.push(diaDe(ahora - 86400000));
-  if (!dias.length) return false;
-  d.g = minuto;
-  await Promise.all(dias.map(async dia => {
-    try {
-      const r = await fetch(DIARIO + dia, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15000) });
-      if (r.status === 404) return;                         // aún no sale
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const x = leerDiario(await r.text(), dia);
-      if (x) d.datos = d.datos.filter(y => y.h !== x.h).concat(x).sort((a, b) => a.h - b.h).slice(-2);
-    } catch (err) { console.log(`Tambogrande, informe del ${dia}: ${err.message}`); }
-  }));
-  return true;
+// Busca en R2 el informe de hoy si todavía falta. Guarda los dos últimos. -> true si hay uno nuevo
+async function actualizarDiario(env, d, ahora) {
+  const dia = diaDe(ahora);
+  if (d.datos.some(x => x.h === Date.parse(dia + "T12:00:00Z") / 3600000)) return false;
+  try {
+    const o = await env.DATOS.get(DIARIO + dia + ".csv");
+    if (!o) return false;                                   // aún no sale
+    const x = leerDiario(await o.text(), dia);
+    if (x) d.datos = d.datos.concat(x).sort((a, b) => a.h - b.h).slice(-2);
+    return !!x;
+  } catch (err) { console.log(`Tambogrande, informe del ${dia}: ${err.message}`); return false; }
 }
 
 const ultima = v => { let i = v.length - 1; while (i >= 0 && v[i] === null) i--; return i; };
@@ -104,7 +98,7 @@ export async function actualizarRios(env, ahora = Date.now()) {
     const falta = HORAS - 1 - ultima(e.v);
     return falta > 0 && minuto - e.g >= (falta <= 3 || !e.g ? CADA : CADA_CALLADA) - 1;
   }).sort((a, b) => a.g - b.g).slice(0, POR_PASADA);
-  const diario = previo.diario || { g: 0, datos: [] }, cambio = await actualizarDiario(diario, ahora);
+  const diario = { datos: previo.diario?.datos || [] }, cambio = await actualizarDiario(env, diario, ahora);
   if (!porPedir.length && !cambio) return;
   let fallos = 0;
   const hora = new Date(ahora - ahora % 3600000).toISOString().slice(0, 19).replace("T", " ");
