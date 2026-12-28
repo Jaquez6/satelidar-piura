@@ -74,7 +74,8 @@ RELAY_CLAVE = os.environ.get("RELAY_CLAVE", "")
 PRINCIPAL = RELAY_URL, RELAY_CLAVE
 RESPALDO = os.environ.get("RESPALDO_URL", "").rstrip("/"), os.environ.get("RESPALDO_CLAVE", "")
 ATRASADA = timedelta(minutes=12)           # edad del último cuadro para consultar el respaldo; al día nunca pasa de unos 10
-ESPERA = 20 if RESPALDO[0] else 60         # segundos sin respuesta para darla por caída: con respaldo no conviene esperar tanto
+ESPERA = 12 if RESPALDO[0] else 60         # segundos sin respuesta para darla por caída: con respaldo no conviene esperar tanto; lo normal son 1 o 2
+INSISTIR = 150                             # hasta cuándo se insiste con la imagen del cuadro más nuevo, en segundos desde que arranca la corrida
 
 def log(*a):
     print(datetime.now(timezone.utc).strftime("%H:%M:%S"), *a, flush=True)
@@ -318,18 +319,34 @@ def elegir_lista():
     return lista, PRINCIPAL, None
 
 
-def bajar_imagen(fuente, nombre, url, intentos=1):
+def bajar_imagen(fuente, nombre, url):
     direccion, clave = fuente
-    while intentos > 1:              # el servicio nuevo a veces lista un cuadro unos segundos antes de tener la imagen
-        try:
-            return bajar_imagen(fuente, nombre, url)
-        except urllib.error.HTTPError:
-            intentos -= 1
-            time.sleep(CADA)
     crudo = pedir(f"{direccion}/imagen?f={nombre}", cabeceras={"X-Clave": clave}) if direccion else pedir(SENAMHI + url)
     if not crudo.startswith(b"\x89PNG"):
         raise RuntimeError("lo que llegó no es una imagen")
     return crudo
+
+
+def traer_imagen(fuente, nombre, url, insistir):
+    """La imagen y de qué fuente salió -> (imagen, fuente, falla de la otra o None). Si una no la entrega, prueba la otra.
+
+    insistir: con el cuadro más nuevo se repite la ronda. A veces la lista lo trae antes de que la imagen esté, o falla solo un
+    rato: el 28-dic el respaldo dio error 22 segundos y, por no volver a la de siempre, el cuadro salió 6 minutos tarde.
+    """
+    fuentes = [fuente] + [f for f in (PRINCIPAL, RESPALDO) if f != fuente] if RESPALDO[0] else [fuente]
+    primera = None
+    while True:
+        for f in fuentes:
+            try:
+                return bajar_imagen(f, nombre, url), f, primera
+            except Exception as e:                           # noqa: BLE001
+                ultima = f"{type(e).__name__}: {e}"
+                if primera is None:
+                    primera = ultima
+                    log(f"  {nombre}: {'la web anterior' if f == PRINCIPAL else 'el respaldo'} no la entregó ({ultima}).")
+        if not insistir or time.time() + CADA > INICIO + INSISTIR:
+            raise RuntimeError(ultima)
+        time.sleep(CADA)
 
 
 def anotar_respaldo(motivo):
@@ -414,15 +431,9 @@ def main():
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
             ruta_radar.parent.mkdir(parents=True, exist_ok=True)
-            paciencia = 6 if t == lista[-1][0] else 1        # solo en el respaldo, y solo con el más nuevo
-            try:
-                imagen = bajar_imagen(fuente, nombre, url, paciencia if fuente == RESPALDO else 1)
-            except Exception as e:                           # noqa: BLE001
-                if fuente == RESPALDO or not RESPALDO[0]:
-                    raise
-                log(f"  la web anterior no entregó {nombre} ({type(e).__name__}: {e}); la pido al respaldo.")
-                imagen = bajar_imagen(RESPALDO, nombre, url, paciencia)
-                fuente, motivo = RESPALDO, f"no entregó una imagen ({type(e).__name__}: {e})"      # y las que falten, también
+            imagen, de, falla_imagen = traer_imagen(fuente, nombre, url, bool(RESPALDO[0]) and t == lista[-1][0])
+            if fuente == PRINCIPAL and de == RESPALDO:       # y las que falten, también
+                fuente, motivo = RESPALDO, f"no entregó una imagen ({falla_imagen})"
             ruta_radar.write_bytes(imagen)
 
             ruta_nc = sx.descargar_cercano(t, DESCARGAS / "goes")
