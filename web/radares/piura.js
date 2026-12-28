@@ -59,6 +59,7 @@ window.RADAR = {
     ["Bagua",-5.6330,-78.5340],["Bellavista",-5.6640,-78.6770],["Chirinos",-5.3050,-78.8980],
     ["Pomahuaca",-5.9290,-79.2260],["Chota",-6.5500,-78.6500],["Bambamarca",-6.6830,-78.5330]
   ],
+  rios: true,                                       // botón "Ríos": caudal y nivel (rios.js y worker/rios.js)
   temperatura: {
     // Lo normal de cada mes, de enero a diciembre: temperatura máxima y mínima promedio 1991-2020 (Senamhi, normales climatológicas:
     // https://repositorio.senamhi.gob.pe). c: la estación automática del mismo sitio, que es la que se compara. null: sin dato, no se compara

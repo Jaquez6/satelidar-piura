@@ -3,13 +3,17 @@
 // este código solo se ejecuta cuando lo pedido no es uno de esos archivos.
 import { actualizar, actualizarOtros } from "./estaciones.js";
 import { vigilar } from "./vigilante.js";
+import { actualizarRios } from "./rios.js";
 
-const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|rios\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async scheduled(evento, env) {
     if (evento.cron.startsWith("*/5")) return vigilar(env);      // cada 5 min: avisa si hay mucha gente o un ataque
-    if (evento.cron.startsWith("2-")) return actualizarOtros(env);      // mm y temperatura de los demás radares
+    if (evento.cron.startsWith("2-")) {
+      try { await actualizarOtros(env); } finally { await actualizarRios(env); }      // mm y temperatura de los demás radares; después, los ríos
+      return;
+    }
     await actualizar(env);      // también cada 5 min, un minuto después: milímetros y temperatura de las estaciones de Senamhi
   },
   async fetch(request, env) {

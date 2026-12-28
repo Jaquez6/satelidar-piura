@@ -294,7 +294,7 @@ window.Mejoras = (function () {
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c);
     ciudades.forEach(f => f()); Temperatura.pintar();
-    Acumulado.pintar(c);
+    Acumulado.pintar(c); Rios.pintar(c);
     Movimiento.pintar(c);
     Cabecera.revisar();
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
@@ -305,7 +305,7 @@ window.Mejoras = (function () {
   // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
   // muestra sin recortar. Lo que no ocupan la cabecera ni el pie es para el mapa.
   const LADO = 600, ALTO = 750, ARRIBA = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 38;      // TIEMPO: la línea de tiempo del video
-  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
   const LETRA = 13 / 11;                                     // los nombres de ciudades, respecto de los de la página
   const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
   const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
@@ -417,7 +417,8 @@ window.Mejoras = (function () {
       if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
       else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
     }
-    if (!tramo) [Acumulado, Temperatura].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));      // en el video va al final, encima de los nombres
+    Rios.dibujar(ctx, pos, c, ARRIBA, LADO, LETRA);
+    if (!tramo) [Acumulado, Temperatura, Rios].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));      // en el video va al final, encima de los nombres
     ctx.restore();
 
     // Cabecera, en una línea: logo, lugar, fecha y hora. Si el lugar es largo, la fecha baja debajo de la hora
@@ -437,7 +438,7 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c), e.modo);
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c) || Rios.nota(), e.modo);
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -544,7 +545,7 @@ window.Mejoras = (function () {
       ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       escribir(lista[iAhora]); ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
-      [Acumulado, Temperatura].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));
+      [Acumulado, Temperatura, Rios].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));
       ctx.restore();
     };
     const mezclar = a => {
@@ -814,7 +815,7 @@ window.Mejoras = (function () {
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
       "<p><b>Fuentes.</b> Nubes y rayos: satélite GOES-19 de NOAA. Las tres vistas de nubes usan su canal infrarrojo; “Infrarrojo” lleva la paleta de colores de Senamhi. Lluvia: " + RADAR.fuenteRadar + ", reconstruida por colores; no es el dato original. " + RADAR.limpieza + (RADAR.limpieza ? " " : "") +
       "Milímetros: estaciones automáticas de Senamhi, tal como las publica; la suma por lluvia la hace esta página. Temperatura: la última de la estación de Senamhi más cercana al lugar que ves; puede tener una o dos horas. " +
-      "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
+      "Lo normal de cada mes: promedios climáticos 1991–2020 de Senamhi; la diferencia la calcula esta página." + (RADAR.rios ? " Ríos: caudal, nivel y umbrales de las estaciones hidrológicas de Senamhi, datos en tiempo real sin control de calidad." : "") + ((RADAR.temperatura || {}).mar ? " Temperatura del mar: Dirección de Hidrografía y Navegación, Marina de Guerra del Perú." : "") + "</p>" +
       "<p><b>Límites.</b> Puede haber retrasos, errores o zonas que el radar no ve, " + RADAR.limites + ". " +
       "Que aquí no aparezca lluvia o un rayo no significa que no haya peligro. El satélite no detecta todos los rayos. " +
       "Los drenes y quebradas del mapa muestran por dónde pasan, no si se desbordaron. Los límites de distritos son referenciales.</p>" +
@@ -898,6 +899,7 @@ window.Mejoras = (function () {
     Movimiento.iniciar(P);
     Cabecera.iniciar(P);
     Temperatura.iniciar(P, alDibujar);
+    Rios.iniciar(P, alDibujar);
     el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); Gustos.guardar("rayos", verRayos); alDibujar(); };
     if (Gustos.rayos) { verRayos = true; el("btnRayos").classList.add("activo"); }
     prepararTextos();

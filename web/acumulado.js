@@ -295,7 +295,7 @@ window.Acumulado = (function () {
     d.className = "leaflet-tooltip " + clase; d.style.cssText = "position:fixed;left:-9999px;top:0;margin:0";
     d.innerHTML = html;
     document.body.append(d);
-    const o = d.getBoundingClientRect(), cajas = [], letras = [];
+    const o = d.getBoundingClientRect(), cajas = [], letras = [], trazos = [];
     d.querySelectorAll(".barras i").forEach(x => {
       const r = x.getBoundingClientRect(), e = getComputedStyle(x);
       if (!x.classList.contains("vacia")) cajas.push([r.left - o.left, r.top - o.top, r.width, r.height, x.classList.contains("falta") ? null : e.backgroundColor]);
@@ -305,6 +305,7 @@ window.Acumulado = (function () {
       const r = s.getBoundingClientRect(), X = r.left - o.left, Y = r.top - o.top, n = (x, a) => +x.getAttribute(a);
       s.querySelectorAll("rect, circle").forEach(x => cajas.push(x.tagName === "rect" ? [X + n(x, "x"), Y + n(x, "y"), n(x, "width"), n(x, "height"), x.getAttribute("fill"), n(x, "rx")]
         : [X + n(x, "cx") - n(x, "r"), Y + n(x, "cy") - n(x, "r"), 2 * n(x, "r"), 2 * n(x, "r"), x.getAttribute("fill"), n(x, "r")]));
+      s.querySelectorAll("path").forEach(x => trazos.push([new Path2D(x.getAttribute("d")), X, Y, x.getAttribute("fill"), x.getAttribute("stroke")]));      // la línea de los ríos
       s.querySelectorAll("text").forEach(x => { const e = getComputedStyle(x); letras.push([x.textContent, X + n(x, "x"), Y + n(x, "y"), 0, e.fontWeight + " " + e.fontSize + " " + e.fontFamily, e.fill]); });
     });
     const nodos = document.createTreeWalker(d, NodeFilter.SHOW_TEXT), rango = document.createRange();
@@ -322,7 +323,7 @@ window.Acumulado = (function () {
     }
     d.remove();
     if (copias.size > 40) copias.clear();
-    const c = { w: o.width, h: o.height, cajas, letras };
+    const c = { w: o.width, h: o.height, cajas, letras, trazos };
     copias.set(clave, c);
     return c;
   }
@@ -343,6 +344,11 @@ window.Acumulado = (function () {
       ctx.beginPath();
       if (color) { redondo(a, b, u, v, r); ctx.fillStyle = color; ctx.fill(); }
       else { ctx.setLineDash([3, 2]); ctx.strokeStyle = "#ffb454"; ctx.strokeRect(a + .5, b + .5, u - 1, v - 1); ctx.setLineDash([]); }
+    });
+    c.trazos.forEach(([d, a, b, relleno, linea]) => {
+      ctx.save(); ctx.translate(a, b); ctx.lineJoin = "round";
+      if (linea) { ctx.strokeStyle = linea; ctx.lineWidth = 2; ctx.stroke(d); } else { ctx.fillStyle = relleno; ctx.fill(d); }
+      ctx.restore();
     });
     ctx.textBaseline = "alphabetic";
     c.letras.forEach(([t, a, b, v, fuente, color]) => {
@@ -399,7 +405,7 @@ window.Acumulado = (function () {
     b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
     b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
-    b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); Gustos.guardar("capa", ver ? "mm" : ""); avisar(); if (ver) ponerAlDia(); };
+    b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) { Temperatura.apagar(); Rios.apagar(); } Gustos.guardar("capa", ver ? "mm" : ""); avisar(); if (ver) ponerAlDia(); };
     if (Gustos.capa === "mm") { ver = true; b.className = "activo"; }
     document.getElementById("btnRayos").before(b);
 

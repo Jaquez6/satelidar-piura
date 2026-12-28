@@ -132,11 +132,12 @@ window.Temperatura = (function () {
   function cerrar() { if (abierta) { abierta.ficha.remove(); abierta = null; } }
   function desclavar() { if (clavada) { clavada.ficha.remove(); clavada = null; } }
   // El cuadro va arriba de lo que se tocó o, si no entra, abajo; y se corre lo justo para no salirse del mapa
-  function abrir(map, nodo, lugar, html) {
-    const f = L.tooltip({ className: "ficha-t", pane: "fichas", opacity: 1, direction: "top", permanent: true }).setLatLng(lugar).setContent(html).addTo(map);
+  function abrir(map, nodo, lugar, html, clase = "ficha-t") {      // también lo usa rios.js
+    const f = L.tooltip({ className: clase, pane: "fichas", opacity: 1, direction: "top", permanent: true }).setLatLng(lugar).setContent(html).addTo(map);
     const d = f.getElement(), m = map.getContainer().getBoundingClientRect(), r = nodo.getBoundingClientRect(), p = map.latLngToContainerPoint(lugar), t = map.getSize();
     const h = d.offsetHeight, w = d.offsetWidth / 2, cx = (r.left + r.right) / 2 - m.left, arriba = r.top - m.top - 5 - h, abajo = r.bottom - m.top + 5;
-    const y = arriba >= 4 ? arriba : Math.min(abajo, t.y - h - 4), x = Math.max(w + 6, Math.min(t.x - w - 6, cx));
+    const y = arriba >= 4 ? arriba : Math.min(abajo, t.y - h - 4), libre = clase !== "ficha-t" && y < 54 ? [52, 56] : [6, 6];      // el de los ríos no se mete debajo de los botones de arriba
+    const x = Math.max(w + libre[0], Math.min(t.x - w - libre[1], cx));
     f.options.offset = L.point(x - p.x, y + h - p.y); f.update();
     return { ficha: f, nodo };
   }
@@ -259,7 +260,7 @@ window.Temperatura = (function () {
     b.id = "btnTemp"; b.title = "Temperatura en las ciudades" + (CONF.mar.length ? " y en el mar" : "") + ", y cuánto se aparta de lo normal";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg>Temperatura';
     b.onclick = () => {
-      if (ver) apagar(); else { ver = true; b.classList.add("activo"); Acumulado.apagar(); }
+      if (ver) apagar(); else { ver = true; b.classList.add("activo"); Acumulado.apagar(); Rios.apagar(); }
       Gustos.guardar("capa", ver ? "temp" : "");
       avisar();
     };
@@ -274,5 +275,5 @@ window.Temperatura = (function () {
       (CONF.mar.length ? " Con olas, la temperatura del mar: la publica la Marina de Guerra (DHN) una vez al día, con 1 o 2 días de retraso." : "") + " Toca un número para ver la comparación: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
     document.getElementById("dato").before(l);
   }
-  return { iniciar, pintar, visible, apagar, firma, de, alto, ANCHO, acomodar, rotulo, conectarCiudad, cajasMar, dibujarCiudad, dibujarMar, dibujarFicha, nota };
+  return { abrirFicha: abrir, iniciar, pintar, visible, apagar, firma, de, alto, ANCHO, acomodar, rotulo, conectarCiudad, cajasMar, dibujarCiudad, dibujarMar, dibujarFicha, nota };
 })();
