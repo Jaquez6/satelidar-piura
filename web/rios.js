@@ -49,19 +49,21 @@ window.Rios = (function () {
   const cuando = (h, ref) => reloj12(h) + (limaDe(h).getUTCDate() === limaDe(ref).getUTCDate() ? "" : " del " + dia(h));
   const color = r => r.nivel ? NIVELES[r.nivel][1] : AGUA;
 
-  // Las últimas 48 horas hasta la lectura que se ve, con las rayas de los umbrales que ya pasó y la del que sigue si está cerca
+  // Las últimas 48 horas hasta la lectura que se ve, con la raya de los tres umbrales y, a la derecha, su número
   function grafico(e, r) {
-    const W = 220, H = 78, n = HORAS, a = r.i - n, pts = [];
+    const W = e.um ? 186 : 220, H = 78, n = HORAS, a = r.i - n, pts = [];
     for (let k = Math.max(0, a); k <= r.i; k++) if (e.v[k] !== null) pts.push([k - a, e.v[k]]);
     const vs = pts.map(p => p[1]), alto = Math.max(...vs), bajo = e.u === "N" ? Math.max(0, Math.min(...vs) - .3) : 0;
-    const rayas = (e.um || []).map((u, i) => [u, NIVELES[i + 1][1]]).filter(([u], i) => u <= alto || i === (e.um.findIndex(q => q > alto)) && u <= alto * 1.6);
+    const rayas = (e.um || []).map((u, i) => [u, NIVELES[i + 1][1]]);
     const techo = Math.max(alto, ...rayas.map(q => q[0])) * 1.06, x = k => 3 + k / n * (W - 8), y = v => H - (v - bajo) / Math.max(techo - bajo, .01) * (H - 8), f = q => q.toFixed(1);
     let s = "", trazo = "", area = "", ini = null;
     for (let k = 1; k <= n; k++) if (limaDe(datos.desde + a + k).getUTCHours() === 0) {      // medianoche: dónde cambia el día
       s += '<rect x="' + f(x(k)) + '" y="4" width="1" height="' + (H - 4) + '" rx="0" fill="#2f3b48"/>';
       if (x(k) < W - 24) s += '<text x="' + f(Math.max(22, x(k) + 22)) + '" y="' + (H + 12) + '" text-anchor="middle" class="g">' + dia(datos.desde + a + k) + "</text>";
     }
-    rayas.forEach(([u, c]) => { s += '<rect x="0" y="' + Math.round(y(u)) + '" width="' + W + '" height="1" rx="0" fill="' + c + '"/>'; });
+    rayas.forEach(([u, c]) => { s += '<rect x="0" y="' + Math.round(y(u)) + '" width="' + W + '" height="2" rx="0" fill="' + c + '"/>'; });
+    let piso = H + 5;                                                             // los números, de abajo hacia arriba y sin encimarse
+    rayas.forEach(([u, c]) => { const ty = Math.min(y(u) + 4.5, piso); piso = ty - 11; s += '<text x="' + (W + 19) + '" y="' + f(ty) + '" text-anchor="middle" class="g n" style="fill:' + c + '">' + tope(e, u) + "</text>"; });
     const cerrar = k => { if (ini !== null) area += "L" + f(x(k)) + " " + H + "L" + f(x(ini)) + " " + H + "Z"; };
     pts.forEach(([k, v], i) => {                                                   // con más de 6 horas sin dato, la línea se corta
       const salta = !i || k - pts[i - 1][0] > 6, p = f(x(k)) + " " + f(y(v));
@@ -71,17 +73,16 @@ window.Rios = (function () {
     cerrar(n);
     s += '<path d="' + area + '" fill="rgba(95,195,255,.22)"/><path d="' + trazo + '" fill="none" stroke="' + AGUA + '" stroke-width="2"/>';
     s += '<circle cx="' + f(x(n)) + '" cy="' + f(y(r.v)) + '" r="3.5" fill="' + color(r) + '"/>';
-    return '<svg width="' + W + '" height="' + (H + 16) + '" viewBox="0 0 ' + W + " " + (H + 16) + '" aria-hidden="true">' + s + "</svg>";
+    return '<svg width="220" height="' + (H + 16) + '" viewBox="0 0 220 ' + (H + 16) + '" aria-hidden="true">' + s + "</svg>";
   }
   function ficha(e, h) {
     const r = leer(e, h);
-    if (r.v === null) return "<h3>" + e.n + "</h3><small>" + e.r + '</small><p class="sin">Sin dato de Senamhi' + (r.antes ? " desde las " + cuando(r.antes, h) : "") + ".<br>No significa que el río esté tranquilo.</p>";
+    if (r.v === null) return "<h3>" + e.n + "</h3><small>" + e.r + '</small><p class="sin">Sin dato de Senamhi' + (r.antes ? " desde las " + cuando(r.antes, h) : "").replace(/\.$/, "") + ".<br>El río podría estar crecido.</p>";
     const v = e.v.slice(Math.max(0, r.i - HORAS), r.i + 1), max = Math.max(...v.filter(q => q !== null)), hm = datos.desde + Math.max(0, r.i - HORAS) + v.lastIndexOf(max);
-    const sigue = e.um && r.nivel < 3 ? NIVELES[r.nivel + 1][0].split(" ")[1] + " desde " + tope(e, e.um[r.nivel]) : "";
     const estado = e.um ? r.nivel ? NIVELES[r.nivel][0] : "Bajo los umbrales" : "Sin umbral publicado";
     return "<h3>" + e.n + " <b>" + cifra(e, r.v) + "<i>" + unidad(e) + "</i></b></h3><small>" + e.r + " · " + (e.u === "N" ? "nivel" : "caudal") + " a las " + cuando(r.h, h) + "</small>" +
       '<p style="color:' + (r.nivel ? color(r) : "#c3ccd6") + '">' + estado + (r.va === null ? "" : " · " + (FLECHA[r.va] ? FLECHA[r.va] + " " : "") + VA[r.va]) + "</p>" + grafico(e, r) +
-      "<small>" + (sigue ? sigue[0].toUpperCase() + sigue.slice(1) + " · " : "") + "máx. " + cifra(e, max) + ", " + cuando(hm, r.h) + "</small><small>Senamhi, sin control de calidad</small>";
+      "<small>Máx. " + cifra(e, max) + ", " + cuando(hm, r.h) + "</small><small>Senamhi, sin control de calidad</small>";
   }
 
   // ---------------------------------------------------------------- Dónde va cada número
@@ -225,7 +226,7 @@ window.Rios = (function () {
     const l = document.createElement("div");
     l.innerHTML = '<h3>Ríos · estaciones de Senamhi</h3><div class="ley-r">' + NIVELES.slice(1).map(q => '<i style="background:' + q[1] + ";color:" + q[2] + '">' + q[0].split(" ")[1] + "</i>").join("") + "<span>umbral que superó</span></div>" +
       '<p class="nota" style="margin-top:4px">Cuánta agua lleva el río: caudal en m³/s o, en algunas estaciones, nivel en metros. Se mide cada hora. En azul, por debajo de los umbrales o sin umbral publicado; la flecha dice si subió o bajó en las últimas horas. ' +
-      "Un río puede crecer sin que llueva ahí, porque el agua baja de la parte alta. “Sin dato” no significa que esté tranquilo. Son datos en tiempo real sin control de calidad y no dicen si el río se va a desbordar: guíate por los avisos de Senamhi e Indeci. Toca una estación para ver su evolución.</p>";
+      "Un río puede crecer sin que llueva ahí, porque el agua baja de la parte alta. Son datos en tiempo real sin control de calidad y no dicen si el río se va a desbordar: guíate por los avisos de Senamhi e Indeci. Toca una estación para ver su evolución.</p>";
     document.getElementById("dato").before(l);
   }
   return { iniciar, apagar, pintar, visible, dibujar, dibujarFicha, nota };
