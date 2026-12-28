@@ -198,22 +198,27 @@ window.Acumulado = (function () {
   // contar; las de 0 mm también lo llevan, pero recién aparecen desde TODAS. Las "s/d" lo muestran solo al tocarlas.
   const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades, im, limites) {
-    const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
     const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
     const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
-    todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.e.c === fija)
-      .sort((a, b) => (b.e.c === fija) - (a.e.c === fija) || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor + (b.s.mas ? b.s.mas.mm : 0) - a.s.valor - (a.s.mas ? a.s.mas.mm : 0))
-      .forEach(q => {
-        const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
-        const hasta = nombre && (t !== CERO || mojadas.has(q.e.c)) ? horaMedida(q.s) : "", mas = masDe(q.s), w = ancho(t, nombre, hasta, mas) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
-        const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
-        const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
-        const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
-        if (!libres.length) return;
-        const dy = libres.find(k => !choca(caja(k), ciudades)) ?? libres[0];
-        cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre, hasta, mas });
-      });
-    return r;
+    // La que se tocó no cambia de lugar ni mueve a las vecinas: así un segundo toque cae en la misma. Solo si no entra pasa a ser la primera
+    const lista = todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.e.c === fija);
+    const repartir = suyaPrimero => {
+      const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
+      lista.sort((a, b) => suyaPrimero && (b.e.c === fija) - (a.e.c === fija) || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor + (b.s.mas ? b.s.mas.mm : 0) - a.s.valor - (a.s.mas ? a.s.mas.mm : 0))
+        .forEach(q => {
+          const p = xy(q.e.la, q.e.lo), t = corto(q.s), nombre = acerc >= CON_NOMBRE && t !== "s/d" ? q.e.n : "";
+          const hasta = nombre && (t !== CERO || mojadas.has(q.e.c)) ? horaMedida(q.s) : "", mas = masDe(q.s), w = ancho(t, nombre, hasta, mas) / 2 + 2, m = (nombre ? ALTO_CON_NOMBRE : ALTO) / 2 + 2;
+          const caja = dy => [p[0] - w, p[1] + dy - m, p[0] + w, p[1] + dy + m];
+          const choca = (c, l) => l.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
+          const libres = (nombre ? [0, -31, 31, -44, 44] : [0, -25, 25, -38, 38]).filter(dy => !choca(caja(dy), cajas));
+          if (!libres.length) return;
+          const dy = libres.find(k => !choca(caja(k), ciudades)) ?? libres[0];
+          cajas.push(caja(dy)); r.push({ e: q.e, s: q.s, p, t, w, m, dy, nombre, hasta, mas });
+        });
+      return r;
+    };
+    const r = repartir(false);
+    return fija && !r.some(q => q.e.c === fija) && lista.some(q => q.e.c === fija) ? repartir(true) : r;
   }
   const Marca = L.CircleMarker.extend({
     _updatePath() {

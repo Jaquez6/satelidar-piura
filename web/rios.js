@@ -208,7 +208,7 @@ window.Rios = (function () {
     const map = P.A.map;
     map.createPane("rios").style.zIndex = 680;       // encima de los rayos (675) y debajo de los cuadros (690)
     grupo = L.layerGroup().addTo(map);
-    map.on("zoomstart", () => { cerrar(); desclavar(); }); map.on("moveend", acomodarFija); map.on("click", () => fijar(null));
+    map.on("zoomstart", cerrar); map.on("moveend", acomodarFija); map.on("click", () => fijar(null));
     map.on("zoomend resize", () => { if (ultimo) pintar(ultimo); });
     const b = document.createElement("button");
     b.id = "btnRios"; b.title = "Caudal y nivel de los ríos, medido por las estaciones de Senamhi";
