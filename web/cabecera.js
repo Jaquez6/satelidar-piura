@@ -13,7 +13,7 @@ window.Cabecera = (function () {
 
   // El lugar más cercano al centro del mapa; con el mapa completo, la ciudad del radar
   function lugar() {
-    const e = P.estado(), map = (e.lado ? P.B : P.A).map, acerc = map.getZoom() - map.getMinZoom(), z = window.RADAR;
+    const e = P.estado(), map = P.A.map, acerc = map.getZoom() - map.getMinZoom(), z = window.RADAR;
     if (acerc < DE_CERCA) return P.CIUDADES.find(c => c[0] === RADAR.nombre);
     const c = map.getCenter();
     return P.CIUDADES.concat(acerc >= CERCA ? z.cerca : [], acerc >= MAS_CERCA ? z.masCerca : [])
@@ -111,7 +111,7 @@ window.Cabecera = (function () {
     document.addEventListener("pointerdown", e => { if (!e.target.closest("#clima, #detalle")) detalle(false); });
     document.addEventListener("keydown", e => { if (e.key === "Escape") detalle(false); });
     reloj();
-    [P.A, P.B].forEach(m => m.map.on("moveend", pintar));
+    P.A.map.on("moveend", pintar);
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
   function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }

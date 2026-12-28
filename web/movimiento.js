@@ -263,26 +263,27 @@ window.Movimiento = (function () {
   }
 
   // Se llama con cada cuadro que se muestra y al pausar o reproducir
-  function pintar(c, lado) {
+  function pintar(c) {
     clearTimeout(espera); cancelAnimationFrame(reloj);
     lienzos.forEach(limpiar);
     const oculto = !ver || animando || !c || +document.getElementById("opRad").value === 0;
-    activo = lado ? 1 : 0;                          // lado a lado: el mapa izquierdo es solo satélite
+    activo = 0;
     if (oculto) { estelas = []; puntos = []; cuadro = null; return; }
     preparar(c);
     if (!(estelas.length || puntos.length || hayCrecio())) return;
     if (quieto.matches) pintarCuadro(performance.now()); else reloj = requestAnimationFrame(seguir);
   }
-  function repintar() { if (P) { const e = P.estado(); pintar(e.cuadros[e.indice], e.lado); } }
+  function repintar() { if (P) { const e = P.estado(); pintar(e.cuadros[e.indice]); } }
   function reproduciendo(si) { if (si !== animando) { animando = si; repintar(); } }
 
   function iniciar(compartido) {
     P = compartido;
-    lienzos.push(crear(P.A.map), crear(P.B.map));
+    lienzos.push(crear(P.A.map));
     const b = document.createElement("button");
     b.id = "btnMovimiento"; b.className = "activo"; b.title = "Hacia dónde se movió la lluvia y cuál creció";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.800h10v1.900H3zM7 11h13v2H7zM3 15.300h8v1.900H3z"/><circle cx="14.500" cy="7.750" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12.500" cy="16.250" r="2"/></svg>Movimiento';
-    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); repintar(); };
+    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); Gustos.guardar("movimiento", ver); repintar(); };
+    if (Gustos.movimiento === false) { ver = false; b.className = ""; }
     document.getElementById("btnMm").before(b);           // la primera de las opciones
     document.getElementById("opRad").addEventListener("change", repintar);
 

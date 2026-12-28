@@ -223,11 +223,10 @@ window.Mejoras = (function () {
     map.on("zoomend", alDibujar);                            // al acercar o alejar, los grupos cambian
     return k;
   }
-  function pintarRayos(c, lado) {
-    capas.forEach((k, i) => {
+  function pintarRayos(c) {
+    capas.forEach(k => {
       k.grupo.clearLayers();
-      // Lado a lado: el mapa izquierdo es solo satélite, los rayos van en el derecho.
-      if (!verRayos || (lado ? i === 0 : i === 1)) return;
+      if (!verRayos) return;
       const z = k.map.getZoom(), poner = (lat, lon, radio, extra, texto) =>
         new Simbolo([lat, lon], Object.assign({ pane: "rayos", renderer: k.renderer, radius: radio }, extra))
           .bindTooltip(texto, Object.assign({ className: "rayo", pane: "fichas" },
@@ -293,10 +292,10 @@ window.Mejoras = (function () {
     if (!c) return;
     el("hora").innerHTML = "<small>" + (c.sinRadar ? "Sin radar" : "Radar " + Cabecera.hora(c.radar_utc)) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
-    pintarRayos(c, e.lado);
+    pintarRayos(c);
     ciudades.forEach(f => f()); Temperatura.pintar();
-    Acumulado.pintar(c, e.lado);
-    Movimiento.pintar(c, e.lado);
+    Acumulado.pintar(c);
+    Movimiento.pintar(c);
     Cabecera.revisar();
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
@@ -319,7 +318,7 @@ window.Mejoras = (function () {
 
   // Lo que se está viendo en el mapa (o la zona completa), en coordenadas Mercator. am: alto del mapa en lo exportado
   function encuadre(am) {
-    const e = P.estado(), map = (e.lado ? P.B : P.A).map, crs = L.CRS.EPSG3857;
+    const e = P.estado(), map = P.A.map, crs = L.CRS.EPSG3857;
     const zona = L.latLngBounds(P.VISTA), v = map.getBounds();
     const a = crs.project(L.latLng(zona.getNorth(), zona.getWest())), b = crs.project(L.latLng(zona.getSouth(), zona.getEast()));
     const a2 = crs.project(v.getNorthWest()), b2 = crs.project(v.getSouthEast());
@@ -893,13 +892,14 @@ window.Mejoras = (function () {
       ? "M8 9H5v12h14V9h-3M12 15V2.500M8 6.500l4-4 4 4" : "M8.300 10.700l7.400-4.400M8.300 13.300l7.400 4.400M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") + '"/></svg>';
     L.DomEvent.disableClickPropagation(el("btnImagen"));     // que no cuente como toque en el mapa
     el("tira").innerHTML = CLASES.map(k => '<span><i style="background:' + k[1] + '"></i>' + k[0] + "</span>").join("");
-    [P.A, P.B].forEach(m => { Mapa.crear(m.map, crearCapaCiudades(m.map)); Lluvia.reemplazar(m.map, m.radar); });
-    capas.push(crearCapaRayos(P.A.map), crearCapaRayos(P.B.map));
+    Mapa.crear(P.A.map, crearCapaCiudades(P.A.map)); Lluvia.reemplazar(P.A.map, P.A.radar);
+    capas.push(crearCapaRayos(P.A.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
     Movimiento.iniciar(P);
     Cabecera.iniciar(P);
     Temperatura.iniciar(P, alDibujar);
-    el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); alDibujar(); };
+    el("btnRayos").onclick = () => { verRayos = !verRayos; el("btnRayos").classList.toggle("activo", verRayos); Gustos.guardar("rayos", verRayos); alDibujar(); };
+    if (Gustos.rayos) { verRayos = true; el("btnRayos").classList.add("activo"); }
     prepararTextos();
     prepararImagen();
     prepararVideo();

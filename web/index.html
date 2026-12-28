@@ -9,6 +9,19 @@
   // lluvia.pe abre el último radar que se eligió en la cabecera. Aquí van solo los ya publicados (ver RADARES en cabecera.js)
   try { const r = localStorage.getItem("radar"); if (location.pathname === "/" && ["ica", "lima"].includes(r)) location.replace("/" + r); } catch (e) { /* Piura */ }
   try { if (localStorage.getItem("tema") === "claro") document.documentElement.dataset.tema = "claro"; } catch (e) { /* oscuro */ }
+  // Lo que cada persona elige queda en su propio navegador. Gustos: siempre (capas, velocidad, color del satélite). Visita: solo al recargar,
+  // o si vuelve antes de VENCE (zoom, barras de Nubes y Lluvia). No va para siempre porque con la lluvia en 0 parecería que no llueve
+  (() => {
+    const VENCE = 30 * 60000;
+    const leer = (k, d) => { try { return JSON.parse(d.getItem(k)) || {}; } catch (e) { return {}; } };
+    const poner = (k, d, v) => { try { d.setItem(k, JSON.stringify(v)); } catch (e) { /* sin permiso: no se recuerda */ } };
+    const al = f => { try { return f(); } catch (e) { return null; } }, siempre = al(() => localStorage), visita = al(() => sessionStorage), v = leer("visita", visita);
+    window.Gustos = Object.assign(leer("gustos", siempre), {
+      guardar(k, x) { const g = leer("gustos", siempre); g[k] = x; poner("gustos", siempre, g); },
+      visita: Date.now() - v.cuando < VENCE ? v : {},
+      guardarVisita: x => poner("visita", visita, Object.assign(x, { cuando: Date.now() }))
+    });
+  })();
 </script>
 <script>
   // Los datos salen directo del almacén (R2), sin pasar por el Worker: así no gastan su límite diario y aprovechan la caché
@@ -108,12 +121,7 @@
   #cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
   #izq { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   #mapas { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
-  #mapas.lado { grid-template-columns: 1fr 1fr; }
   .mapa { position: relative; min-height: 0; background: #0b0f14; color: #e8edf3; }   /* el mapa es oscuro en los dos temas */
-  #mapaB { display: none; }
-  #mapas.lado #mapaB { display: block; }
-  .titulo { position: absolute; z-index: 800; top: 10px; left: 50px; padding: 4px 10px; border-radius: 6px;
-    background: rgba(16,21,28,.88); font-weight: 600; font-size: 13px; pointer-events: none; }
 
   .controles { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 14px;
     background: var(--panel); border-top: 1px solid var(--linea); }
@@ -163,7 +171,6 @@
     #estado { order: 1; } #hora, #estado:empty { display: none; } #estado { flex-basis: 100%; }
     #cuerpo { grid-template-columns: 1fr; grid-template-rows: minmax(55vh, 1fr) auto; }
     #panel { border-left: 0; border-top: 1px solid var(--borde); max-height: 45vh; }
-    #mapas.lado { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
     #cuadro { width: 100%; }
     #app { height: auto; min-height: 100%; }
   }
@@ -189,9 +196,8 @@
       <div id="mapas">
         <div id="cargando" role="status"></div>
         <div id="sinRadar" role="status" hidden></div>
-        <div class="mapa" id="mapaA"><div class="titulo" id="tituloA" hidden>Satélite como lo muestra Senamhi</div>
+        <div class="mapa" id="mapaA">
           <button id="btnImagen" title="Compartir imagen" aria-label="Compartir imagen"></button></div>
-        <div class="mapa" id="mapaB"><div class="titulo">Nubes + lluvia</div></div>
       </div>
 
       <div id="tira"></div>
@@ -224,7 +230,6 @@
           <input type="range" id="opRad" min="0" max="100" value="100" style="width:90px">
         </div>
         <div class="grupo" id="acciones">
-          <button id="btnLado" hidden title="A la izquierda el satélite como lo muestra Senamhi; a la derecha nubes + lluvia">Lado a lado</button>
           <button id="btnRayos" title="Rayos detectados por el satélite GOES-19"></button>
           <button id="btnExportar" title="Crear una imagen de este momento"></button>
           <button id="btnVideo" title="Crear un video o un GIF de las últimas horas para compartir"></button>
@@ -312,22 +317,10 @@
     return { map, sat, radar };
   }
   const A = crearMapa("mapaA");
-  const B = crearMapa("mapaB");
-
-  let sincronizando = false;
-  function enlazar(o, d) {
-    o.map.on("move zoom", function () {
-      if (sincronizando || !lado) return;
-      sincronizando = true;
-      d.map.setView(o.map.getCenter(), o.map.getZoom(), { animate: false });
-      sincronizando = false;
-    });
-  }
-  enlazar(A, B); enlazar(B, A);
 
   // ---------- Estado ----------
   let indice = Math.max(cuadros.length - 1, 0);
-  let modo = "azul", lado = false, timer = null;
+  let modo = "azul", timer = null;
   const el = id => document.getElementById(id);
   const fmt = (iso, zona) => new Date(iso).toLocaleString("es-PE",
     { timeZone: zona, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -340,9 +333,9 @@
     return c.sat;
   }
 
-  function poner(capa, mapa, url, lim, visible) {
+  function poner(capa, mapa, url, lim) {
     const enMapa = mapa.hasLayer(capa);
-    if (!visible || !url) { if (enMapa) mapa.removeLayer(capa); return; }
+    if (!url) { if (enMapa) mapa.removeLayer(capa); return; }
     Paquetes.poner(capa, url);
     capa.setBounds(L.latLngBounds(limites(lim)));
     if (!enMapa) capa.addTo(mapa);
@@ -368,7 +361,7 @@
   // Mientras la lluvia no llega se dice, para que un mapa vacío no parezca cielo despejado
   let sinDatos = 0;                                          // lecturas fallidas seguidas
   function verCarga() {
-    const c = cuadros[indice], capa = lado ? B.radar : A.radar;
+    const c = cuadros[indice], capa = A.radar;
     el("cargando").textContent = sinDatos > 3 ? "No llegan los datos de lluvia. Reintentando…" : "Cargando lluvia…";
     el("cargando").classList.toggle("ver", !c || capa.lista !== c.radar);
   }
@@ -393,12 +386,8 @@
       (c.sat_utc ? " · satélite " + fmt(c.sat_utc, "UTC").split(", ").pop() + " UTC" : "") + "</small>";
     avisar();
 
-    // Vista normal: A = nubes + lluvia.  Lado a lado: A = satélite Senamhi solo, B = nubes + lluvia.
-    poner(A.sat, A.map, urlSat(c, lado ? "senamhi" : modo), c.sat_limites, true);
-    poner(A.radar, A.map, c.radar, c.radar_limites, !lado);
-    poner(B.sat, B.map, urlSat(c, modo), c.sat_limites, lado);
-    poner(B.radar, B.map, c.radar, c.radar_limites, lado);
-    el("tituloA").hidden = !lado;
+    poner(A.sat, A.map, urlSat(c, modo), c.sat_limites);
+    poner(A.radar, A.map, c.radar, c.radar_limites);
 
     el("cuadro").value = indice;
     ponerDato(c);
@@ -409,24 +398,13 @@
 
   function aplicarOpacidad() {
     const s = el("opSat").value / 100, r = el("opRad").value / 100;
-    A.sat.setOpacity(lado ? 1 : s); B.sat.setOpacity(s);
-    A.radar.setOpacity(r); B.radar.setOpacity(r);
+    A.sat.setOpacity(s); A.radar.setOpacity(r);
   }
 
   function aplicarLeyenda() {
     const L_ = LEYENDAS[modo];
     el("barraSat").style.background = L_.fondo;
     el("escalaSat").innerHTML = L_.etiquetas.map(t => "<span>" + t + "</span>").join("");
-  }
-
-  function aplicarModoVista() {
-    el("mapas").classList.toggle("lado", lado);
-    el("btnLado").classList.toggle("activo", lado);
-    setTimeout(function () {
-      A.map.invalidateSize(); B.map.invalidateSize();
-      B.map.setView(A.map.getCenter(), A.map.getZoom(), { animate: false });
-    }, 50);
-    dibujar();
   }
 
   function ir(i) { indice = (i + cuadros.length) % Math.max(cuadros.length, 1); dibujar(); }
@@ -437,6 +415,10 @@
     arrancar();
   }
   let velocidad = 1;
+  function ponerVelocidad(v) {
+    velocidad = v;
+    el("velocidad").querySelectorAll("button").forEach(b => { const si = +b.dataset.vel === v; b.classList.toggle("activo", si); b.setAttribute("aria-pressed", si); });
+  }
   function arrancar() {                                      // si el equipo no alcanza a dibujar un cuadro, lo espera
     clearInterval(timer);
     timer = setInterval(() => {
@@ -453,11 +435,9 @@
   el("velocidad").onclick = ev => {
     const v = +ev.target.dataset.vel;
     if (!v) return;
-    velocidad = v;
-    el("velocidad").querySelectorAll("button").forEach(b => { const si = +b.dataset.vel === v; b.classList.toggle("activo", si); b.setAttribute("aria-pressed", si); });
+    ponerVelocidad(v); Gustos.guardar("velocidad", v);
     if (timer) arrancar();                                   // cambia al momento, sin detener la animación
   };
-  el("btnLado").onclick = () => { lado = !lado; aplicarModoVista(); };
   function ponerModo(m) {
     if (m === modo) return;
     modo = m;
@@ -466,10 +446,16 @@
     aplicarLeyenda();
   }
   // Sin radar, las nubes son lo único que hay: empieza con los colores de Senamhi, que muestran cuáles son las más altas. Con radar, en
-  // azul, para que resalte la lluvia. Si la persona elige uno, se respeta mientras tenga la página abierta
-  let eligio = false;
-  function modoDeEntrada() { if (!eligio && cuadros.length) ponerModo(cuadros[cuadros.length - 1].sinRadar ? "senamhi" : "azul"); }
-  document.querySelectorAll("button.modo").forEach(b => b.onclick = function () { eligio = true; ponerModo(this.dataset.modo); dibujar(); });
+  // azul, para que resalte la lluvia. Lo que la persona elige con radar queda guardado; lo que elige sin radar vale solo esa visita
+  const visita = Gustos.visita;
+  let conRadar = LEYENDAS[Gustos.modo] ? Gustos.modo : "azul", sinRadar = LEYENDAS[visita.sinRadar] ? visita.sinRadar : "senamhi";
+  const faltaRadar = () => !!cuadros.length && !!cuadros[cuadros.length - 1].sinRadar;
+  function modoDeEntrada() { if (cuadros.length) ponerModo(faltaRadar() ? sinRadar : conRadar); }
+  document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
+    const m = this.dataset.modo;
+    if (faltaRadar()) sinRadar = m; else { conRadar = m; Gustos.guardar("modo", m); }
+    ponerModo(m); dibujar();
+  });
   el("opSat").addEventListener("input", aplicarOpacidad);
   el("opRad").addEventListener("input", aplicarOpacidad);
 
@@ -499,7 +485,18 @@
   }
   Mejoras.vigilar(recargar, () => cuadros, n => { sinDatos = n; verCarga(); });
   
-  Mejoras.iniciar({ A, B, VISTA, CIUDADES, urlSat, LEYENDAS, parar, avisar, estado: () => ({ cuadros, indice, modo, lado }) });
+  // ---------- Lo que la persona dejó elegido ----------
+  if ([2, 3].includes(Gustos.velocidad)) ponerVelocidad(Gustos.velocidad);
+  ["opSat", "opRad"].forEach(k => { if (visita[k] >= 0) el(k).value = visita[k]; });
+  if (visita.radar === RADAR.id && visita.acerc > 0) A.map.setView([visita.lat, visita.lon], A.map.getMinZoom() + visita.acerc, { animate: false });
+  function guardarVisita() {                                 // al salir o recargar. En el celular a veces solo avisa que se ocultó
+    const c = A.map.getCenter(), acerc = A.map.getZoom() - A.map.getMinZoom();
+    Gustos.guardarVisita({ radar: RADAR.id, lat: c.lat, lon: c.lng, acerc: acerc > .02 ? acerc : 0, opSat: +el("opSat").value, opRad: +el("opRad").value, sinRadar });
+  }
+  window.addEventListener("pagehide", guardarVisita);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) guardarVisita(); });
+
+  Mejoras.iniciar({ A, VISTA, CIUDADES, urlSat, LEYENDAS, parar, avisar, estado: () => ({ cuadros, indice, modo }) });
 
   aplicarLeyenda();
   dibujar();

@@ -153,7 +153,7 @@ window.Temperatura = (function () {
 
   function pintar() {                                        // el mar; los nombres con su número los pone mejoras.js
     const l = mares(), f = l.map(m => [m.nombre, m.t, m.a, m.dia]).join();
-    [P.A.map, P.B.map].forEach((map, i) => {
+    [P.A.map].forEach((map, i) => {
       if (map.getSize().x < 20 || f === firmas[i]) return;
       firmas[i] = f; grupos[i].clearLayers();
       l.forEach(m => {
@@ -204,14 +204,16 @@ window.Temperatura = (function () {
   function apagar() { if (ver) { ver = false; boton().classList.remove("activo"); cerrar(); } }
   function iniciar(compartido, alCambiar) {
     P = compartido; avisar = alCambiar;
-    [P.A, P.B].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); });
+    [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); });
     const b = document.createElement("button");
     b.id = "btnTemp"; b.title = "Temperatura en las ciudades" + (CONF.mar.length ? " y en el mar" : "") + ", y cuánto se aparta de lo normal";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg>Temperatura';
     b.onclick = () => {
       if (ver) apagar(); else { ver = true; b.classList.add("activo"); Acumulado.apagar(); }
+      Gustos.guardar("capa", ver ? "temp" : "");
       avisar();
     };
+    if (Gustos.capa === "temp") { ver = true; b.className = "activo"; }
     document.getElementById("btnMm").after(b);
     document.addEventListener("pointerdown", e => { puntero = e.pointerType; if (abierta && !e.target.closest(".con-t, .mar-t")) cerrar(); }, true);
 

@@ -236,14 +236,14 @@ window.Acumulado = (function () {
 
   const limitesDe = c => c.radar_limites || { sur: P.VISTA[0][0], oeste: P.VISTA[0][1], norte: P.VISTA[1][0], este: P.VISTA[1][1] };
   let ultimo = null;
-  function pintar(c, lado) {                         // lo llama mejoras.js cada vez que cambia el cuadro o el zoom
-    ultimo = [c, lado];
+  function pintar(c) {                         // lo llama mejoras.js cada vez que cambia el cuadro o el zoom
+    ultimo = c;
     grupos.forEach((g, i) => {
-      const map = [P.A, P.B][i].map, activo = ver && datos && c && map.getSize().x > 20 && !(lado ? i === 0 : i === 1);
+      const map = P.A.map, activo = ver && datos && c && map.getSize().x > 20;
       if (!activo) { if (firmas[i]) { g.clearLayers(); firmas[i] = ""; } return; }
       // Si la imagen de este cuadro todavía se está abriendo, espera: al abrirse se llama otra vez y los números cambian junto con la lluvia
       const z = map.getZoom(), h = horaDe(c), base = z + "|" + datos.hecho + "|";
-      if ([P.A, P.B][i].radar.lista !== c.radar && firmas[i].startsWith(base)) return;
+      if (P.A.radar.lista !== c.radar && firmas[i].startsWith(base)) return;
       const xy = (a, b) => { const p = map.project([a, b], z); return [p.x, p.y]; };
       const rayos = [], ciudades = [];
       medidor.font = "600 11px system-ui, sans-serif";
@@ -277,11 +277,11 @@ window.Acumulado = (function () {
   function fijar(codigo) {
     if (codigo === fija) return;
     fija = codigo;
-    if (ultimo) pintar(...ultimo);
+    if (ultimo) pintar(ultimo);
   }
   // Al terminar de mover el mapa, el cuadro fijo se acomoda para seguir entero, si su estación todavía se ve
   function reubicar(i) {
-    const a = abiertas[i], map = [P.A, P.B][i].map;
+    const a = abiertas[i], map = P.A.map;
     if (a && a[0]._map && map.getBounds().contains(a[0].getLatLng())) ubicar(a[0], map, a[1]);
   }
 
@@ -379,7 +379,7 @@ window.Acumulado = (function () {
   function ponerAlDia() { if (!alDia()) traer(); else if (!ocupado) programar(); }
   function iniciar(compartido, lienzos, alCambiar) {
     P = compartido; renderers = lienzos; avisar = alCambiar;
-    [P.A, P.B].forEach((m, i) => {
+    [P.A].forEach((m, i) => {
       grupos.push(L.layerGroup().addTo(m.map)); firmas.push("");
       m.map.on("click", () => fijar(null)); m.map.on("moveend", () => reubicar(i));      // tocar el mapa, fuera de una estación, lo cierra
     });
@@ -387,7 +387,8 @@ window.Acumulado = (function () {
     b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
     b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
-    b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); avisar(); if (ver) ponerAlDia(); };
+    b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) Temperatura.apagar(); Gustos.guardar("capa", ver ? "mm" : ""); avisar(); if (ver) ponerAlDia(); };
+    if (Gustos.capa === "mm") { ver = true; b.className = "activo"; }
     document.getElementById("btnRayos").before(b);
 
     const l = document.createElement("div");
@@ -398,7 +399,7 @@ window.Acumulado = (function () {
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
 
-    Lluvia.alAbrir(() => { if (ver && datos && ultimo) pintar(...ultimo); });
+    Lluvia.alAbrir(() => { if (ver && datos && ultimo) pintar(ultimo); });
     traer();
     document.addEventListener("visibilitychange", ponerAlDia);
   }
