@@ -5,7 +5,8 @@ window.Paquetes = (function () {
   const donde = new Map();        // imagen -> paquete que la trae
   const listas = new Map();       // imagen -> dirección local (blob)
   const cargas = new Map();       // paquete -> promesa
-  const fallidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
+  // leidos: paquetes que ya se terminaron de leer, bien o mal. Lo que no trajeron se pide suelto: esperarlo dejaría trabado el Play
+  const leidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
   let visto = null, fallas = 0;
 
   // Si un pedido falla se repite a los 3, 6 y 12 segundos, con un poco de azar para que no vuelvan todos juntos
@@ -34,7 +35,7 @@ window.Paquetes = (function () {
     const q = window.PAQUETES || {}, nuevos = antes ? visto.filter(c => !antes.has(c.radar)) : [];
     donde.clear();
     visto.forEach(c => {
-      const h = horaDe(c), poner = (u, t) => { if (q[t] && q[t][h]) donde.set(u, q[t][h]); };
+      const h = horaDe(c), poner = (u, t) => { if (q[t] && q[t][h] && !u.startsWith("data:")) donde.set(u, q[t][h]); };
       poner(c.radar, "azul");
       if (c.sat) ["azul", "gris", "senamhi"].forEach(t => poner(conTipo(c.sat, t), t));
     });
@@ -58,12 +59,13 @@ window.Paquetes = (function () {
         JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))).forEach(([u, ini, largo]) => {
           if (!listas.has(u)) listas.set(u, URL.createObjectURL(new Blob([new Uint8Array(b, 4 + n + ini, largo)], { type: "image/webp" })));
         });
-      } catch (e) { fallidos.add(paq); }
+      } catch (e) { /* sus imágenes se piden sueltas */ }
+      leidos.add(paq);
     })());
     return cargas.get(paq);
   }
 
-  const falta = u => !listas.has(u) && !sueltas.has(u) && donde.has(u) && !fallidos.has(donde.get(u)) ? donde.get(u) : null;
+  const falta = u => !listas.has(u) && !sueltas.has(u) && donde.has(u) && !leidos.has(donde.get(u)) ? donde.get(u) : null;
 
   // Una imagen sin paquete. De DATOS se baja como archivo local: si no, el navegador no dejaría exportar el video ni la imagen
   function suelta(url, usar) {
