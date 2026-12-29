@@ -25,9 +25,12 @@
 #marcas span::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 6px; background: var(--suave); }
 #marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: var(--rayo); }
 
-#acciones button { display: inline-flex; align-items: center; gap: 6px; }
-#acciones .corto { display: none; }
-#btnExportar svg, #btnVideo svg, #btnRayos svg, #btnMovimiento svg { width: 16px; height: 16px; }
+/* Las capas y exportar: el ícono arriba y una palabra corta debajo, igual en PC y en celular. Así ocupan una sola fila */
+#linea { order: -2; }
+#acciones { order: -1; gap: 3px; flex-wrap: nowrap; }
+#acciones button { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 44px; padding: 6px 6px 5px; font-size: 11px; line-height: 1.15; white-space: nowrap; }
+#acciones .largo { display: none; }
+#acciones button svg { width: 18px; height: 18px; }
 #btnImagen:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 
@@ -40,7 +43,7 @@
 .leaflet-tooltip.rayo b { font-size: 15px; }
 
 /* Temperatura en el mapa (temperatura.js): nombre, número y pastilla, uno debajo del otro */
-#btnTemp svg, #btnRios svg, #btnViento svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+#btnTemp svg, #btnRios svg, #btnViento svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .con-t { font-size: 11px; line-height: 14px; font-weight: 600; white-space: nowrap; pointer-events: auto; cursor: pointer; }
 .con-t b { display: block; font-size: 17px; line-height: 17px; font-weight: 700; }
 .con-t i, .ley-t i { display: table; margin-top: 1px; padding: 0 5px; border-radius: 8px; font: 700 12px/15px system-ui, sans-serif; text-shadow: none; }
@@ -64,7 +67,7 @@
 .ficha-t small { display: block; color: #a9b5c2; font-size: 10.5px; }
 
 /* Viento (vientos.js): a qué altura, sobre el mapa. También sirve de leyenda en una captura */
-#viento { position: absolute; z-index: 800; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border: 1px solid #3a4550;
+#viento { position: absolute; z-index: 860; will-change: transform; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border: 1px solid #3a4550;
   border-radius: 9px; background: rgba(16,21,28,.86); color: #e8edf3; font: 600 12px/1 system-ui, sans-serif; }
 #viento[hidden], #viento button[hidden] { display: none; }
 #viento .que { position: absolute; left: 0; bottom: calc(100% + 6px); width: max-content; max-width: min(300px, 80vw); padding: 7px 10px; border: 1px solid #3a4550; border-radius: 9px;
@@ -141,22 +144,38 @@
 #btnImagen svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #tira { display: none; }
 
+/* En PC, dos filas: la línea de tiempo, con la hora en un solo renglón, y todas las opciones juntas. Lo que se ahorra es para el mapa */
+@media (min-width: 901px) {
+  #app .controles { gap: 6px 16px; padding: 7px 14px 5px; }
+  #linea { align-items: flex-start; }
+  #linea button { width: 36px; height: 36px; margin-top: 3px; }
+  #linea #btnPlay { width: 42px; height: 42px; margin-top: 0; }
+  #linea #velocidad button { margin: 0; }
+  #velocidad { width: 130px; }
+  #pista { padding-top: 27px; }
+  #burbuja { padding: 2px 11px 3px; }
+  #burbuja b, #burbuja small { display: inline; }
+  #burbuja b { margin-right: 7px; font-size: 16px; }
+  #marcas { height: 21px; }
+  #tonos button { padding: 5px 9px; font-size: 13px; }
+}
+@media (min-width: 1251px) {                       /* Nubes sobre Lluvia: así entra todo en una sola fila */
+  #barras { display: grid; grid-template-columns: auto auto; gap: 4px 8px; }
+  #barras input { height: 18px; margin: 0; }
+}
+
 @media (max-width: 900px) {
   #tira { display: flex; justify-content: space-between; padding: 7px 12px; background: var(--panel); font-size: min(12px, 2.9vw); white-space: nowrap; }
   #tira span { display: flex; align-items: center; gap: 4px; }
   #tira i { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px #0005; }
   /* Las opciones van en filas que se deslizan */
   #app .controles { gap: 10px; padding: 8px 14px 10px; }
-  #linea { order: -2; }
-  #acciones { order: -1; }
   #tonos { flex: 0 0 calc(100% + 28px); margin: 0 -14px; padding: 2px 14px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #tonos::-webkit-scrollbar { display: none; }
   #tonos button, #tonos label { flex: none; white-space: nowrap; }
   #tonos button { padding: 6px 10px; }
-  /* Las capas y exportar: el ícono arriba y una palabra corta debajo. Así se ven todas de una vez, sin deslizar */
-  #acciones { flex: 0 0 calc(100% + 16px); margin: 0 -8px; gap: 3px; flex-wrap: nowrap; }
-  #acciones button { flex: 1 1 auto; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 1px 5px; font-size: min(11px, 2.85vw); line-height: 1.15; white-space: nowrap; }
-  #acciones button svg { width: 18px; height: 18px; }
+  #acciones { flex: 0 0 calc(100% + 16px); margin: 0 -8px; }      /* todas a la vista, sin deslizar */
+  #acciones button { flex: 1 1 auto; min-width: 0; padding: 6px 1px 5px; font-size: min(11px, 2.85vw); }
   #viento { bottom: 21px; }                         /* encima del crédito del mapa */
   #acciones .corto { display: inline; } #acciones .largo { display: none; }
   /* En el celular el mapa va cuadrado y a todo el ancho: así entra la zona completa */

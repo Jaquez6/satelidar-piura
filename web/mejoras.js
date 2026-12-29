@@ -910,7 +910,7 @@ window.Mejoras = (function () {
     Mapa.crear(P.A.map, crearCapaCiudades(P.A.map)); Lluvia.reemplazar(P.A.map, P.A.radar);
     capas.push(crearCapaRayos(P.A.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
-    Movimiento.iniciar(P); Vientos.iniciar(P, alDibujar);
+    Movimiento.iniciar(P); Vientos.iniciar(P);
     Cabecera.iniciar(P);
     Temperatura.iniciar(P, alDibujar);
     Rios.iniciar(P, alDibujar);

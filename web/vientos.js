@@ -13,7 +13,7 @@ window.Vientos = (function () {
   };
   const CELDA = 24, PAUSA = 45, SOMBRA = .4;       // cada cuántos px se calcula el viento; ms entre dibujos; cuánto se oscurecen las nubes
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let P = null, avisar = null, capa = null, ultima = "medios", datos = null, pedido = 0, ocupado = false, reloj = 0;
+  let P = null, capa = null, ultima = "medios", datos = null, pedido = 0, ocupado = false, reloj = 0;
   let lienzo = null, ctx = null, caja = null, campo = null, puntos = [], vista = null, cuadro = null, espera = 0, turno = 0, antes = 0, velo = null;
 
   const encendido = () => !!capa, boton = () => document.getElementById("btnViento");
@@ -78,31 +78,35 @@ window.Vientos = (function () {
   }
 
   // ---------------------------------------------------------------- En la página
-  function paso(dt, W, H) {
+  function paso(dt) {
+    const [W, H] = vista.tam;
     avanzar(puntos, campo, W, H, dt);
     ctx.clearRect(0, 0, W, H); dibujar(ctx, puntos, 1, 0, 0);
   }
   function acomodar() {                              // el lienzo sobre lo que se ve. Al arrastrar, los trazos se corren con el mapa
-    const map = P.A.map, z = map.getSize(), d = Math.min(2, window.devicePixelRatio || 1), W = z.x, H = z.y, hora = horaDe(cuadro);
-    const clave = [W, H, map.getZoom(), capa, hora, datos.hecho].join(), origen = map.containerPointToLayerPoint([0, 0]);
-    const firma = clave + origen;
+    // Solo la parte de la zona del radar que se ve: en PC el mapa tiene franjas vacías a los lados, y ahí va la elección de altura
+    const map = P.A.map, z = map.getSize(), d = Math.min(2, window.devicePixelRatio || 1), [[zs, zo], [zn, ze]] = RADAR.vista;
+    const a = map.latLngToContainerPoint([zn, zo]), b = map.latLngToContainerPoint([zs, ze]), x0 = Math.max(0, Math.floor(a.x)), y0 = Math.max(0, Math.floor(a.y));
+    const W = Math.max(1, Math.min(z.x, Math.ceil(b.x)) - x0), H = Math.max(1, Math.min(z.y, Math.ceil(b.y)) - y0), hora = horaDe(cuadro);
+    const clave = [W, H, map.getZoom(), hora, datos.hecho].join(), origen = map.containerPointToLayerPoint([x0, y0]);
+    const firma = clave + origen + capa;
     if (vista && vista.firma === firma) return;
     const corrido = vista && vista.clave === clave ? vista.origen.subtract(origen) : null;
     if (lienzo.width !== Math.round(W * d) || lienzo.height !== Math.round(H * d)) { lienzo.width = Math.round(W * d); lienzo.height = Math.round(H * d); lienzo.style.width = W + "px"; lienzo.style.height = H + "px"; }
     L.DomUtil.setPosition(lienzo, origen);
-    campo = preparar(hora, W, H, (x, y) => { const q = map.containerPointToLatLng([x, y]); return [q.lat, q.lng]; });
+    campo = preparar(hora, W, H, (x, y) => { const q = map.containerPointToLatLng([x + x0, y + y0]); return [q.lat, q.lng]; });
     ctx.setTransform(d, 0, 0, d, 0, 0);
-    const lugar = [W, H, map.getZoom(), capa].join() + origen;
+    const lugar = [W, H, map.getZoom()].join() + origen;
     if (corrido) puntos.forEach(p => { p.x += corrido.x; p.y += corrido.y; });
-    // Si solo cambió la hora, los trazos siguen donde estaban y toman el viento nuevo: no parpadean al reproducir
+    // Si solo cambió la hora o la altura, los trazos siguen donde estaban y toman el viento nuevo: no parpadean al reproducir
     else if (!vista || vista.lugar !== lugar) puntos = Array.from({ length: cuantos(W, H) }, () => nacer(W, H, true));
-    paso(0, W, H);
-    vista = { firma, clave, origen, lugar };
+    vista = { firma, clave, origen, lugar, tam: [W, H] };
+    paso(0);
   }
   function limpiar() { clearTimeout(espera); cancelAnimationFrame(turno); if (vista) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, lienzo.width, lienzo.height); vista = null; puntos = []; } }
   function seguir(ahora) {                           // como movimiento.js: espera con setTimeout, no pide dibujo en cada refresco de pantalla
-    const map = P.A.map, z = map.getSize(), r = lienzo.parentNode && map.getContainer().getBoundingClientRect(), fuera = !r || r.bottom < 0 || r.top > window.innerHeight;
-    if (!fuera && !map._animatingZoom) paso(Math.min(.1, (ahora - antes) / 1000), z.x, z.y);
+    const map = P.A.map, r = lienzo.parentNode && map.getContainer().getBoundingClientRect(), fuera = !r || r.bottom < 0 || r.top > window.innerHeight;
+    if (!fuera && !map._animatingZoom) paso(Math.min(.1, (ahora - antes) / 1000));
     antes = ahora;
     espera = setTimeout(() => { turno = requestAnimationFrame(seguir); }, fuera ? 400 : PAUSA - 8);
   }
@@ -111,7 +115,7 @@ window.Vientos = (function () {
     cuadro = c;
     ponerCaja();
     clearTimeout(espera); cancelAnimationFrame(turno);
-    velo.style.display = visible() ? "" : "none";
+    velo.style.opacity = visible() ? 1 : 0;
     if (!visible() || P.A.map.getSize().x < 20) { limpiar(); return; }
     acomodar();
     if (!quieto.matches) { antes = performance.now(); espera = setTimeout(() => { turno = requestAnimationFrame(seguir); }, PAUSA - 8); }
@@ -145,11 +149,11 @@ window.Vientos = (function () {
     caja.hidden = !encendido();
     if (caja.hidden) return;
     const falta = !!datos && horaDe(cuadro) < 0;
-    caja.querySelector("span").textContent = !datos ? "Cargando viento…" : falta ? "Viento no disponible" : "Viento a";
-    caja.querySelectorAll("button").forEach(b => { const si = b.dataset.v === capa; b.hidden = !datos || falta; b.setAttribute("aria-pressed", si); b.style.color = si ? "" : "rgb(" + CAPAS[b.dataset.v].color + ")"; b.style.background = si ? "rgb(" + CAPAS[b.dataset.v].color + ")" : ""; });
+    caja.querySelector("span").textContent = falta ? "Viento no disponible" : demora && !datos ? "Cargando viento…" : "Viento a";
+    caja.querySelectorAll("button").forEach(b => { const si = b.dataset.v === capa; b.hidden = falta; b.setAttribute("aria-pressed", si); b.style.color = si ? "" : "rgb(" + CAPAS[b.dataset.v].color + ")"; b.style.background = si ? "rgb(" + CAPAS[b.dataset.v].color + ")" : ""; });
   }
   // Qué hace cada viento: al pasar el mouse o llegar con el teclado, mientras se está ahí; al tocar o encender, unos segundos
-  let oculta = 0;
+  let oculta = 0, demora = false;                    // demora: el archivo tarda más de lo normal
   function explicar(k, ms) {
     const q = caja.querySelector(".que"); clearTimeout(oculta);
     q.hidden = !k;
@@ -161,10 +165,11 @@ window.Vientos = (function () {
   async function traer() {
     if (ocupado || !encendido() || document.hidden) return;
     ocupado = true;
+    if (!datos) setTimeout(() => { demora = true; ponerCaja(); }, 1500);
     try {
       const r = await Paquetes.bajar(CARPETA + "vientos.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
-      datos = await r.json(); pedido = Date.now(); avisar(); programar();
+      datos = await r.json(); pedido = Date.now(); if (cuadro) pintar(cuadro); programar();
     } catch (e) { console.warn("Sin vientos por ahora:", e); clearTimeout(reloj); reloj = setTimeout(traer, 20000); }
     ocupado = false;
   }
@@ -174,15 +179,15 @@ window.Vientos = (function () {
     boton().classList.toggle("activo", !!c); Gustos.guardar("viento", c || "");
     Movimiento.callar(!!c);                          // y vuelve como estaba al apagar el viento
     if (c) alDia();
-    avisar();
+    if (cuadro) pintar(cuadro);                      // solo el viento: redibujar todo el mapa lo haría parpadear
   }
   function apagar() { if (encendido()) poner(null); }
-  function iniciar(compartido, alCambiar) {
+  function iniciar(compartido) {
     if (!HAY) return;
-    P = compartido; avisar = alCambiar;
+    P = compartido;
     const map = P.A.map, panel = map.createPane("vientos");
     panel.style.zIndex = 640; panel.style.pointerEvents = "none";
-    velo = map.createPane("velo"); velo.style.zIndex = 351; velo.style.pointerEvents = "none"; velo.style.display = "none";      // sobre las nubes, bajo la lluvia
+    velo = map.createPane("velo"); velo.style.zIndex = 351; velo.style.cssText += ";pointer-events:none;opacity:0;transition:opacity .35s";      // sobre las nubes, bajo la lluvia
     L.rectangle(RADAR.vista, { pane: "velo", renderer: L.svg({ pane: "velo", padding: 1 }), stroke: false, fillColor: "#0b0f14", fillOpacity: SOMBRA, interactive: false }).addTo(map);
     lienzo = L.DomUtil.create("canvas", "leaflet-zoom-hide", panel); ctx = lienzo.getContext("2d");
     map.on("moveend resize", () => { if (cuadro && encendido()) pintar(cuadro); });
@@ -197,8 +202,7 @@ window.Vientos = (function () {
       q.addEventListener("focus", () => { if (q.matches(":focus-visible")) explicar(q.dataset.v); });
       q.addEventListener("blur", () => explicar());
     });
-    L.DomEvent.disableClickPropagation(caja); L.DomEvent.disableScrollPropagation(caja);
-    map.getContainer().appendChild(caja);
+    document.getElementById("mapas").appendChild(caja);      // fuera del mapa, para que nada de lo que ahí se dibuja lo toque
 
     const b = document.createElement("button");
     b.id = "btnViento"; b.title = "Hacia dónde va el viento a 4 o 10 km de altura, según el modelo europeo";
