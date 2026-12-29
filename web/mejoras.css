@@ -35,6 +35,7 @@
 #btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 
 #aviso { padding: 5px 14px 7px; background: var(--panel); color: var(--suave); font-size: 11px; line-height: 1.4; }
+#aviso a { color: inherit; }
 #aviso button { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; font-size: inherit; }
 
 .leaflet-tooltip.rayo { background: #10161d; color: #ebeff3; border: 1px solid #ffe45c; border-radius: 8px;

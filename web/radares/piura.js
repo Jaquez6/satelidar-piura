@@ -7,6 +7,7 @@ window.RADAR = {
   id: "piura", nombre: "Piura", mapa: "mapa/", malla: 241, lado: 964,      // malla del movimiento: el lado de la imagen del radar entre 4
   vista: [[-7.4152, -82.9373], [-2.9190, -78.4411]],
   lat: -5.1671, lon: -80.6892, km: 250, gradoLon: 250 / 482 * 214.4, gradoLat: 250 / 482 * 214.4,      // km por grado en la imagen de Senamhi
+  alMar: .38,                                       // al exportar la zona completa, cuánto se corre el mapa hacia el este (0 = centrado)
   kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
   retraso: 20,                                      // minutos sin cuadro nuevo para avisarlo; lo normal es entre 5 y 11

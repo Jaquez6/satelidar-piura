@@ -303,12 +303,12 @@ window.Mejoras = (function () {
 
   // ================================================================ Exportar imagen, video y GIF
   // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
-  // muestra sin recortar. Lo que no ocupan la cabecera ni el pie es para el mapa.
-  const LADO = 600, ALTO = 750, ARRIBA = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 38;      // TIEMPO: la línea de tiempo del video
-  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (Vientos.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  // muestra sin recortar. El mapa es lo principal: la cabecera y el pie ocupan lo mínimo.
+  const LADO = 600, ALTO = 750, ARRIBA = 42, PIE = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 40;      // TIEMPO: la línea de tiempo del video
+  const altoMapa = conTiempo => ALTO - ARRIBA - PIE - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (Vientos.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
   const LETRA = 13 / 11;                                     // los nombres de ciudades, respecto de los de la página
-  const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
-  const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
+  const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 30, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
+  const BASE_MARCA = (ARRIBA - ALTO_MARCA) / 2 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
   let marca = null;
   const CLASES = Lluvia.CLASES.map(k => [k.nombre, Lluvia.css(k)]);
   const imagen = url => new Promise(ok => {
@@ -323,8 +323,10 @@ window.Mejoras = (function () {
     const a = crs.project(L.latLng(zona.getNorth(), zona.getWest())), b = crs.project(L.latLng(zona.getSouth(), zona.getEast()));
     const a2 = crs.project(v.getNorthWest()), b2 = crs.project(v.getSouthEast());
     const f = am / LADO, total = Math.min(b.x - a.x, (a.y - b.y) / f);
-    const lado = Math.min(total, b2.x - a2.x, (a2.y - b2.y) / f), medio = lado * f / 2;    // el ancho del recuadro que entra en lo que se ve
-    const cx = Math.min(b.x - lado / 2, Math.max(a.x + lado / 2, (a2.x + b2.x) / 2));
+    const lado = Math.min(total, b2.x - a2.x, (a2.y - b2.y) / f * 1.1), medio = lado * f / 2;    // el ancho del recuadro que entra en lo que se ve
+    // La zona es cuadrada y el recuadro no: con la zona completa sobran los lados, y se recorta del lado del mar (alMar)
+    const corre = total - lado < 1 ? (b.x - a.x - lado) * (RADAR.alMar || 0) : 0;
+    const cx = Math.min(b.x - lado / 2, Math.max(a.x + lado / 2, (a2.x + b2.x) / 2 + corre));
     const cy = Math.min(a.y - medio, Math.max(b.y + medio, (a2.y + b2.y) / 2));
     const x0 = cx - lado / 2, y0 = cy + medio, k = LADO / lado;
     const pos = (lat, lon) => { const p = crs.project(L.latLng(lat, lon)); return [(p.x - x0) * k, ARRIBA + (y0 - p.y) * k]; };
@@ -438,9 +440,9 @@ window.Mejoras = (function () {
     ctx.font = "15px system-ui, sans-serif"; const al = ctx.measureText("· " + (pos.estacion ? pos.lugar[0] + " · 00.0 °C" : pos.zona)).width;
     ctx.font = "700 27px system-ui, sans-serif"; const ah = ctx.measureText("12:00 p. m.").width;      // ancho fijo: que nada se corra en el video
     const junto = pos.junto = pos.junto === undefined ? x + al + 12 + af + 10 + ah <= W - 16 : pos.junto;
-    ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.fillText(reloj, W - 16, junto ? 26 : 19);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.fillText(reloj, W - 16, junto ? 22 : 15);
     ctx.fillStyle = "#9ba5af"; ctx.font = "13px system-ui, sans-serif";
-    ctx.fillText(fecha, junto ? W - 16 - (tramo ? ah : anchoHora(ctx, reloj)) - 10 : W - 16, junto ? 28 : 40);
+    ctx.fillText(fecha, junto ? W - 16 - (tramo ? ah : anchoHora(ctx, reloj)) - 10 : W - 16, junto ? 24 : 34);
     ctx.textAlign = "left"; ctx.fillStyle = "#c3ccd5"; ctx.font = "15px system-ui, sans-serif"; ctx.textBaseline = "alphabetic";
     ctx.fillText(lugar, x, BASE_MARCA, W - 16 - ah - (junto ? af + 22 : 12) - x);
     ctx.textBaseline = "middle";
@@ -452,7 +454,7 @@ window.Mejoras = (function () {
 
   // De dónde a dónde va el video o GIF y en qué momento está
   function lineaDeTiempo(ctx, ahora, tramo, y) {
-    const W = LADO, lx = 16, lw = W - 32, ly = y + 17, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
+    const W = LADO, lx = 16, lw = W - 32, ly = y + 14, [ini, fin] = tramo, en = f => lx + lw * (fin > ini ? (f - ini) / (fin - ini) : 1);
     const barra = (hasta, color) => { ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(Math.max(lx + .1, hasta), ly); ctx.stroke(); };
     ctx.textBaseline = "middle";
     barra(lx + lw, "#2c353f"); barra(en(ahora), "#dde0e4");
@@ -471,19 +473,19 @@ window.Mejoras = (function () {
 
   // De quién es lo que se ve, según lo que esté encendido
   function deSenamhi(radar, estaciones) {
-    if (/IGP/.test(RADAR.fuentes)) return radar || estaciones ? (radar ? "Radar del IGP" + (estaciones ? " y estaciones" : "") : "Estaciones") + ", vía Senamhi" : "";
-    return radar || estaciones ? (radar ? "Radar" + (estaciones ? " y estaciones" : "") : "Estaciones") + ": Senamhi" : "";
+    if (/IGP/.test(RADAR.fuentes)) return radar || estaciones ? (radar ? "radar del IGP" + (estaciones ? " y estaciones" : "") : "estaciones") + ", vía Senamhi" : "";
+    return radar || estaciones ? "Senamhi (" + (radar ? "radar" + (estaciones ? " y estaciones" : "") : "estaciones") + ")" : "";
   }
 
   // La escala de colores de las nubes, la misma del panel. Sin radar reemplaza a la de lluvia: con los colores de Senamhi, un rojo o un
   // verde de las nubes se leería como lluvia
   function escalaNubes(ctx, x, y, modo) {
-    const { fondo, etiquetas } = P.LEYENDAS[modo], W = 170, g = l => { ctx.fillStyle = "#ebeff3"; ctx.fillText(l, x, y + 24); x += ctx.measureText(l).width + 8; };
+    const { fondo, etiquetas } = P.LEYENDAS[modo], W = 170, g = l => { ctx.fillStyle = "#ebeff3"; ctx.fillText(l, x, y + 16); x += ctx.measureText(l).width + 8; };
     const puntos = [...fondo.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?: (\d+)%)?/g)];
     g("Nubes"); x += 4; g(etiquetas[0]);
     const d = ctx.createLinearGradient(x, 0, x + W, 0);
     puntos.forEach((p, i) => d.addColorStop(p[2] ? p[2] / 100 : i ? 1 : 0, "#" + p[1]));
-    ctx.fillStyle = d; ctx.fillRect(x, y + 17, W, 12); x += W + 8;
+    ctx.fillStyle = d; ctx.fillRect(x, y + 9, W, 12); x += W + 8;
     g(etiquetas[etiquetas.length - 1]);
     return x + 6;
   }
@@ -495,26 +497,27 @@ window.Mejoras = (function () {
     let x = 16;
     if (!pos.conRadar) x = escalaNubes(ctx, x, y, modo);
     else CLASES.forEach(k => {
-      ctx.fillStyle = k[1]; ctx.fillRect(x, y + 17, 16, 12);
-      ctx.fillStyle = "#ebeff3"; ctx.fillText(k[0], x + 21, y + 24); x += 21 + ctx.measureText(k[0]).width + 14;
+      ctx.fillStyle = k[1]; ctx.fillRect(x, y + 9, 16, 12);
+      ctx.fillStyle = "#ebeff3"; ctx.fillText(k[0], x + 21, y + 16); x += 21 + ctx.measureText(k[0]).width + 14;
     });
-    if (verRayos) { trazarRayo(ctx, x + 6, y + 23, 8); ctx.fillStyle = "#ebeff3"; ctx.fillText("Rayos", x + 17, y + 24); x += 17 + ctx.measureText("Rayos").width + 14; }
+    if (verRayos) { trazarRayo(ctx, x + 6, y + 15, 8); ctx.fillStyle = "#ebeff3"; ctx.fillText("Rayos", x + 17, y + 16); x += 17 + ctx.measureText("Rayos").width + 14; }
     if (pos.tapado) {                                            // si no entra el nombre completo, va el corto
       const t = x + 21 + ctx.measureText("Radar tapado").width <= LADO - 8 ? "Radar tapado" : "Tapado";
-      ctx.save(); ctx.translate(x, y + 17); ctx.beginPath(); ctx.rect(0, 0, 16, 12); ctx.clip(); Mapa.muestraSombra(ctx, 16, 12); ctx.restore();
-      ctx.fillStyle = "#ebeff3"; ctx.fillText(t, x + 21, y + 24);
+      ctx.save(); ctx.translate(x, y + 9); ctx.beginPath(); ctx.rect(0, 0, 16, 12); ctx.clip(); Mapa.muestraSombra(ctx, 16, 12); ctx.restore();
+      ctx.fillStyle = "#ebeff3"; ctx.fillText(t, x + 21, y + 16);
     }
     ctx.fillStyle = "#9ba5af"; ctx.font = "12px system-ui, sans-serif";
     if (mm) {
       const l = [mm.horas && (mm.relojes ? "mm medidos hasta esa hora" : "mm medidos hasta: " + mm.horas), conOficial && mm.oficial && "✓ total oficial del día (7 a. m. a 7 a. m.)"].filter(Boolean);
-      if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 49.5, 5);
-      ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
+      if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 35.5, 5);
+      ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 36); y += 17;
     }
-    if (temp) { ctx.fillText(temp, 16, y + 50); y += 17; }
-    if (viento) { ctx.fillText(viento, 16, y + 50); y += 17; }
-    ctx.fillText([deSenamhi(pos.conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
+    if (temp) { ctx.fillText(temp, 16, y + 36); y += 17; }
+    if (viento) { ctx.fillText(viento, 16, y + 36); y += 17; }
+    const fuentes = [deSenamhi(pos.conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "NOAA (satélite)"].filter(Boolean);
+    ctx.fillStyle = "#c3ccd5"; if (fuentes.length) ctx.fillText("Fuente: " + fuentes.join(" · "), 16, y + 36);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
-    ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
+    ctx.textAlign = "right"; ctx.fillText("© OpenMapTiles © openstreetmap.org", LADO - 16, y + 36.5); ctx.textAlign = "left";
   }
 
   // Los cuadros de las últimas horas, listos para dibujarse uno por uno (los usan el video y el GIF)
@@ -823,7 +826,7 @@ window.Mejoras = (function () {
 
     const pie = document.createElement("div");
     pie.id = "aviso";
-    pie.innerHTML = "No es un aviso oficial · Datos: NOAA GOES-19, " + RADAR.fuentes + " · <button>Sobre los datos</button> · <button>Contacto</button>";
+    pie.innerHTML = 'Avisos oficiales: <a href="https://www.senamhi.gob.pe" target="_blank" rel="noopener">Senamhi</a> · Datos: NOAA GOES-19, ' + RADAR.fuentes + " · <button>Sobre los datos</button> · <button>Contacto</button>";
     document.querySelector(".controles").after(pie);
     const d = ventana("<h2>Sobre los datos</h2>" +
       "<p>Esta página es un proyecto personal e informativo. No pertenece a Senamhi ni a NOAA, y ninguna de las dos la respalda.</p>" +
