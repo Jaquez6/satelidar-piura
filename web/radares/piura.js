@@ -60,6 +60,7 @@ window.RADAR = {
     ["Pomahuaca",-5.9290,-79.2260],["Chota",-6.5500,-78.6500],["Bambamarca",-6.6830,-78.5330]
   ],
   rios: true,                                       // botón "Ríos": caudal y nivel (rios.js y worker/rios.js)
+  vientos: true,                                   // ver vientos.js y vientos.py
   temperatura: {
     // Lo normal de cada mes, de enero a diciembre: temperatura máxima y mínima promedio 1991-2020 (Senamhi, normales climatológicas:
     // https://repositorio.senamhi.gob.pe). c: la estación automática del mismo sitio, que es la que se compara. null: sin dato, no se compara

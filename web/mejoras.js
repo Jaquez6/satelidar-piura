@@ -295,7 +295,7 @@ window.Mejoras = (function () {
     pintarRayos(c);
     ciudades.forEach(f => f()); Temperatura.pintar();
     Acumulado.pintar(c); Rios.pintar(c);
-    Movimiento.pintar(c);
+    Movimiento.pintar(c); Vientos.pintar(c);
     Cabecera.revisar();
     const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
@@ -305,7 +305,7 @@ window.Mejoras = (function () {
   // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
   // muestra sin recortar. Lo que no ocupan la cabecera ni el pie es para el mapa.
   const LADO = 600, ALTO = 750, ARRIBA = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 38;      // TIEMPO: la línea de tiempo del video
-  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const altoMapa = conTiempo => ALTO - ARRIBA - 80 - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (Vientos.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
   const LETRA = 13 / 11;                                     // los nombres de ciudades, respecto de los de la página
   const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 32, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
   const BASE_MARCA = 9 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
@@ -381,6 +381,18 @@ window.Mejoras = (function () {
     return pos.lugar[0] + (t === null ? "" : " · " + t.toFixed(1) + " °C");
   }
 
+  // Lo que se lee sobre el mapa: mm, rayos y ríos. Devuelve lo que el pie dice de los mm
+  function numerar(ctx, c, lluvia, pos) {
+    ctx.textBaseline = "middle";
+    const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : [], lluvia);
+    if (verRayos) {
+      if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
+      else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
+    }
+    Rios.dibujar(ctx, pos, c, ARRIBA, LADO, LETRA);
+    return mm;
+  }
+
   // tramo = [inicio, fin] del video o GIF, o null si es una imagen de un solo momento
   function componer(ctx, c, sat, lluvia, pos, e, tramo) {
     const W = LADO, H = ALTO, bajo = ARRIBA + pos.am;
@@ -410,14 +422,10 @@ window.Mejoras = (function () {
       lineas(window.LIMITES.pais, "rgba(11,15,20,.7)", 4); lineas(window.LIMITES.pais, "#fff", 1.6);
     }
     if (pos.estelas) Movimiento.dibujarEnImagen(ctx, pos.estelas, pos.acerc);
+    if (pos.viento) pos.viento.dibujar(ctx, c, 0);
     if (!tramo) nombrar(ctx, pos, c);                           // en el video van al final, encima de las estelas
     ctx.textBaseline = "middle";
-    const mm = Acumulado.enGif(ctx, pos, c, verRayos && pos.acerc < SEPARAR ? agrupar(c, pos).map(g => g.p) : [], lluvia);
-    if (verRayos) {
-      if (pos.acerc >= SEPARAR) rayosDe(c).forEach(d => { const p = pos(d[1], d[2]); trazarRayo(ctx, p[0], p[1], tamano(d[3])); });
-      else agrupar(c, pos).forEach(g => trazarGrupo(ctx, g.p[0], g.p[1], g.n));
-    }
-    Rios.dibujar(ctx, pos, c, ARRIBA, LADO, LETRA);
+    const mm = numerar(ctx, c, lluvia, pos);
     if (!tramo) [Acumulado, Temperatura, Rios].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));      // en el video va al final, encima de los nombres
     ctx.restore();
 
@@ -438,7 +446,7 @@ window.Mejoras = (function () {
     ctx.textBaseline = "middle";
 
     if (tramo) lineaDeTiempo(ctx, Date.parse(c.radar_utc), tramo, bajo);
-    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c) || Rios.nota(c), e.modo);
+    pie(ctx, bajo + (tramo ? TIEMPO : 0), mm, !tramo, pos, Temperatura.nota(c) || Rios.nota(c), e.modo, Vientos.nota(c));
   }
   function anchoHora(ctx, t) { const f = ctx.font; ctx.font = "700 27px system-ui, sans-serif"; const w = ctx.measureText(t).width; ctx.font = f; return w; }
 
@@ -482,7 +490,7 @@ window.Mejoras = (function () {
 
   // Leyenda y fuentes, con el menor texto posible: las estelas y los puntos se entienden mirando el mapa. De los mm sí se dice
   // hasta qué hora están medidos: en una foto suelta nadie puede tocar el número. El ✓ se explica solo en la imagen, si hay alguno
-  function pie(ctx, y, mm, conOficial, pos, temp, modo) {
+  function pie(ctx, y, mm, conOficial, pos, temp, modo, viento) {
     ctx.textAlign = "left"; ctx.font = "13px system-ui, sans-serif";
     let x = 16;
     if (!pos.conRadar) x = escalaNubes(ctx, x, y, modo);
@@ -503,6 +511,7 @@ window.Mejoras = (function () {
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 50); y += 17;
     }
     if (temp) { ctx.fillText(temp, 16, y + 50); y += 17; }
+    if (viento) { ctx.fillText(viento, 16, y + 50); y += 17; }
     ctx.fillText([deSenamhi(pos.conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "Satélite: NOAA GOES-19", "no es un aviso oficial"].filter(Boolean).join(" · "), 16, y + 50);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.fillText("© OpenMapTiles © openstreetmap.org", 16, y + 66);
@@ -515,7 +524,7 @@ window.Mejoras = (function () {
     const fin = Date.parse(e.cuadros[e.indice].radar_utc);
     const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const am = altoMapa(true), caja = [0, ARRIBA, LADO, ARRIBA + am], conEstelas = Movimiento.paraVideo(lista, encuadre(am), caja);
+    const am = altoMapa(true), caja = [0, ARRIBA, LADO, ARRIBA + am], deQuien = Vientos.visible() ? Vientos : Movimiento, conEstelas = deQuien.paraVideo(lista, encuadre(am), caja);
     const alto = ALTO, hoja = () => {
       const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
       l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
@@ -530,13 +539,17 @@ window.Mejoras = (function () {
       escrito = f; nombres.clearRect(0, 0, LADO, alto); nombrar(nombres, pos, c);
     };
     let estelas = conEstelas;
-    const reiniciar = () => { estelas = Movimiento.paraVideo(lista, pos, caja); };
+    const reiniciar = () => { estelas = deQuien.paraVideo(lista, pos, caja); };
     let antes = hoja(), ahora = hoja(), iAntes = 0, iAhora = 0;
+    // El viento cubre todo el mapa: los números se vuelven a poner encima, para que no los raye
+    let numAntes = null, numAhora = null;
+    if (deQuien === Vientos) { numAntes = hoja(); numAhora = hoja(); }
     const pintar = async i => {                              // compone el cuadro i; el anterior queda guardado para el fundido
       const c = lista[i];
       const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
       [antes, ahora] = [ahora, antes]; iAntes = iAhora; iAhora = i;
       componer(ahora, c, s, r, pos, e, tramo);
+      if (numAhora) { [numAntes, numAhora] = [numAhora, numAntes]; numAhora.clearRect(0, 0, LADO, alto); numerar(numAhora, c, r, pos); }
     };
     // Fundido entre los dos últimos cuadros (a: 0 = anterior, 1 = nuevo). No inventa lluvia ni movimiento: solo mezcla dos
     // cuadros reales ya compuestos, así que cuesta una copia. La hora no se mezcla (se leería doble): cambia a la mitad.
@@ -545,6 +558,7 @@ window.Mejoras = (function () {
       ctx.save(); ctx.beginPath(); ctx.rect(0, ARRIBA, LADO, am); ctx.clip();
       if (estelas) estelas.dibujar(ctx, lista[iAhora], t);    // después de mezclar: son las mismas de un cuadro a otro
       escribir(lista[iAhora]); ctx.drawImage(nombres.canvas, 0, 0, LADO, alto);
+      if (numAhora) ctx.drawImage((a < .5 ? numAntes : numAhora).canvas, 0, 0, LADO, alto);
       [Acumulado, Temperatura, Rios].forEach(q => q.dibujarFicha(ctx, pos, ARRIBA, LADO, LETRA));
       ctx.restore();
     };
@@ -695,7 +709,7 @@ window.Mejoras = (function () {
     const e = P.estado(), c = e.cuadros[e.indice], am = altoMapa(false), estelas = Movimiento.paraImagen(c, encuadre(am), [0, ARRIBA, LADO, ARRIBA + am]);
     const pos = await prepararMapa(am, ESCALA_IMAGEN, c, !c.sinRadar), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = ALTO * ESCALA_IMAGEN;
-    pos.estelas = estelas;
+    pos.estelas = estelas; pos.viento = Vientos.visible() ? Vientos.paraVideo([c], pos, [0, ARRIBA, LADO, ARRIBA + am]) : null;
     const ctx = lienzo.getContext("2d");
     ctx.scale(ESCALA_IMAGEN, ESCALA_IMAGEN); ctx.imageSmoothingQuality = "high";
     const [s, r] = await Promise.all([c.sat ? imagen(P.urlSat(c, e.modo)) : null, imagen(c.radar)]);
@@ -886,8 +900,8 @@ window.Mejoras = (function () {
   function iniciar(compartido) {
     P = compartido;
     el("btnAnterior").innerHTML = ICONO.antes; el("btnSiguiente").innerHTML = ICONO.despues; icono(false);
-    el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + "Exportar video";
-    el("btnExportar").innerHTML = ICONO.foto + "Exportar imagen";
+    el("btnRayos").innerHTML = ICONO.rayo + "Rayos"; el("btnVideo").innerHTML = ICONO.video + '<span class="largo">Exportar video</span><span class="corto">Video</span>';
+    el("btnExportar").innerHTML = ICONO.foto + '<span class="largo">Exportar imagen</span><span class="corto">Imagen</span>';
     // El ícono de compartir que cada equipo usa: flecha que sale del cuadro (Apple) o tres puntos unidos
     el("btnImagen").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (/iPhone|iPad|Mac/.test(navigator.userAgent)
       ? "M8 9H5v12h14V9h-3M12 15V2.500M8 6.500l4-4 4 4" : "M8.300 10.700l7.400-4.400M8.300 13.300l7.400 4.400M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") + '"/></svg>';
@@ -896,7 +910,7 @@ window.Mejoras = (function () {
     Mapa.crear(P.A.map, crearCapaCiudades(P.A.map)); Lluvia.reemplazar(P.A.map, P.A.radar);
     capas.push(crearCapaRayos(P.A.map));
     Acumulado.iniciar(P, capas.map(k => k.renderer), alDibujar);
-    Movimiento.iniciar(P);
+    Movimiento.iniciar(P); Vientos.iniciar(P, alDibujar);
     Cabecera.iniciar(P);
     Temperatura.iniciar(P, alDibujar);
     Rios.iniciar(P, alDibujar);

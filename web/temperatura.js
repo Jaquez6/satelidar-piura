@@ -259,7 +259,7 @@ window.Temperatura = (function () {
     [P.A].forEach(m => { grupos.push(L.layerGroup().addTo(m.map)); firmas.push(""); m.map.on("zoomstart", cerrar); m.map.on("moveend", acomodarFija); m.map.on("click", () => fijar(null)); pasarToques(m.map); });
     const b = document.createElement("button");
     b.id = "btnTemp"; b.title = "Temperatura en las ciudades" + (CONF.mar.length ? " y en el mar" : "") + ", y cuánto se aparta de lo normal";
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg>Temperatura';
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.500V5a2.500 2.500 0 0 1 5 0v9.500a4.500 4.500 0 1 1-5 0zM12.500 9v8"/></svg><span class="largo">Temperatura</span><span class="corto">Temp.</span>';
     b.onclick = () => {
       if (ver) apagar(); else { ver = true; b.classList.add("activo"); Acumulado.apagar(); Rios.apagar(); }
       Gustos.guardar("capa", ver ? "temp" : "");

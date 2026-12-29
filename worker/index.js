@@ -6,7 +6,7 @@ import { vigilar } from "./vigilante.js";
 import { actualizarRios } from "./rios.js";
 import { actualizarManuales } from "./manuales.js";
 
-const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|rios\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
+const PERMITIDO = /^datos\/(?:ica\/|lima\/)?(lluvia\.json|rios\.json|vientos\.json|index\.js|extra\.js|rayos\.js|estado\.js|previa\.jpg|paq\/[\w.-]+|radar\/[\w.-]+|sat\/[\w.-]+)$/;
 
 export default {
   async scheduled(evento, env) {

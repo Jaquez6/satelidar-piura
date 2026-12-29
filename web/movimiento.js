@@ -15,7 +15,7 @@ window.Movimiento = (function () {
   const FINA = RADAR.lado, MAX_CRECE = 90;                  // malla de los bordes que crecieron y cuántas estelas cortas caben a la vista
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   const lienzos = [];
-  let P = null, ver = true, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;
+  let P = null, ver = true, callado = false, animando = false, estelas = [], puntos = [], bordes = null, cuadro = null, activo = -1, reloj = 0, espera = 0;
 
   // Cuánto crecen las estelas al acercarse. Menos que el mapa: si crecen igual, en el zoom medio se van muy lejos de la lluvia
   const escala = acerc => { const a = Math.max(0, acerc); return Math.min(6, 1 + .45 * a + .11 * a * a); };
@@ -108,7 +108,7 @@ window.Movimiento = (function () {
   // Vacío si el botón está apagado. pos(lat, lon) da píxeles.
   function paraImagen(c, pos, caja) {
     const l = c.radar_limites, salida = [];
-    if (!ver || !l || +document.getElementById("opRad").value === 0) return salida;
+    if (!ver || callado || !l || +document.getElementById("opRad").value === 0) return salida;
     const f = escala(pos.acerc);
     for (const [vx, vy, p] of (window.MOVIMIENTO || {})[c.radar_utc] || []) {
       const v = Math.hypot(vx, vy), t = tramo(v), ux = vx / v, uy = vy / v;
@@ -141,7 +141,7 @@ window.Movimiento = (function () {
   // así que no parpadean al cambiar de cuadro y se ve a la lluvia avanzar detrás. Solo usa lo medido hasta ese cuadro.
   // Vacío (null) si el botón está apagado o si en esas horas no hubo nada que mostrar.
   function paraVideo(lista, pos, caja) {
-    if (!ver || +document.getElementById("opRad").value === 0) return null;
+    if (!ver || callado || +document.getElementById("opRad").value === 0) return null;
     const DURA = 1.3, f = escala(pos.acerc), dentro = q => q[0] >= caja[0] && q[1] >= caja[1] && q[0] <= caja[2] && q[1] <= caja[3];
     const cuna = new Map();                         // de dónde puede nacer algo en cada cuadro, y cuántas a la vez
     lista.forEach(c => {
@@ -266,7 +266,7 @@ window.Movimiento = (function () {
   function pintar(c) {
     clearTimeout(espera); cancelAnimationFrame(reloj);
     lienzos.forEach(limpiar);
-    const oculto = !ver || animando || !c || +document.getElementById("opRad").value === 0;
+    const oculto = !ver || callado || animando || !c || +document.getElementById("opRad").value === 0;
     activo = 0;
     if (oculto) { estelas = []; puntos = []; cuadro = null; return; }
     preparar(c);
@@ -276,13 +276,17 @@ window.Movimiento = (function () {
   function repintar() { if (P) { const e = P.estado(); pintar(e.cuadros[e.indice]); } }
   function reproduciendo(si) { if (si !== animando) { animando = si; repintar(); } }
 
+  // Lo llama vientos.js: con el viento encendido no se ve, y al apagarlo vuelve como estaba
+  const marcar = () => document.getElementById("btnMovimiento").classList.toggle("activo", ver && !callado);
+  function callar(si) { callado = si; marcar(); repintar(); }
+
   function iniciar(compartido) {
     P = compartido;
     lienzos.push(crear(P.A.map));
     const b = document.createElement("button");
     b.id = "btnMovimiento"; b.className = "activo"; b.title = "Hacia dónde se movió la lluvia y cuál creció";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.800h10v1.900H3zM7 11h13v2H7zM3 15.300h8v1.900H3z"/><circle cx="14.500" cy="7.750" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12.500" cy="16.250" r="2"/></svg>Movimiento';
-    b.onclick = () => { ver = !ver; b.classList.toggle("activo", ver); Gustos.guardar("movimiento", ver); repintar(); };
+    b.onclick = () => { if (callado) { ver = true; Vientos.apagar(); } else ver = !ver; marcar(); Gustos.guardar("movimiento", ver); repintar(); };
     if (Gustos.movimiento === false) { ver = false; b.className = ""; }
     document.getElementById("btnMm").before(b);           // la primera de las opciones
     document.getElementById("opRad").addEventListener("change", repintar);
@@ -299,5 +303,5 @@ window.Movimiento = (function () {
       if (!TRAMOS[i]) { x.fillStyle = "#e1f4ff"; [[9, 7, 1], [18, 13, .5], [27, 7, .8]].forEach(p => punto(x, p[0], p[1], 1.6, p[2])); return; }
       trazar(x, 18 + TRAMOS[i][1] / 2, 10, 1, 0, TRAMOS[i][1], 1); });
   }
-  return { iniciar, pintar, reproduciendo, paraImagen, dibujarEnImagen, paraVideo };
+  return { iniciar, pintar, callar, reproduciendo, paraImagen, dibujarEnImagen, paraVideo };
 })();

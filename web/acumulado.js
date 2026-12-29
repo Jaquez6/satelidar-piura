@@ -408,8 +408,7 @@ window.Acumulado = (function () {
     });
     const b = document.createElement("button");
     b.id = "btnMm"; b.title = "Milímetros de lluvia medidos por las estaciones de Senamhi";
-    b.style.cssText = "display:inline-flex;align-items:center;gap:6px";
-    b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg>mm de lluvia';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg><span class="largo">mm de lluvia</span><span class="corto">mm</span>';
     b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) { Temperatura.apagar(); Rios.apagar(); } Gustos.guardar("capa", ver ? "mm" : ""); avisar(); if (ver) ponerAlDia(); };
     if (Gustos.capa === "mm") { ver = true; b.className = "activo"; }
     document.getElementById("btnRayos").before(b);
