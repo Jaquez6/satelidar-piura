@@ -140,14 +140,22 @@ window.Mapa = (function () {
   function preparar(ctx) { ctx.save(); ctx.lineJoin = ctx.lineCap = "round"; }
 
   // solo: { radar: false } deja el mapa sin lo propio del radar (zona tapada y alcance), para exportar un momento que solo tiene nubes
-  function bajoLluvia(ctx, t, vista, acerc, solo) {      // calles y lagunas: la lluvia va encima
-    const { piezas } = elegir(vista, acerc);
+  function bajoLluvia(ctx, t, vista, acerc, solo) {      // vías, calles y lagunas: la lluvia va encima
+    const { piezas, completo } = elegir(vista, acerc);
     const velo = .42 * entre(acerc, 1.5, 4);       // de cerca oscurece un poco las nubes, para que se lea el mapa
     if (velo) { ctx.fillStyle = "rgba(11,15,20," + velo + ")"; ctx.fillRect(vista[0] * t.k + t.x, vista[1] * t.k + t.y, (vista[2] - vista[0]) * t.k, (vista[3] - vista[1]) * t.k); }
     if (!solo || solo.radar !== false) sombrear(ctx, t, vista);
     preparar(ctx);
     if (camino(ctx, piezas, ["L"], t, vista, true)) { ctx.globalAlpha = .45; ctx.fillStyle = "#4b87b3"; ctx.fill(); }
-    if (acerc >= CERCA && camino(ctx, piezas, ["M"], t, vista)) linea(ctx, "#8a98ab", .8, .16 + .24 * entre(acerc, CERCA, 4.6));
+    if (completo) {                                // en el mapa completo no van: ensucian y no ayudan a ubicarse
+      const g = entre(acerc, CERCA, 4.6), via = (clases, ancho, alfa, borde) => { if (camino(ctx, piezas, clases, t, vista)) linea(ctx, "#dde3ea", ancho, alfa, borde); };
+      if (acerc >= CERCA) {
+        via(["M"], .7, .08 + .1 * g, 0);
+        via(["C"], .8, .14 + .2 * g, 0);
+        via(["S"], .9 + .3 * g, .25 + .3 * g, .8);
+      }
+      via(["T", "P"], .9 + .7 * entre(acerc, MEDIO, 5) + .6 * g, .5 + .45 * g, .9);
+    }
     ctx.restore();
   }
 
@@ -161,23 +169,15 @@ window.Mapa = (function () {
       trazo(["D"], "#c3ccd8", 1.2, .85, 1.8);
       trazo(["R"], "#8cc4ec", 1 + 1.1 * f, .7);
       if (acerc >= CERCA) trazo(["K", "Q"], "#5fd0ff", .6 + 1.3 * entre(acerc, CERCA, 5), .3 + .65 * entre(acerc, CERCA, 4.6), 1.4);
-      if (acerc >= 2) trazo(["C"], "#dfe5ec", .5 + .8 * f, .2 + .35 * entre(acerc, 2, 4.5));
-      trazo(["S"], "#f2f4f7", .7 + 1.4 * f, .4 + .4 * f, acerc > 3 ? 1.2 : 0);
-      trazo(["P"], "#f0e2c4", .9 + 1.7 * f, .8, 1.2);
-      trazo(["T"], "#f0e2c4", 1.3 + 1.9 * f, .8, 1.3);
       trazo(["N", "O"], "#ffffff", 1.7, .95, 2.4);
-    } else {
-      trazo(["R"], "#8cc4ec", .7, .3);
-      trazo(["P"], "#f0e2c4", .8, .3);
-      trazo(["T"], "#f0e2c4", 1.3, .7, 1.2);
-    }
+    } else trazo(["R"], "#8cc4ec", .7, .3);
     rotular(ctx, (completo ? piezas : []).concat(solo && solo.radar === false ? [] : AVISO), t, vista, acerc, ocupado || [], pantalla || vista);
     ctx.restore();
   }
 
   // Nombres de ríos, vías, avenidas y drenes: solo los que caben sin pisarse
   const AVISO = { o: {}, n: R0.avisos.map(q => ({ t: "s", s: "Radar tapado", u: U(q[1]), v: V(q[0]) })) };
-  const TIPOS = { s: [0, "#c3c6cf", "italic 600 "], r: [MEDIO, "#a8e6ff", "italic 600 "], v: [1.8, "#ffe9b8", "600 "], a: [3.9, "#ffe9b8", "600 "], k: [4.1, "#a8e6ff", "italic 600 "] };
+  const TIPOS = { s: [0, "#c3c6cf", "italic 600 "], r: [MEDIO, "#a8e6ff", "italic 600 "], v: [CERCA, "#dde3ea", "500 "], a: [4.3, "#dde3ea", "500 "], k: [4.1, "#a8e6ff", "italic 600 "] };
   function rotular(ctx, piezas, t, vista, acerc, ocupado, pantalla) {
     const cajas = ocupado.slice(), puestos = [];
     const borde = [pantalla[0] * t.k + t.x, pantalla[1] * t.k + t.y, pantalla[2] * t.k + t.x, pantalla[3] * t.k + t.y];
