@@ -42,6 +42,7 @@ window.Paquetes = (function () {
     const antes = visto && new Set(visto.map(c => c.radar));
     visto = window.CUADROS || [];
     const q = window.PAQUETES || {}, nuevos = antes ? visto.filter(c => !c.paq && !antes.has(c.radar)) : [];
+    const antesDonde = new Map(donde);
     donde.clear();
     visto.forEach(c => {
       const h = horaDe(c), de = t => c.paq ? c.paq[t] : q[t] && q[t][h], poner = (u, t) => { if (de(t) && !u.startsWith("data:")) donde.set(u, de(t)); };
@@ -51,7 +52,14 @@ window.Paquetes = (function () {
     // Con la página abierta llega un cuadro cada 5 minutos: pedirlo suelto pesa menos que todo el paquete
     if (nuevos.length <= 3) nuevos.forEach(c => { sueltas.add(c.radar); if (c.sat) ["azul", "gris", "senamhi"].forEach(t => sueltas.add(conTipo(c.sat, t))); });
     const vigentes = new Set(visto.flatMap(c => c.sat ? [c.radar, c.sat, conTipo(c.sat, "gris"), conTipo(c.sat, "senamhi")] : [c.radar]));
-    listas.forEach((dir, u) => { if (!donde.has(u) && !vigentes.has(u)) { URL.revokeObjectURL(dir); listas.delete(u); } });
+    // Lo que salió de la línea se suelta. Si ya nada usa su paquete también se olvida: al volver a ese día se pide otra vez entero
+    const usados = new Set(donde.values());
+    listas.forEach((dir, u) => {
+      if (donde.has(u) || vigentes.has(u)) return;
+      URL.revokeObjectURL(dir); listas.delete(u); sueltas.delete(u);
+      const p = antesDonde.get(u);
+      if (p && !usados.has(p)) { cargas.delete(p); leidos.delete(p); }
+    });
   }
 
   function cargar(paq) {

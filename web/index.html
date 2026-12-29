@@ -282,11 +282,11 @@
     const l = ordenar((cuadros || []).concat((solos || []).map(s => Object.assign({ radar_utc: s.utc, radar: VACIA + "#" + s.utc, radar_limites: null, sinRadar: true }, s))));
     let ultimo = null;
     l.forEach(c => { if (c.sinRadar) c.desde = ultimo; else ultimo = c.radar_utc; });
-    l.forEach(c => { if (c.sinRadar) c.sigue = c.desde === ultimo; });      // es el corte de ahora, no uno que ya pasó
+    l.forEach(c => { if (c.sinRadar) c.sigue = c.desde === ultimo && Linea.dia() === null; });      // es el corte de ahora, no uno que ya pasó
     return l;
   }
-  let cuadros = ordenar(window.CUADROS), todos = cuadros;    // todos: lo que hay; cuadros: lo que se eligió ver en la línea (linea.js)
-  const esUltimo = c => c === todos[todos.length - 1];       // el de ahora, no el último de un tramo que terminó antes
+  let cuadros = ordenar(window.CUADROS), todos = cuadros, vivos = cuadros;    // vivos: lo de ahora; todos: lo que hay, o un día pasado; cuadros: lo que se eligió ver en la línea (linea.js)
+  const esUltimo = c => Linea.dia() === null && c === todos[todos.length - 1];       // el de ahora, no el último de un tramo que terminó antes
   let EXTRA = window.EXTRA || {};
   const VISTA = RADAR.vista, CIUDADES = RADAR.ciudades;
 
@@ -374,7 +374,7 @@
 
   function avisar() {
     const c = cuadros[indice], avisos = [], min = Math.round((Date.now() - new Date(c.radar_utc)) / 60000);
-    const aviso = c.sinRadar ? "<b>" + Mejoras.sinRadar(c).join("</b><small>") + "</small><small>Puede estar lloviendo" + (RADAR.otroRadar ? " · " + RADAR.otroRadar : "") + "</small>" : "";
+    const aviso = c.sinRadar ? "<b>" + Mejoras.sinRadar(c).join("</b><small>") + "</small><small>" + (Linea.dia() !== null ? "Pudo estar lloviendo" : "Puede estar lloviendo" + (RADAR.otroRadar ? " · " + RADAR.otroRadar : "")) + "</small>" : "";
     if (el("sinRadar").innerHTML !== aviso) el("sinRadar").innerHTML = aviso;
     el("sinRadar").hidden = !aviso;
     if (esUltimo(c) && min > RADAR.retraso)
@@ -454,7 +454,7 @@
   // azul, para que resalte la lluvia. Lo que la persona elige con radar queda guardado; lo que elige sin radar vale solo esa visita
   const visita = Gustos.visita;
   let conRadar = LEYENDAS[Gustos.modo] ? Gustos.modo : "azul", sinRadar = LEYENDAS[visita.sinRadar] ? visita.sinRadar : "senamhi";
-  const faltaRadar = () => !!todos.length && !!todos[todos.length - 1].sinRadar;
+  const faltaRadar = () => Linea.dia() === null && !!todos.length && !!todos[todos.length - 1].sinRadar;
   function modoDeEntrada() { if (cuadros.length) ponerModo(faltaRadar() ? sinRadar : conRadar); }
   document.querySelectorAll("button.modo").forEach(b => b.onclick = function () {
     const m = this.dataset.modo;
@@ -474,19 +474,20 @@
       sc.textContent = await pedido;
       document.head.appendChild(sc); sc.remove();
     } catch (e) { return null; }
-    Linea.recibir();
-    const nuevos = juntar(...Linea.unir()), n = nuevos.length;
-    window.CUADROS = nuevos;
+    const ahora = juntar(...Linea.recibir()), n = ahora.length;
+    const nuevos = window.CUADROS = juntar(...Linea.unir());   // estado.js pisó lo que había: se vuelve a unir con las horas guardadas
     // Con el mismo final también puede haber algo nuevo: el radar volvió y llenó lo que faltaba
     const firma = l => l.length && [l[l.length - 1].radar, l[l.length - 1].causa, l.filter(c => c.sinRadar).length].join();
-    if (!n || (todos.length && firma(nuevos) === firma(todos))) return false;
+    if (!n || (vivos.length && firma(ahora) === firma(vivos))) return false;
+    vivos = ahora;
+    if (Linea.dia() !== null) return true;                   // se está viendo un día pasado: lo de ahora espera a que vuelva
     mostrar(nuevos);
     Linea.alDia().then(si => { if (si) rehacer(); });
     return true;
   }
-  // Pone en la línea lo elegido de esa lista, sin perder el momento que se está viendo
-  function mostrar(lista, irAlFinal) {
-    const antes = cuadros[indice], alFinal = !antes || irAlFinal || indice === cuadros.length - 1;
+  // Pone en la línea lo elegido de esa lista, sin perder el momento que se está viendo. ir: true, al final; una hora, a ese cuadro
+  function mostrar(lista, ir) {
+    const antes = typeof ir === "string" ? { radar_utc: ir } : cuadros[indice], alFinal = !antes || ir === true || typeof ir !== "string" && indice === cuadros.length - 1;
     todos = lista;
     cuadros = window.EN_LINEA = Linea.elegir(lista);
     EXTRA = window.EXTRA || {};
@@ -498,12 +499,12 @@
     Linea.pintar();
   }
   // Cambió lo elegido o llegaron horas guardadas
-  function rehacer(irAlFinal) {
+  function rehacer(ir) {
     window.CUADROS = juntar(...Linea.unir());
-    mostrar(window.CUADROS, irAlFinal === true);
+    mostrar(window.CUADROS, ir || undefined);
   }
   Linea.iniciar(rehacer);
-  Mejoras.vigilar(recargar, () => todos, n => { sinDatos = n; verCarga(); });
+  Mejoras.vigilar(recargar, () => vivos, n => { sinDatos = n; verCarga(); });
   
   // ---------- Lo que la persona dejó elegido ----------
   if ([2, 3].includes(Gustos.velocidad)) ponerVelocidad(Gustos.velocidad);

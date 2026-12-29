@@ -7,6 +7,7 @@ La página solo tiene las últimas 6 horas, y los mm de las estaciones, las últ
   archivo/historial/AAAA-MM-DD/gris-HH.bin      nubes en blanco y negro
   archivo/historial/AAAA-MM-DD/senamhi-HH.bin   nubes con colores Senamhi
   archivo/historial/AAAA-MM-DD/mm.json          mm y temperatura por hora de cada estación, y total oficial
+  archivo/historial/dias.json                   qué días pasados se pueden ver en la página y dónde llovió más en cada uno
 
 Fechas y horas en UTC (Perú + 5). Cada hora se guarda una sola vez, cuando ya cerró. Los mm se completan durante 4 días,
 porque Senamhi a veces publica tarde. El formato de los paquetes está en paquetes.py; el de los mm, en worker/estaciones.js.
@@ -45,9 +46,9 @@ def _existe(s3, clave):
         raise
 
 
-def _escribir(s3, clave, valor):
+def _escribir(s3, clave, valor, dura=3600):
     s3.put_object(Bucket=r2_sync._bucket(), Key=clave, Body=json.dumps(valor, **COMPACTO).encode(),
-                  ContentType="application/json; charset=utf-8", CacheControl="public, max-age=3600")
+                  ContentType="application/json; charset=utf-8", CacheControl=f"public, max-age={dura}")
 
 
 def _guardar_hora(s3, hora, estado, sin=()):
@@ -112,6 +113,62 @@ def _guardar_mm(s3):
     return cambios
 
 
+# ---------------------------------------------------------------- Lista de días
+SIETE = 12                            # el día de lluvia va de 7 a. m. a 7 a. m. (12 UTC), como lo cuenta Senamhi
+RECIENTES, PRIMERA_VEZ = 5, 60        # días que se vuelven a mirar cada hora, porque Senamhi corrige; y hasta dónde se busca si no hay lista
+MINIMO_HORAS = 12                     # con menos horas de radar guardadas, ese día no se ofrece
+
+
+def mas_lluvia(partes, h0, cuantos=3):
+    """[[lugar, mm, 1 si es la lectura manual], ...] de un día, de mayor a menor, o None si no hay mediciones. partes: los mm.json de sus dos
+    días UTC. Manda la lectura manual; la automática se usa solo si no le falta ninguna hora pegada a la lluvia, igual que en el mapa."""
+    v, nombres, oficial, manuales = {}, {}, {}, []
+    for p in filter(None, partes):
+        oficial.update(p.get("oficial", {}).get(str(h0 + 24), {}))
+        manuales += p.get("manuales", {}).get(str(h0 + 24), [])
+        for e in p["estaciones"]:
+            nombres[e["c"]] = e["n"]
+            v.setdefault(e["c"], {}).update({p["desde"] + i: x for i, x in enumerate(e["v"])})
+    r = [(m[1], m[4], 1) for m in manuales] + [(nombres[c], mm, 1) for c, mm in oficial.items() if c in nombres]
+    for c, serie in v.items():
+        if c in oficial:
+            continue
+        dia = [serie.get(h) for h in range(h0 + 1, h0 + 25)]          # cada dato lleva la hora en que termina
+        if all(x is None for x in dia):
+            continue
+        if any(x is None and any(y for y in dia[max(0, i - 6):i + 2]) for i, x in enumerate(dia)):
+            continue
+        r.append((nombres[c], round(sum(x or 0 for x in dia), 1), 0))
+    if not r:
+        return None
+    return [list(x) for x in sorted(r, key=lambda x: -x[1]) if x[1] > 0][:cuantos]
+
+
+def _guardar_dias(s3, ahora):
+    """Pone al día la lista. Devuelve cuántos días tiene."""
+    guardada = _leer(s3, CARPETA + "dias.json")
+    lista = {d["h"]: d for d in (guardada or {}).get("dias", [])}
+    ultimo = int((ahora - CERRADA).timestamp() // 3600 - SIETE) // 24 * 24 + SIETE - 24      # el último que ya terminó
+
+    def carpeta(h):
+        return f"{CARPETA}{datetime.fromtimestamp(h * 3600, timezone.utc):%Y-%m-%d}/"
+
+    for h0 in range(ultimo, ultimo - 24 * (RECIENTES if lista else PRIMERA_VEZ), -24):
+        claves = set(r2_sync._listar(s3, carpeta(h0))) | set(r2_sync._listar(s3, carpeta(h0 + 24)))
+        horas = sum(f"{carpeta(h)}{h % 24:02d}.json" in claves for h in range(h0, h0 + 24))
+        if horas < MINIMO_HORAS:
+            continue
+        dia = {"h": h0}
+        lluvia = mas_lluvia([_leer(s3, carpeta(h) + "mm.json") for h in (h0, h0 + 24)], h0)
+        if lluvia is not None:
+            dia["l"] = lluvia
+        lista[h0] = dia
+    nueva = {"dias": [lista[h] for h in sorted(lista, reverse=True)]}
+    if nueva["dias"] and nueva != guardada:
+        _escribir(s3, CARPETA + "dias.json", nueva, 300)
+    return len(lista)
+
+
 def actualizar(datos, ventana, log=print, ahora=None):
     """Va después de r2_sync.subir: copia dentro de R2 lo que ya está publicado."""
     ahora, s3 = ahora or datetime.now(timezone.utc), r2_sync._cliente()
@@ -133,5 +190,5 @@ def actualizar(datos, ventana, log=print, ahora=None):
             guardadas += 1
         hora -= timedelta(hours=1)
     if guardadas:                                    # una vez por hora
-        log(f"Historial: {guardadas} horas guardadas, mm de {_guardar_mm(s3)} días al día.")
+        log(f"Historial: {guardadas} horas guardadas, mm de {_guardar_mm(s3)} días al día, {_guardar_dias(s3, ahora)} días en la lista.")
     return guardadas
