@@ -7,6 +7,7 @@ window.Acumulado = (function () {
   const SECAS = 6;                 // la lluvia terminó (gris) tras 6 horas seguidas reportadas en 0 mm
   const SIETE = 12, MANANA = 6;    // el día de lluvia empieza a las 7 a. m. (12 UTC); hasta 6 h después, la 1 p. m., se ve también el total de ayer
   const NUEVA = 1;                 // en la mañana, desde cuántos mm sale el "+" con lo de hoy
+  const MUCHA = 5;                 // si lo de hoy pasa de estos mm y llega a la mitad de lo de ayer, va solo lo de hoy; lo de ayer sale al tocar
   const TODAS = 1.5;               // desde este acercamiento salen todas, también las que están en 0
   // El Worker pasa cada 5 minutos, desde el minuto 1 (worker/estaciones.js). LISTO da tiempo a que termine
   const TURNO = 300000, PRIMERO = 60000, LISTO = 90000;
@@ -26,7 +27,7 @@ window.Acumulado = (function () {
 
   // Lluvia de una estación en la hora h (horas desde 1970). La hora de cada dato es en la que TERMINA la medición.
   //   ayer y hoy: { mm, ini, fin, faltan } del día que cerró en las últimas 7 a. m. y de lo que va desde entonces
-  //   valor: lo que va en el mapa. De 7 a. m. a 1 p. m., el total de ayer (el oficial, si ya salió); después, lo de hoy
+  //   valor: lo que va en el mapa. De 7 a. m. a 1 p. m., el total de ayer (el oficial, si ya salió) o, si hoy ya llovió bastante (MUCHA), lo de hoy; después, lo de hoy
   //   mas: lo de hoy, aparte, si en la mañana cayó 1 mm o más. No se suman: la manual y la automática son instrumentos distintos
   function situacion(e, h) {
     const V = e.v, D = datos.desde, siete = sieteDe(h), inicio = siete - 24, manana = enManana(h);
@@ -60,7 +61,10 @@ window.Acumulado = (function () {
       o.duda = !o.faltan && o.mm >= 5 && o.auto < o.mm / 4;
       o.manda = manana && o.mm > 0;
     }
-    const deAyer = manana && (verde(s) || s.ayer.mm > 0 || s.ayer.faltan > 0), t = deAyer ? s.ayer : s.hoy;
+    // Con la mitad de lo de ayer como mínimo, 6 mm de hoy no esconden 120 de ayer
+    const mucha = manana && !s.sinDatos && !s.hoy.faltan && s.hoy.mm > MUCHA && s.hoy.mm >= (verde(s) ? s.of.mm : s.ayer.mm) / 2;
+    if (mucha && s.of) s.of.manda = false;
+    const deAyer = manana && !mucha && (verde(s) || s.ayer.mm > 0 || s.ayer.faltan > 0), t = deAyer ? s.ayer : s.hoy;
     s.valor = verde(s) ? s.of.mm : t.mm; s.faltan = verde(s) ? 0 : t.faltan;
     if (deAyer && !s.sinDatos && s.hoy.mm >= NUEVA) s.mas = s.hoy;
     s.llueve = !s.sinDatos && secas < SECAS && (s.mas || t).mm > 0;
@@ -110,8 +114,8 @@ window.Acumulado = (function () {
     const o = s.of, siete = o && o.solo ? o.f : s.siete, esHoy = hace(siete) <= 0;
     // De medianoche a 7 a. m. el día en curso empezó ayer
     const titulo = esHoy ? "Hoy" : "Desde ayer", nota = esHoy ? "desde las 7 a. m." : "7 a. m.", antes = esHoy ? "Ayer" : "Día anterior", hasta = esHoy ? "hasta hoy, 7 a. m." : "hasta ayer, 7 a. m.";
-    const armar = (frase, alerta, hoy, notaHoy, ayer, grafico, pie) => "<h3>" + e.n + '</h3><p' + (alerta ? ' class="alerta"' : "") + ">" + frase + '</p><div class="dias">' +
-      columna(titulo, ' class="hoy"', hoy, notaHoy) + columna(antes, "", ayer, hasta) + "</div>" + grafico + (pie ? "<small>" + pie + "</small>" : "");
+    const armar = (frase, alerta, hoy, notaHoy, ayer, grafico, pie, suma) => "<h3>" + e.n + '</h3><p' + (alerta ? ' class="alerta"' : "") + ">" + frase + '</p><div class="dias">' +
+      columna(titulo, ' class="hoy"', hoy, notaHoy) + columna(antes, "", ayer, hasta) + "</div>" + (suma ? '<p style="margin-bottom:6px">' + "Desde ayer a las 7 a. m.: " + uno(suma) + " mm</p>" : "") + grafico + (pie ? "<small>" + pie + "</small>" : "");
     const manual = o && (o.mm ? cifra(uno(o.mm), "mm ✓", "manual") : '<b class="nada manual">Sin lluvia ✓</b>'), leido = "✓ Leído a mano por Senamhi.";
     if (o && o.solo) return armar("Se lee una vez al día, a las 7 a. m.", false, palabra("Mañana"), "se publica por la mañana", manual, "", leido);
 
@@ -129,7 +133,9 @@ window.Acumulado = (function () {
     const faltan = s.hoy.faltan || (s.manana && !o ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
     const frase = faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
       : o && o.mm ? "La automática no registró lluvia" : "Sin lluvia hasta " + las(u);
-    return armar(frase, !!faltan, hoy, nota, ayer, barras(e, s, u), pie);
+    // Los dos días juntos, con las mismas cifras que se ven arriba. Solo si las dos están completas
+    const previo = o ? o.mm : cubre && !s.ayer.faltan ? s.ayer.mm : 0, suma = esHoy && previo && s.hoy.mm && !s.hoy.faltan ? previo + s.hoy.mm : 0;
+    return armar(frase, !!faltan, hoy, nota, ayer, barras(e, s, u), pie, suma);
   }
 
   // ---------------------------------------------------------------- Dibujo
