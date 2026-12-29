@@ -15,8 +15,7 @@ window.Rios = (function () {
   let P = null, ver = false, avisar = null, datos = null, pedido = 0, ocupado = false, reloj = null;
   let grupo = null, firma = "", fija = null, clavada = null, abierta = null, puestas = new Map();
 
-  // Los ríos guardan 72 horas: en un día más viejo no hay nada que mostrar, y "sin dato" haría pensar que falló la estación
-  const visible = () => ver && !!datos && (!ultimo || horaDe(ultimo) >= datos.desde), boton = () => document.getElementById("btnRios");
+  const visible = () => ver && !!datos, boton = () => document.getElementById("btnRios");
   const limaDe = h => new Date((h - 5) * 3600000);
   // ---------------------------------------------------------------- Lectura
   // Hora hasta la que se mira: la del cuadro o, en el último, la de ahora

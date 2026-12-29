@@ -12,7 +12,6 @@ window.Acumulado = (function () {
   // El Worker pasa cada 5 minutos, desde el minuto 1 (worker/estaciones.js). LISTO da tiempo a que termine
   const TURNO = 300000, PRIMERO = 60000, LISTO = 90000;
 
-  let vivos = null, pasado = null;  // vivos: lo de ahora. pasado: la hora en que empieza el día pasado que se ve (linea.js); datos es entonces lo de ese día
   let datos = null, pedido = 0, ocupado = false, espera = null, ver = false, P = null, renderers = [], avisar = null;
   let fija = null;                 // código de la estación con el cuadro abierto a clic: sigue abierto al moverse por el mapa y las horas
   const grupos = [], firmas = [];
@@ -93,11 +92,10 @@ window.Acumulado = (function () {
   // El cuadro al tocar una estación: cuándo llovió, cuánto hoy (izquierda) y ayer (derecha), y barras con la lluvia de cada hora.
   // Los días van de 7 a. m. a 7 a. m. Colores: celeste, lo de hoy; gris, lo de ayer; verde, lectura manual; ámbar, hora medida o datos que faltan
   const BARRAS = 12, LLENA = 5;    // horas que se ven; y desde cuántos mm una barra llega arriba (más, si alguna hora la supera): así una garúa no parece aguacero
-  const diaLima = h => Math.floor((h - 5) / 24), hace = h => pasado !== null ? 9 : diaLima(Date.now() / 3600000) - diaLima(h);      // hace cuántos días fue, en hora de Lima
+  const diaLima = h => Math.floor((h - 5) / 24), hace = h => diaLima(Date.now() / 3600000) - diaLima(h);      // hace cuántos días fue, en hora de Lima
   const las = h => (/^1\s/.test(reloj(h)) ? "la " : "las ") + reloj(h);
   const entre = b => { const a = las(b - 1), c = las(b); return "entre " + (a.slice(-5) === c.slice(-5) ? a.slice(0, -6) : a) + " y " + c; };
   const cuando = h => reloj(h) + (hace(h) <= 0 ? "" : hace(h) === 1 ? " de ayer" : " del " + new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "long" }));
-  const fecha = (h, largo) => { const t = new Date(h * 3600000).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: largo ? "long" : "short", day: "numeric", month: largo ? undefined : "short" }).replace(",", ""); return t[0].toUpperCase() + t.slice(1); };
   const columna = (titulo, clase, valor, nota) => "<div><h4" + clase + ">" + titulo + "</h4>" + valor + "<small>" + nota + "</small></div>";
   const cifra = (n, resto, clase) => '<b class="' + (clase || "") + '">' + n + "<i> " + resto + "</i></b>", palabra = t => '<b class="nada">' + t + "</b>";
   const total = (t, clase) => t.faltan ? t.mm ? cifra(uno(t.mm), "o más", clase) : palabra("Faltan datos") : t.mm ? cifra(uno(t.mm), "mm", clase) : palabra("Sin lluvia");
@@ -115,12 +113,11 @@ window.Acumulado = (function () {
   function texto(e, s, h) {
     const o = s.of, siete = o && o.solo ? o.f : s.siete, esHoy = hace(siete) <= 0;
     // De medianoche a 7 a. m. el día en curso empezó ayer
-    const viejo = pasado !== null, titulo = viejo ? fecha(siete) : esHoy ? "Hoy" : "Desde ayer", nota = viejo || esHoy ? "desde las 7 a. m." : "7 a. m.", antes = viejo ? fecha(siete - 24) : esHoy ? "Ayer" : "Día anterior";
-    const hasta = viejo ? "hasta las 7 a. m." : esHoy ? "hasta hoy, 7 a. m." : "hasta ayer, 7 a. m.";
+    const titulo = esHoy ? "Hoy" : "Desde ayer", nota = esHoy ? "desde las 7 a. m." : "7 a. m.", antes = esHoy ? "Ayer" : "Día anterior", hasta = esHoy ? "hasta hoy, 7 a. m." : "hasta ayer, 7 a. m.";
     const armar = (frase, alerta, hoy, notaHoy, ayer, grafico, pie, suma) => "<h3>" + e.n + '</h3><p' + (alerta ? ' class="alerta"' : "") + ">" + frase + '</p><div class="dias">' +
       columna(titulo, ' class="hoy"', hoy, notaHoy) + columna(antes, "", ayer, hasta) + "</div>" + (suma ? '<p style="margin-bottom:6px">' + "Desde ayer a las 7 a. m.: " + uno(suma) + " mm</p>" : "") + grafico + (pie ? "<small>" + pie + "</small>" : "");
     const manual = o && (o.mm ? cifra(uno(o.mm), "mm ✓", "manual") : '<b class="nada manual">Sin lluvia ✓</b>'), leido = "✓ Leído a mano por Senamhi.";
-    if (o && o.solo) return armar("Se lee una vez al día, a las 7 a. m.", false, palabra(viejo ? "Sin dato" : "Mañana"), viejo ? "sale al día siguiente" : "se publica por la mañana", manual, "", leido);
+    if (o && o.solo) return armar("Se lee una vez al día, a las 7 a. m.", false, palabra("Mañana"), "se publica por la mañana", manual, "", leido);
 
     const V = e.v, D = datos.desde, alguno = (a, b) => { for (let k = a; k <= b; k++) if (!vacio(V[k - D])) return true; return false; };
     let u = Math.min(h - D, V.length - 1);
@@ -390,7 +387,7 @@ window.Acumulado = (function () {
   // ---------------------------------------------------------------- Datos e inicio
   // Se piden aunque el botón esté apagado: ahí viene también la temperatura de la cabecera. Con la pestaña oculta no se pide nada
   const turno = () => Math.floor((Date.now() - LISTO - PRIMERO) / TURNO) * TURNO + PRIMERO + LISTO;      // cuándo pudo salir algo nuevo por última vez
-  const alDia = () => !!vivos && pedido >= turno();
+  const alDia = () => !!datos && pedido >= turno();
   function programar() {
     clearTimeout(espera);
     if (!document.hidden) espera = setTimeout(traer, turno() + TURNO - Date.now() + Math.random() * 20000);      // el azar evita que todos pidan a la vez
@@ -401,40 +398,14 @@ window.Acumulado = (function () {
     try {
       const r = await Paquetes.bajar(CARPETA + "lluvia.json", { cache: "no-cache" });
       if (!r.ok) throw new Error(r.status);
-      const d = await r.json(), nuevo = !vivos || d.hecho !== vivos.hecho;
-      if (nuevo) { vivos = d; if (pasado === null) datos = d; avisar(); }
+      const d = await r.json(), nuevo = !datos || d.hecho !== datos.hecho;
+      if (nuevo) { datos = d; avisar(); }
       programar();
     } catch (e) { console.warn("Sin milímetros por ahora:", e); pedido = 0; clearTimeout(espera); espera = setTimeout(traer, 15000); }
     ocupado = false;
   }
   // Al volver a la pestaña o encender el botón: solo pide si pudo salir algo nuevo desde la última vez
   function ponerAlDia() { if (!alDia()) traer(); else if (!ocupado) programar(); }
-  // Lo medido en un día pasado (historial.py), con el mismo formato que lluvia.json: desde el día anterior, para el total de "ayer", hasta las
-  // 7 a. m. en que termina. h: hora en que empieza. Falla si no llega; si no se guardó, viene sin estaciones
-  async function traerDia(h) {
-    const dia = Math.floor(h / 24), desde = (dia - 1) * 24, largo = h + 24 - desde + 1, lista = new Map(), oficial = {}, manuales = {};
-    const partes = await Promise.all([dia - 1, dia, dia + 1].map(async d => {
-      const r = await Paquetes.viejo(CARPETA + "pasado/" + new Date(d * 86400000).toISOString().slice(0, 10) + "/mm.json");
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(r.status);
-      return r.json();
-    }));
-    partes.filter(Boolean).forEach(p => {
-      Object.assign(oficial, p.oficial); Object.assign(manuales, p.manuales);
-      p.estaciones.forEach(e => {
-        if (!lista.has(e.c)) lista.set(e.c, { ...e, v: Array(largo).fill(null), h: Array(largo).fill(null) });
-        const q = lista.get(e.c);
-        ["v", "h"].forEach(k => (e[k] || []).forEach((x, i) => { const j = p.desde + i - desde; if (j >= 0 && j < largo) q[k][j] = x; }));
-      });
-    });
-    return { hecho: "dia" + h, desde, desdeT: desde, oficial, manuales, estaciones: [...lista.values()].filter(e => e.v.some(x => !vacio(x)) || e.h.some(x => !vacio(x))) };
-  }
-  // h: el día que se va a ver, con lo que dio traerDia (null si no llegó). Sin h, vuelve a lo de ahora
-  function ponerDia(h, d) {
-    pasado = h; fija = null;
-    datos = h === null ? vivos : d || { hecho: "sin" + h, desde: h - 36, desdeT: h - 36, oficial: {}, estaciones: [] };
-    avisar();
-  }
   function iniciar(compartido, lienzos, alCambiar) {
     P = compartido; renderers = lienzos; avisar = alCambiar;
     [P.A].forEach((m, i) => {
@@ -462,6 +433,5 @@ window.Acumulado = (function () {
   }
   // Lo llama temperatura.js al encenderse: los dos juntos se taparían
   function apagar() { if (ver) { ver = false; fija = null; document.getElementById("btnMm").classList.remove("activo"); } }
-  return { iniciar, apagar, pintar, enGif, dibujarFicha, dibujarCuadro, dibujarReloj, visible: () => ver && !!datos, traerDia, ponerDia,
-    datos: () => datos, vivos: () => vivos, pasado: () => pasado !== null, limite: () => pasado === null ? Date.now() / 3600000 : pasado + 24 };
+  return { iniciar, apagar, pintar, enGif, dibujarFicha, dibujarCuadro, dibujarReloj, visible: () => ver && !!datos, datos: () => datos };
 })();

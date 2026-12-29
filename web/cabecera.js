@@ -22,13 +22,11 @@ window.Cabecera = (function () {
 
   // La estación que representa a ese lugar [nombre, lat, lon], o null si no hay una cerca con lectura reciente.
   // Su lectura es s.t: [°C, minuto UTC, mínima, máxima]
-  // En un día pasado da esa misma estación con lo que midió entonces, salvo que se pida la de ahora
-  function estacion(c, ahora) {
-    const datos = window.Acumulado.vivos(), lejos = e => km(c[1], c[2], e.la, e.lo);
+  function estacion(c) {
+    const datos = window.Acumulado.datos(), lejos = e => km(c[1], c[2], e.la, e.lo);
     const s = (datos ? datos.estaciones : []).filter(e => e.t && Date.now() / 60000 - e.t[1] < MAX_HORAS * 60)
       .reduce((a, b) => !a || lejos(b) < lejos(a) ? b : a, null);
-    if (!s || lejos(s) > MAX_KM) return null;
-    return ahora || !window.Acumulado.pasado() ? s : window.Acumulado.datos().estaciones.find(e => e.c === s.c) || null;
+    return s && lejos(s) <= MAX_KM ? s : null;
   }
 
   // Lo que marcaba esa estación en un momento pasado (ms): su última lectura hasta ahí, de no más de MAX_HORAS antes. null si no hay
@@ -39,8 +37,8 @@ window.Cabecera = (function () {
   }
 
   function pintar() {
-    if (!P || !window.Acumulado.vivos()) return;
-    const c = lugar(), s = estacion(c, true);
+    if (!P || !window.Acumulado.datos()) return;
+    const c = lugar(), s = estacion(c);
     // Sin estación cerca o sin dato reciente sale solo el nombre, y se completa cuando llega el dato
     let html = "<span>" + c[0] + "</span>", dato = "";
     if (s) {
@@ -116,6 +114,6 @@ window.Cabecera = (function () {
     P.A.map.on("moveend", pintar);
   }
   // Se llama con cada cuadro: solo hace algo si llegaron datos nuevos
-  function revisar() { const d = window.Acumulado.vivos(); if (d !== visto) { visto = d; pintar(); } }
+  function revisar() { const d = window.Acumulado.datos(); if (d !== visto) { visto = d; pintar(); } }
   return { iniciar, revisar, hora, lugar, estacion, temperaturaEn };
 })();

@@ -27,7 +27,7 @@ window.Temperatura = (function () {
     const n = CONF.normales[nombre], d = datos(), e = n && d.estaciones.find(x => x.c === n.c), h = (e && e.h) || [];
     let u = h.length - 1;
     while (u >= 0 && h[u] === null) u--;
-    if (u < 0 || Acumulado.limite() - d.desdeT - u > 5) return null;
+    if (u < 0 || Date.now() / 3600000 - d.desdeT - u > 5) return null;
     const v = h.slice(Math.max(0, u - HORAS + 1), u + 1).filter(x => x !== null), m = mesDe(d.desdeT + u), max = n.max[m], min = n.min ? n.min[m] : null;
     if (v.length < MINIMO || max == null || (n.min && min == null)) return null;
     const alta = Math.max(...v), baja = Math.min(...v);
@@ -87,7 +87,7 @@ window.Temperatura = (function () {
     if (!q) return titulo + "<small>Senamhi, " + T.s.n + "</small>";
     const tono = rara(q.a) ? color(q.a)[0] : "#dfe5ea";
     return titulo + '<p style="color:' + tono + '">' + frase(q.a) + "</p>" + (q.min === null ? barra(q.max, q.max, q.alta, q.alta, tono, grados) : barra(q.min, q.max, q.baja, q.alta, tono, grados)) +
-      "<small>" + (q.min === null ? Acumulado.pasado() ? "Máxima del día" : "Máxima en 24 horas" : Acumulado.pasado() ? "De 7 a. m. a 7 a. m." : "Últimas 24 horas") + " · Senamhi, " + q.sitio + "</small>";
+      "<small>" + (q.min === null ? "Máxima en 24 horas" : "Últimas 24 horas") + " · Senamhi, " + q.sitio + "</small>";
   }
   function fichaMar(m) {
     const tono = rara(m.a) ? color(m.a)[0] : TEAL, g = v => coma(v) + "°";

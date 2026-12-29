@@ -1,11 +1,9 @@
 /* Qué parte del tiempo muestra la línea: desde cuándo, hasta cuándo y cada cuántos minutos. La página abre como siempre (lo que trae
    estado.js, 6 horas, cada 5 minutos); el botón "6 h · cada 5 min" abre las opciones.
-   Lo de antes de esas 6 horas sale de lo que historial.py deja por hora en datos/pasado/ (los últimos 3 días), y se pide solo si alguien lo abre:
+   Lo de antes de esas 6 horas, hasta completar 24, sale de lo que historial.py deja por hora en datos/pasado/, y se pide solo si alguien lo abre:
      AAAA-MM-DD/HH.json     cuadros, rayos y movimiento de esa hora (UTC)
      AAAA-MM-DD/azul-HH.bin radar y nubes, el mismo paquete de siempre (paquetes.js lo baja recién cuando toca ese cuadro)
    Elegir 10 o 15 minutos solo salta cuadros: no se pide ni se guarda nada distinto.
-   También abre un día pasado, de 7 a. m. a 7 a. m. como los mm de Senamhi: la línea, las manijas y lo exportado funcionan igual, pero sobre
-   ese día. Cuáles hay y dónde llovió más sale de datos/pasado/dias.json.
    Siempre que la línea termina antes de ahora, un aviso sobre el mapa lo dice y deja volver, aunque el panel esté cerrado. */
 window.Linea = (function () {
   "use strict";
@@ -19,12 +17,9 @@ window.Linea = (function () {
 
   let dura = null, fin = null, paso = PASO;                  // dura null: lo de siempre. fin null: termina en el último cuadro y avanza con él
   let abierto = false, avisar = null, todos = [], crudo = null, primero = Infinity;
-  let jornada = null, pedida = null, sinMm = false;          // el día que se ve y el que se está trayendo: la hora en que empieza (desde 1970, 12 UTC)
-  let dias = null, diasPedidos = 0;                          // [{ h, l: [[lugar, mm, 1 si es la lectura manual], …] }], del más nuevo al más viejo
   const horas = new Map();                                   // hora (desde 1970) -> { que: "bajando" | "lista" | "falta" | "falla", cuando, d }
 
-  const vivo = () => crudo && crudo.C.length + crudo.S.length ? Math.max(...crudo.C.map(ms), ...crudo.S.map(c => Date.parse(c.utc))) : Date.now();
-  const ultimo = () => jornada === null ? vivo() : (jornada + 24) * HORA;
+  const ultimo = () => todos.length ? ms(todos[todos.length - 1]) : Date.now();
   const propio = () => dura !== null || paso !== PASO;
   const tramo = () => { const b = fin === null ? ultimo() : Math.min(fin, ultimo()); return [dura === null ? Math.max(primero, b - TOPE) : b - dura, b]; };
 
@@ -41,11 +36,11 @@ window.Linea = (function () {
       e.que = "lista";
     } catch (err) { e.que = "falla"; }
   }
-  // Pide las horas que faltan de las últimas 24 o, si se indica, de un día pasado. Devuelve true si llegó algo nuevo
-  async function traer(j = jornada) {
+  // Pide las horas que faltan del último día. Devuelve true si llegó algo nuevo
+  async function traer() {
     if (!crudo || !isFinite(primero)) return false;
-    const pedir = [], [ini, fin_] = j === null ? [Math.floor((vivo() - TOPE) / HORA), Math.ceil(primero / HORA)] : [j, j + 25];      // j + 24: trae el cuadro de las 7
-    for (let h = ini; h < fin_; h++) {
+    const pedir = [];
+    for (let h = Math.floor((ultimo() - TOPE) / HORA); h * HORA < primero; h++) {
       const e = horas.get(h);
       if (!e || e.que === "falla" || e.que === "falta" && Date.now() - e.cuando > OTRA_VEZ) pedir.push(traerHora(h));
     }
@@ -57,14 +52,11 @@ window.Linea = (function () {
   // Une lo que acaba de llegar en estado.js con las horas viejas que ya se bajaron, como si siempre hubiera venido junto
   function recibir() {
     crudo = { C: window.CUADROS || [], S: window.SIN_RADAR || [], E: window.EXTRA || {}, R: window.RAYOS, M: window.MOVIMIENTO || {} };
-    primero = Math.min(...crudo.C.map(ms), ...crudo.S.map(c => Date.parse(c.utc)));
-    return [crudo.C, crudo.S];
   }
   function unir() {
-    const pasado = jornada !== null, { C, S, E, R, M } = pasado ? { C: [], S: [], E: {}, R: { hasta: ultimo() / 1000 }, M: {} } : crudo;
-    const [t0, t1] = borde(), dentro = t => !pasado || t >= t0 && t <= t1, antes = pasado ? Infinity : primero;
-    const viejas = [...horas.entries()].filter(([h, e]) => e.que === "lista" && (h + 1) * HORA > t0 && h * HORA <= t1).sort((a, b) => a[0] - b[0]).map(([, e]) => e.d);
-    window.EXTRA = E; window.MOVIMIENTO = M; window.RAYOS = R;
+    const { C, S, E, R, M } = crudo;
+    primero = Math.min(...C.map(ms), ...S.map(c => Date.parse(c.utc)));
+    const viejas = [...horas.entries()].filter(([h, e]) => e.que === "lista" && (h + 1) * HORA > Math.max(...C.map(ms)) - TOPE).sort((a, b) => a[0] - b[0]).map(([, e]) => e.d);
     if (viejas.length) {
       const extra = {}, mov = {}, rayos = [];
       viejas.forEach(d => {
@@ -78,7 +70,7 @@ window.Linea = (function () {
       window.MOVIMIENTO = mov;
       window.RAYOS = Object.assign({}, R, { lista: rayos.filter(r => r[0] < desde).sort((a, b) => a[0] - b[0]).concat(vivos) });
     }
-    return [viejas.flatMap(d => d.cuadros).filter(c => ms(c) < antes && dentro(ms(c))).concat(C), viejas.flatMap(d => d.sin_radar || []).filter(c => Date.parse(c.utc) < antes && dentro(Date.parse(c.utc))).concat(S)];
+    return [viejas.flatMap(d => d.cuadros).filter(c => ms(c) < primero).concat(C), viejas.flatMap(d => d.sin_radar || []).filter(c => Date.parse(c.utc) < primero).concat(S)];
   }
 
   // ---------------------------------------------------------------- Lo elegido
@@ -99,60 +91,13 @@ window.Linea = (function () {
     if ("dura" in q) dura = q.dura;
     if ("fin" in q) fin = q.fin;
     if ("paso" in q) paso = q.paso;
-    if (jornada === null && fin === null && dura === 6 * HORA) dura = null;      // las 6 horas de ahora son lo de siempre
+    if (fin === null && dura === 6 * HORA) dura = null;      // las 6 horas de ahora son lo de siempre
     if (avisar) avisar(!!q.alFinal);
     pintar();
     if (dura !== null) traer().then(si => { if (si) avisar(); pintar(); });
   }
 
-  // ---------------------------------------------------------------- Un día pasado
-  const fechaDe = (h, que) => new Date(h * HORA).toLocaleDateString("es-PE", Object.assign({ timeZone: "America/Lima" }, que));
-  const nombreDia = h => fechaDe(h, { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
-  async function traerDias() {
-    if (Date.now() - diasPedidos < OTRA_VEZ) return;
-    diasPedidos = Date.now();
-    try { const r = await Paquetes.viejo(CARPETA_VIEJA + "dias.json"); if (r.ok) { dias = (await r.json()).dias; pintarDias(); } else if (r.status !== 404) diasPedidos = 0; }
-    catch (e) { diasPedidos = 0; }                           // sin la lista, lo demás funciona igual
-  }
-  // Primero llega todo y recién ahí cambia el mapa: nunca se ve un día a medias con el nombre de otro. Abre en el momento con más lluvia
-  async function verDia(h) {
-    pedida = h; pintar();
-    const [, mm] = await Promise.all([traer(h), Acumulado.traerDia(h).catch(() => null)]);
-    if (pedida !== h) return;                                // mientras tanto se eligió otro
-    const hay = [...Array(25).keys()].some(i => { const e = horas.get(h + i); return e && e.que === "lista" && e.d.cuadros.length; });
-    if (!hay) { pintar(); return; }                          // queda pedida: la nota ofrece reintentar
-    pedida = null; jornada = h; dura = TOPE; fin = null; sinMm = !mm;
-    Acumulado.ponerDia(h, mm);
-    const E = {}; let mas = null, km = -1;
-    for (let i = 0; i < 25; i++) { const e = horas.get(h + i); if (e && e.que === "lista") Object.assign(E, e.d.extra); }
-    for (let i = 0; i < 25; i++) { const e = horas.get(h + i); if (e && e.que === "lista") e.d.cuadros.forEach(c => { const q = (E[c.radar.split("/").pop()] || {}).area_fria_con_lluvia_km2 || 0; if (q > km && ms(c) <= ultimo()) { km = q; mas = c.radar_utc; } }); }
-    avisar(mas); pintar();
-  }
-  function volver() {
-    const era = jornada !== null;
-    pedida = null; jornada = null; fin = null; sinMm = false; if (era) { dura = null; Acumulado.ponerDia(null); }
-    avisar(true); pintar();
-    if (dura !== null || abierto) traer().then(si => { if (si) avisar(); pintar(); });
-  }
-  function reintentar() {
-    if (pedida !== null) { verDia(pedida); return; }
-    if (sinMm) { const h = jornada; Acumulado.traerDia(h).then(mm => { if (jornada === h) { sinMm = false; Acumulado.ponerDia(h, mm); pintar(); } }).catch(() => {}); }
-    traer().then(si => { if (si) avisar(); pintar(); });
-  }
-  function pintarDias() {
-    const c = el("tramoDias");
-    if (!c) return;
-    c.hidden = el("tramoDiasNota").hidden = !dias || !dias.length;
-    if (c.hidden) return;
-    const elegido = pedida !== null ? pedida : jornada, uno = n => n.toFixed(1).replace(".", ",");
-    const boton = (h, a, b, titulo) => { const si = h === elegido; return '<button type="button" data-h="' + h + '" title="' + titulo + '" aria-pressed="' + si + '"' + (si ? ' class="activo"' : "") + "><b>" + a + "</b><span>" + b + "</span></button>"; };
-    const html = boton(null, "Ahora", "en vivo", "Volver a ahora") + dias.map(d => {
-      const f = fechaDe(d.h, { weekday: "short", day: "numeric", month: "short" }).replace(/[.,]/g, ""), m = (d.l || [])[0];
-      return boton(d.h, f[0].toUpperCase() + f.slice(1), !d.l ? "sin mm" : m ? m[0] + " " + uno(m[1]) + " mm" : "sin lluvia", "Ver el " + nombreDia(d.h));
-    }).join("");
-    if (c.dataset.html === html) return;
-    c.dataset.html = c.innerHTML = html;                     // la comparación evita rehacer la fila, y perder dónde iba, con cada cuadro
-  }
+  function volver() { cambiar({ fin: null, alFinal: true }); }
 
   // ---------------------------------------------------------------- Opciones
   const BARRAS = 96;                                         // una cada 15 minutos
@@ -162,7 +107,6 @@ window.Linea = (function () {
     abierto = si;
     el("tramo").hidden = !si;
     pintar();
-    if (si) traerDias();
     if (si) traer().then(hay => { if (hay) avisar(); pintar(); });
   }
   function dibujarBarras(a, b) {
@@ -185,12 +129,8 @@ window.Linea = (function () {
   function pintar() {
     const b = el("btnTramo");
     if (!b || !todos.length) return;
-    const aviso = el("diaVisto");
-    aviso.hidden = jornada === null && fin === null;
-    if (!aviso.hidden) {
-      const n = jornada !== null ? nombreDia(jornada) : "Viendo hasta " + (/^1:/.test(corta(fin)) ? "la " : "las ") + corta(fin) + (dia(fin) === dia(vivo()) ? "" : " del " + new Date(fin).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "long" }));
-      aviso.firstChild.textContent = n[0].toUpperCase() + n.slice(1); aviso.childNodes[1].textContent = jornada !== null ? "Día pasado · " : "";
-    }
+    el("lineaPasada").hidden = fin === null;
+    if (fin !== null) el("lineaPasada").firstChild.textContent = "Viendo hasta " + (/^1:/.test(corta(fin)) ? "la " : "las ") + corta(fin) + (dia(fin) === dia(ultimo()) ? "" : " del " + new Date(fin).toLocaleDateString("es-PE", { timeZone: "America/Lima", weekday: "long" }));
     const [a0, b0] = previo || tramo(), t = previo && mano !== "bloque" ? b0 - a0 : duracion();
     b.innerHTML = "<span>" + enTexto(t) + " · cada " + paso + " min</span>" + (abierto ? "" : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
     b.classList.toggle("activo", abierto || propio()); b.classList.toggle("largo", enTexto(t).length > 6);
@@ -205,8 +145,8 @@ window.Linea = (function () {
       m.setAttribute("aria-valuemin", 0); m.setAttribute("aria-valuemax", 1440); m.setAttribute("aria-valuenow", Math.round((q - t0) / MIN)); m.setAttribute("aria-valuetext", dia(q) + ", " + corta(q));
     });
     // Las dos horas van arriba, cada una sobre su manija, sin salirse ni pisarse
-    const ancho = el("tramoPista").clientWidth, ra = el("tramoHa"), rb = el("tramoHb"), pasado = jornada !== null, hoy = !pasado && dia(b0) === dia(ultimo());
-    ra.textContent = (pasado || dia(a0) !== dia(ultimo()) ? dia(a0) + ", " : "") + corta(a0); rb.textContent = (hoy ? "" : dia(b0) + ", ") + corta(b0);
+    const ancho = el("tramoPista").clientWidth, ra = el("tramoHa"), rb = el("tramoHb"), hoy = dia(b0) === dia(ultimo());
+    ra.textContent = (dia(a0) !== dia(ultimo()) ? dia(a0) + ", " : "") + corta(a0); rb.textContent = (hoy ? "" : dia(b0) + ", ") + corta(b0);
     let pa = Math.max(0, Math.min(ancho - ra.offsetWidth, xa / 100 * ancho - ra.offsetWidth / 2)), pb = Math.max(0, Math.min(ancho - rb.offsetWidth, xb / 100 * ancho - rb.offsetWidth / 2));
     const falta = pa + ra.offsetWidth + 10 - pb;
     if (falta > 0) { pa = Math.max(0, pa - falta / 2); pb = Math.min(ancho - rb.offsetWidth, pa + ra.offsetWidth + 10); pa = Math.min(pa, pb - ra.offsetWidth - 10); }
@@ -214,18 +154,9 @@ window.Linea = (function () {
     el("tramoDura").querySelectorAll("button").forEach(q => {
       const h = +q.dataset.h, si = t === h * HORA; q.classList.toggle("activo", si); q.setAttribute("aria-pressed", si); });
     el("tramoPaso").querySelectorAll("button").forEach(q => { const si = +q.dataset.m === paso; q.classList.toggle("activo", si); q.setAttribute("aria-pressed", si); });
-    pintarDias();
-    const j = pedida === null ? null : pedida, [de, a] = j === null ? borde() : [j * HORA, (j + 24) * HORA];
-    const estados = [...horas.entries()].filter(([h]) => (h + 1) * HORA > de && h * HORA <= a).map(([, e]) => e.que), va = estados.includes("bajando"), mal = estados.includes("falla") || sinMm;
-    const otra = ' <button type="button">Reintentar</button>', nota = j !== null ? va ? "Trayendo el " + nombreDia(j) + "…" : "No llegó el " + nombreDia(j) + "." + otra
-      : va ? "Trayendo las horas anteriores…" : mal ? "No llegaron algunos datos." + otra : corte();
-    el("tramoNota").innerHTML = nota; el("tramoNota").hidden = !nota;
-  }
-  // En un día pasado, si faltó el radar un buen rato se dice: la barra vacía podría parecer que no llovió
-  function corte() {
-    if (jornada === null) return "";
-    const l = todos.filter(c => !c.sinRadar).map(ms), [a, b] = borde(), r = [a, ...l, b].reduce((m, t, i, v) => i && t - v[i - 1] > 45 * MIN && t - v[i - 1] > m[1] - m[0] ? [v[i - 1], t] : m, [0, 0]);
-    return r[1] ? "Sin radar de " + corta(r[0]) + " a " + corta(r[1]) : "";
+    const estados = [...horas.entries()].filter(([h]) => (h + 1) * HORA > t0).map(([, e]) => e.que), va = estados.includes("bajando"), mal = estados.includes("falla");
+    el("tramoNota").innerHTML = va ? "Trayendo las horas anteriores…" : mal ? 'No llegaron algunas horas. <button type="button">Reintentar</button>' : "";
+    el("tramoNota").hidden = !va && !mal;
   }
   function iniciar(alCambiar) {
     avisar = alCambiar;
@@ -233,10 +164,9 @@ window.Linea = (function () {
     b.id = "btnTramo"; b.type = "button"; b.title = "Elegir qué horas ver y cada cuántos minutos";
     p.id = "tramo"; p.hidden = true; b.setAttribute("aria-controls", "tramo");
     const v = document.createElement("div");
-    v.id = "diaVisto"; v.hidden = true; v.setAttribute("role", "status"); v.innerHTML = '<b></b>Día pasado · <button type="button">Volver a ahora</button>'; v.lastChild.onclick = volver;
+    v.id = "lineaPasada"; v.hidden = true; v.setAttribute("role", "status"); v.innerHTML = '<b></b><button type="button">Volver a ahora</button>'; v.lastChild.onclick = volver;
     el("mapas").prepend(v);
-    p.innerHTML = '<div id="tramoFila"><div id="tramoDias" role="group" aria-label="Qué día ver" hidden></div><p id="tramoDiasNota" hidden>De 7 a. m. a 7 a. m. del día siguiente, con el lugar donde Senamhi midió más lluvia.</p></div>' +
-      '<div id="tramoHoras"><span id="tramoHa"></span><span id="tramoHb"></span></div>' +
+    p.innerHTML = '<div id="tramoHoras"><span id="tramoHa"></span><span id="tramoHb"></span></div>' +
       '<div id="tramoPista"><canvas id="tramoBarras"></canvas><div id="tramoSel" tabindex="0" role="slider" aria-label="Mover todo el tramo"></div>' +
       '<div class="asa" id="tramoA" tabindex="0" role="slider" aria-label="Desde"></div><div class="asa" id="tramoB" tabindex="0" role="slider" aria-label="Hasta"></div></div>' +
       '<div class="opciones"><div id="tramoDura" role="group" aria-label="Cuántas horas mostrar">' + [1, 3, 6, 12, 24].map(h => '<button type="button" data-h="' + h + '">' + h + " h</button>").join("") + "</div>" +
@@ -250,8 +180,7 @@ window.Linea = (function () {
       cambiar({ dura: h * HORA, fin: n, alFinal: n === null });
     } };
     el("tramoPaso").onclick = ev => { const m = +ev.target.dataset.m; if (m) cambiar({ paso: m }); };
-    el("tramoNota").onclick = ev => { if (ev.target.tagName === "BUTTON") reintentar(); };
-    el("tramoDias").onclick = ev => { const q = ev.target.closest("button"); if (!q) return; const h = q.dataset.h === "null" ? null : +q.dataset.h; if (h === null) volver(); else if (h !== jornada || pedida !== null) verDia(h); };
+    el("tramoNota").onclick = ev => { if (ev.target.tagName === "BUTTON") traer().then(si => { if (si) avisar(); pintar(); }); };
 
     // Las manijas cambian el largo; de entre las dos se agarra todo el tramo y se mueve como un bloque, sin cambiar cuánto dura. Tocar
     // fuera lleva el bloque ahí. Mientras se arrastra solo se mueve el marco; el mapa cambia al soltar
@@ -302,7 +231,7 @@ window.Linea = (function () {
     });
     pintar();
   }
-  return { recibir, unir, elegir, iniciar, pintar, propio, enTexto, duracion, enVivo: () => fin === null && jornada === null, dia: () => jornada,
+  return { recibir, unir, elegir, iniciar, pintar, propio, enTexto, duracion, enVivo: () => fin === null,
     // Con un tramo elegido, la hora que sale de las 6 de siempre se pide ya guardada, para que no quede un hueco
-    alDia: () => jornada === null && (dura !== null || abierto) ? traer() : Promise.resolve(false) };
+    alDia: () => dura !== null || abierto ? traer() : Promise.resolve(false) };
 })();
