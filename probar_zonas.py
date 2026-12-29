@@ -40,10 +40,11 @@ def _rumbo(f):
     return RUMBOS[round(math.atan2(f["vy"], f["vx"]) / (math.pi / 4)) % 8]
 
 
-def evaluar(mallas, cercano):
-    """{hora_utc: malla} -> una fila por zona con señal (regla) o con borde pero sin ella (regla None, para comparar)."""
+def evaluar(mallas, cercano, medidas):
+    """{hora_utc: malla} -> una fila por zona con señal (regla) o con borde pero sin ella (regla None, para comparar).
+    En medidas deja zonas.medir() de cada cuadro, para las otras pruebas."""
     cuadros = {t: mv.Cuadro(m) for t, m in mallas.items()}
-    medidas, filas, antes = {}, [], defaultdict(set)
+    filas, antes = [], defaultdict(set)
     for t, c in cuadros.items():
         prev = {k: q for k in mv.ATRASOS if (q := cercano(cuadros, t - timedelta(minutes=k)))}
         if mv.alcanza(prev):

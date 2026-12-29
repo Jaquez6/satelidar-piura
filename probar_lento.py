@@ -29,10 +29,11 @@ def _llego(cuadro, y, x, ux, uy):
     return float(cuadro.lluvia[np.rint(y + uy * ADELANTE).astype(int).clip(0, n), np.rint(x + ux * ADELANTE).astype(int).clip(0, n)].mean())
 
 
-def evaluar(mallas, cercano):
-    """{hora_utc: malla} -> una fila por zona con señal, y otra (regla None) por borde sin ninguna, para comparar."""
+def evaluar(mallas, cercano, medidas):
+    """{hora_utc: malla} -> una fila por zona con señal, y otra (regla None) por borde sin ninguna, para comparar.
+    medidas: {hora: zonas.medir()}, lo que ya midió probar_zonas.py."""
     cuadros = {t: mv.Cuadro(m) for t, m in mallas.items()}
-    medidas, filas, antes, serie_lenta = {}, [], {}, []
+    filas, antes, serie_lenta = [], {}, []
 
     def de_hoy(t):                            # la medición que ya usa la página; solo se calcula en los cuadros que hacen falta
         if t not in medidas:

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import movimiento as mv
 import probar_crecimiento
 import probar_lento
+import probar_nucleos
 import probar_variables
 import probar_zonas
 import r2_sync
@@ -34,10 +35,9 @@ def cercano(cuadros, t):
     return None
 
 
-def evaluar(mallas):
-    """{hora_utc: malla} -> lista de mediciones."""
-    cuadros = {t: mv.Cuadro(m) for t, m in mallas.items()}
-    medidas, filas = {}, []
+def evaluar(mallas, medidas):
+    """{hora_utc: malla} -> lista de mediciones. En medidas deja lo medido en cada cuadro, para probar_nucleos.py."""
+    cuadros, filas = {t: mv.Cuadro(m) for t, m in mallas.items()}, []
     for t, c in cuadros.items():
         antes = {k: cercano(cuadros, t - timedelta(minutes=k)) for k in mv.ATRASOS}
         antes = {k: q for k, q in antes.items() if q}
@@ -106,43 +106,51 @@ def informe(filas):
             ("Rápida (30 o más)", [f for f in claras if f["kmh"] >= 30])]))
 
 
-def medir_dia(dia, claves):
+def medir_dia(dia, claves, claves_dbz):
     """Todas las pruebas de un día. claves: {hora: archivo}, con un rato antes y después para que no falten cuadros."""
     s3 = r2_sync._cliente()
     ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
     fin = ini + timedelta(days=1)
+    def traer(k):
+        return s3.get_object(Bucket=r2_sync._bucket(), Key=k)["Body"].read()
+
     with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
-        datos = hilos.map(lambda k: s3.get_object(Bucket=r2_sync._bucket(), Key=k)["Body"].read(), claves.values())
-        mallas = {t: mv.leer(b) for t, b in zip(claves, datos)}
-    pruebas = (evaluar(mallas), probar_crecimiento.evaluar(mallas, cercano), probar_zonas.evaluar(mallas, cercano), probar_lento.evaluar(mallas, cercano))
+        mallas = {t: mv.leer(b) for t, b in zip(claves, hilos.map(traer, claves.values()))}
+        fuertes = {t: probar_nucleos.leer(b) for t, b in zip(claves_dbz, hilos.map(traer, claves_dbz.values()))}
+    manchas, por_zonas = {}, {}               # se miden una sola vez y las usan varias pruebas
+    pruebas = (evaluar(mallas, manchas), probar_crecimiento.evaluar(mallas, cercano), probar_zonas.evaluar(mallas, cercano, por_zonas),
+               probar_lento.evaluar(mallas, cercano, por_zonas), probar_nucleos.evaluar(mallas, fuertes, cercano, manchas, por_zonas))
     return dia, len(mallas), [[f for f in filas if ini <= f["t"] < fin] for filas in pruebas]
 
 
 def main():
     s3, desde = r2_sync._cliente(), datetime.now(timezone.utc) - timedelta(days=DIAS)
-    claves = {}
+    claves, claves_dbz = {}, {}               # la imagen de la página y los dBZ de cada cuadro
     for d in range(DIAS + 1):
         dia = (desde + timedelta(days=d)).strftime("%Y-%m-%d")
-        for k in r2_sync._listar(s3, f"{r2_sync.ARCHIVO}{dia}/"):
-            m = re.search(r"_(\d{8})-(\d{4})_.*_lluvia\.png$", k)
-            if m:
-                t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
-                claves[t] = k
-    print(f"{len(claves)} cuadros en el archivo.", flush=True)
+        for carpeta, final, lista in (("", "lluvia", claves), ("dbz/", "dbz", claves_dbz)):
+            for k in r2_sync._listar(s3, f"{r2_sync.ARCHIVO}{carpeta}{dia}/"):
+                m = re.search(rf"_(\d{{8}})-(\d{{4}})_.*_{final}\.png$", k)
+                if m:
+                    t = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+                    lista[t] = k
+    sin_dbz = len(claves.keys() - claves_dbz.keys())
+    print(f"{len(claves)} cuadros en el archivo; {sin_dbz} sin dBZ guardados.", flush=True)
 
     # Cada día por separado, varios a la vez: el Action se corta a los 40 minutos
-    filas, crecen, zonas, lentas = [], [], [], []
+    filas, crecen, zonas, lentas, nucleos = [], [], [], [], []
     borde = timedelta(minutes=80)
     dias = sorted({t.date() for t in claves})
     partes = [{t: k for t, k in sorted(claves.items())
                if (ini := datetime(d.year, d.month, d.day, tzinfo=timezone.utc)) - borde <= t < ini + timedelta(days=1) + borde} for d in dias]
+    partes_dbz = [{t: claves_dbz[t] for t in p if t in claves_dbz} for p in partes]
     with ProcessPoolExecutor(os.cpu_count()) as procesos:
-        for dia, cuantos, medidas in procesos.map(medir_dia, dias, partes):
-            for lista, nuevas in zip((filas, crecen, zonas, lentas), medidas):
+        for dia, cuantos, medidas in procesos.map(medir_dia, dias, partes, partes_dbz):
+            for lista, nuevas in zip((filas, crecen, zonas, lentas, nucleos), medidas):
                 lista += nuevas
             print(f"{dia}: {cuantos} cuadros, {len(medidas[0])} manchas", flush=True)
 
-    texto = probar_lento.informe(lentas) + "\n" + probar_variables.informe(lentas, DIAS) + "\n\n" + informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
+    texto = probar_nucleos.informe(nucleos, sin_dbz) + "\n" + probar_lento.informe(lentas) + "\n" + probar_variables.informe(lentas, DIAS) + "\n\n" + informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
     print(texto)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
