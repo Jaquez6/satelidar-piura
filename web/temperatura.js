@@ -41,9 +41,9 @@ window.Temperatura = (function () {
   // La de una ciudad en un cuadro (el que se ve, si no se indica) -> { t, a, q } o null. El último cuadro lleva la misma de la cabecera
   function de(c, principal, cuadro) {
     if (!visible() || CONF.sin.includes(c[0])) return null;
-    const s = Cabecera.estacion(c), l = P.estado().cuadros, k = cuadro || actual();
+    const s = Cabecera.estacion(c), k = cuadro || actual();
     if (!s || !k || !principal && km(c[1], c[2], s.la, s.lo) > CERCA_KM) return null;
-    const t = k === l[l.length - 1] ? s.t[0] : Cabecera.temperaturaEn(s, Date.parse(k.radar_utc)), q = anomalia(c[0]);
+    const t = P.esUltimo(k) ? s.t[0] : Cabecera.temperaturaEn(s, Date.parse(k.radar_utc)), q = anomalia(c[0]);
     return t === null ? null : { t, a: q ? q.a : null, q, s };
   }
   const mares = () => !visible() ? [] : CONF.mar.map(([clave, nombre, la, lo]) => {
@@ -51,7 +51,7 @@ window.Temperatura = (function () {
     return v && Date.now() - Date.parse(v[2] + "T05:00Z") < DIAS_MAR * 86400000 ? { nombre, la, lo, t: v[0], a: v[1], dia: v[2] } : null;
   }).filter(Boolean);
   // Cambia solo cuando hay otra hora u otros datos: con eso se decide si hay que volver a escribir los números
-  const firma = cuadro => { if (!visible()) return ""; const l = P.estado().cuadros, c = cuadro || actual(); return c ? datos().hecho + "|" + hora(c) + (c === l[l.length - 1] ? "u" : "") : ""; };
+  const firma = cuadro => { if (!visible()) return ""; const c = cuadro || actual(); return c ? datos().hecho + "|" + hora(c) + (P.esUltimo(c) ? "u" : "") : ""; };
 
   // ---------------------------------------------------------------- Textos y colores
   const coma = n => n.toFixed(1).replace(".", ","), grados = n => Math.round(n) + "°";

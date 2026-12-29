@@ -25,6 +25,31 @@
 #marcas span::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 6px; background: var(--suave); }
 #marcas i { position: absolute; top: -26px; width: 3px; margin-left: -1.5px; height: 4px; border-radius: 2px; background: var(--rayo); }
 
+/* Qué horas se ven y cada cuántos minutos (linea.js). El botón va en el espacio libre encima de Play; al abrirlo, las opciones salen debajo */
+#linea #btnTramo { position: absolute; left: 0; top: -4px; display: flex; align-items: center; justify-content: center; gap: 3px; width: auto; height: 22px; margin: 0; padding: 0 5px 0 8px; border-radius: 8px;
+  color: var(--suave); font-size: 11.5px; line-height: 1; white-space: nowrap; }
+#linea #btnTramo.largo { padding: 0 6px; font-size: 10.5px; letter-spacing: -.2px; }
+#linea #btnTramo svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+#linea #btnTramo.activo { padding-right: 8px; background: var(--acento); border-color: var(--acento); color: var(--sobre); font-weight: 600; }
+#linea #btnTramo::after { content: ""; position: absolute; inset: -9px -6px -5px; }   /* más fácil de tocar */
+#tramo { order: -2; flex: 1 1 100%; box-sizing: border-box; padding: 9px 12px 11px; border: 1px solid var(--borde); border-radius: 12px; background: var(--caja); }
+#tramo[hidden], #tramoNota[hidden] { display: none; }
+#tramoHoras { position: relative; height: 18px; margin: 0 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tramoHoras span { position: absolute; top: 0; white-space: nowrap; }
+#tramoPista { position: relative; height: 40px; margin: 2px 8px 0; touch-action: none; cursor: pointer; }
+#tramoBarras { position: absolute; left: 0; top: 4px; width: 100%; height: 32px; }
+#tramoSel { position: absolute; top: 2px; height: 36px; border: solid #ffd21f; border-width: 2px 0; background: rgba(255,210,31,.08); pointer-events: none; }
+#tramo .asa { position: absolute; top: -2px; width: 44px; height: 44px; margin-left: -22px; cursor: ew-resize; outline: none; }
+#tramo .asa::before { content: ""; position: absolute; left: 16px; top: 4px; width: 12px; height: 36px; border-radius: 5px; background: #ffd21f; box-shadow: 0 0 0 1px #0005; }
+#tramo .asa::after { content: ""; position: absolute; left: 21px; top: 15px; width: 2px; height: 14px; border-radius: 1px; background: #5d4b00; }
+#tramo .asa:focus-visible::before { outline: 2px solid var(--foco); outline-offset: 2px; }
+#tramo .opciones { display: flex; flex-wrap: wrap; gap: 7px 18px; margin-top: 10px; }
+#tramoDura, #tramoPaso { display: flex; flex: 1 1 250px; gap: 5px; }
+#tramo .opciones button { flex: 1; padding: 7px 2px; font-size: 12.5px; white-space: nowrap; }
+#tramo .opciones button.activo { background: var(--acento); border-color: var(--acento); color: var(--sobre); font-weight: 600; }
+#tramoNota { margin: 9px 0 0; color: var(--suave); font-size: 12px; }
+#tramoNota button { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-decoration: underline; }
+
 /* Las capas y exportar: el ícono arriba y una palabra corta debajo, igual en PC y en celular. Así ocupan una sola fila */
 #linea { order: -2; }
 #acciones { order: -1; gap: 3px; flex-wrap: nowrap; }
@@ -157,6 +182,8 @@
   #linea button { width: 36px; height: 36px; margin-top: 3px; }
   #linea #btnPlay { width: 42px; height: 42px; margin-top: 0; }
   #linea #velocidad button { margin: 0; }
+  #linea #btnTramo, #linea #btnTramo.largo { position: relative; top: 0; order: 1; height: 30px; margin: 6px 6px 0 2px; padding: 0 10px; font-size: 13px; letter-spacing: 0; }
+  #linea #pista { order: 2; }
   #acciones { order: 1; }                           /* en PC: Satélite, Nubes y Lluvia, y después las opciones */
   #velocidad { width: 130px; }
   #pista { padding-top: 27px; }

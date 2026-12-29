@@ -19,7 +19,7 @@ window.Rios = (function () {
   const limaDe = h => new Date((h - 5) * 3600000);
   // ---------------------------------------------------------------- Lectura
   // Hora hasta la que se mira: la del cuadro o, en el último, la de ahora
-  function horaDe(c) { const l = P.estado().cuadros; return Math.floor((c === l[l.length - 1] ? Date.now() : Date.parse(c.radar_utc)) / 3600000); }
+  function horaDe(c) { return Math.floor((P.esUltimo(c) ? Date.now() : Date.parse(c.radar_utc)) / 3600000); }
   const PECHP = "Proyecto Especial Chira Piura";
   const nivelDe = (e, v) => e.um ? e.um.filter(u => v >= u).length : 0;
   // Hacia dónde va: primero lo que cambió en la última hora (5 % o 10 cm); si fue poco, en unas 3 horas (3 % o 10 cm), porque un río

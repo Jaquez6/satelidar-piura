@@ -24,6 +24,15 @@ window.Paquetes = (function () {
     return fetch(ruta, opciones);
   }
 
+  // Las horas ya guardadas (linea.js). Van aparte: si fallan, no cuentan para dejar de usar DATOS, y nunca se piden al Worker
+  async function viejo(ruta) {
+    for (let i = 0; ; i++) {
+      const r = await fetch((window.DATOS || "") + ruta).catch(() => null);
+      if (r && (r.ok || r.status === 404) || i === 1) { if (r) return r; throw new Error("sin conexión"); }
+      await esperar(0);
+    }
+  }
+
   const horaDe = c => c.radar_utc.replace(/\D/g, "").slice(0, 10);
   const conTipo = (sat, t) => t === "azul" ? sat : sat.replace("_sat.png", "_sat_" + t + ".png");
   const tipoDe = u => /_sat_gris\.png$/.test(u) ? "gris" : /_sat_senamhi\.png$/.test(u) ? "senamhi" : "azul";
@@ -32,10 +41,10 @@ window.Paquetes = (function () {
     if (window.CUADROS === visto) return;
     const antes = visto && new Set(visto.map(c => c.radar));
     visto = window.CUADROS || [];
-    const q = window.PAQUETES || {}, nuevos = antes ? visto.filter(c => !antes.has(c.radar)) : [];
+    const q = window.PAQUETES || {}, nuevos = antes ? visto.filter(c => !c.paq && !antes.has(c.radar)) : [];
     donde.clear();
     visto.forEach(c => {
-      const h = horaDe(c), poner = (u, t) => { if (q[t] && q[t][h] && !u.startsWith("data:")) donde.set(u, q[t][h]); };
+      const h = horaDe(c), de = t => c.paq ? c.paq[t] : q[t] && q[t][h], poner = (u, t) => { if (de(t) && !u.startsWith("data:")) donde.set(u, de(t)); };
       poner(c.radar, "azul");
       if (c.sat) ["azul", "gris", "senamhi"].forEach(t => poner(conTipo(c.sat, t), t));
     });
@@ -50,7 +59,7 @@ window.Paquetes = (function () {
       try {
         let r = null;
         for (let i = 0; ; i++) {
-          r = await bajar(paq).catch(() => null);
+          r = await (paq.startsWith("archivo/") ? viejo : bajar)(paq).catch(() => null);
           if (r && (r.ok || r.status === 404) || i === ESPERAS.length) break;
           await esperar(i);
         }
@@ -92,16 +101,16 @@ window.Paquetes = (function () {
     capa.pedida = url;
     pedir(url, u => { if (capa.pedida === url && capa._url !== u) capa.setUrl(u); });
   }
-  // ¿Se puede mostrar este cuadro ya? De paso adelanta todos los demás, para la animación.
+  // ¿Se puede mostrar este cuadro ya? De paso adelanta los demás de la línea, para la animación.
   function listo(c) {
     revisar();
     if (!c) return true;
     const de = x => [x.radar].concat(x.sat ? [...tipos].map(t => conTipo(x.sat, t)) : []);
-    const i = visto.indexOf(c);
-    visto.slice(i).concat(visto.slice(0, i)).forEach(x => de(x).forEach(u => { const p = falta(u); if (p) cargar(p); }));
+    const linea = window.EN_LINEA || visto, i = Math.max(0, linea.indexOf(c));
+    linea.slice(i).concat(linea.slice(0, i)).forEach(x => de(x).forEach(u => { const p = falta(u); if (p) cargar(p); }));
     const si = !de(c).some(falta);
     document.getElementById("btnPlay").classList.toggle("cargando", !si);
     return si;
   }
-  return { pedir, poner, listo, bajar, ESPERAS };
+  return { pedir, poner, listo, bajar, viejo, ESPERAS };
 })();

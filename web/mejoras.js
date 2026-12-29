@@ -269,7 +269,7 @@ window.Mejoras = (function () {
   function ponerBurbuja(c, i, n) {
     const b = el("burbuja"), pista = el("pista").clientWidth;
     let nota = dia(c.radar_utc);
-    if (i === n - 1) {
+    if (P.esUltimo(c)) {
       const min = Math.max(0, Math.round((Date.now() - Date.parse(c.radar_utc)) / 60000));
       nota += " · hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h");
     }
@@ -297,7 +297,7 @@ window.Mejoras = (function () {
     Acumulado.pintar(c); Rios.pintar(c);
     Movimiento.pintar(c); Vientos.pintar(c);
     Cabecera.revisar();
-    const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
+    const firma = [e.cuadros.length, c && e.cuadros[0].radar_utc, e.cuadros[e.cuadros.length - 1].radar_utc, el("marcas").clientWidth, verRayos, window.RAYOS && window.RAYOS.hasta].join();
     if (firma !== firmaMarcas) { firmaMarcas = firma; ponerMarcas(e.cuadros); }
   }
 
@@ -379,7 +379,7 @@ window.Mejoras = (function () {
   function rotulo(pos, c) {
     const s = pos.estacion = pos.estacion === undefined ? Cabecera.estacion(pos.lugar) : pos.estacion;
     if (!s) return pos.zona;
-    const cuadros = P.estado().cuadros, t = c === cuadros[cuadros.length - 1] ? s.t[0] : Cabecera.temperaturaEn(s, Date.parse(c.radar_utc));
+    const t = P.esUltimo(c) ? s.t[0] : Cabecera.temperaturaEn(s, Date.parse(c.radar_utc));
     return pos.lugar[0] + (t === null ? "" : " · " + t.toFixed(1) + " °C");
   }
 
@@ -462,8 +462,9 @@ window.Mejoras = (function () {
     ctx.textAlign = "left"; ctx.fillText(hora(ini), lx - 3, ly + 19);
     ctx.textAlign = "right"; ctx.fillText(hora(fin), lx + lw + 3, ly + 19);
     ctx.textAlign = "center";
-    const cada = fin - ini > 4500000 ? 3600000 : 1800000;    // horas en punto (o medias, si dura poco)
-    for (let f = Math.ceil(ini / cada) * cada; f < fin; f += cada) {
+    const cada = [.5, 1, 2, 3, 4, 6].map(h => h * 3600000).find(p => lw * p / (fin - ini) > 80) || 6 * 3600000;    // cada cuánto cabe una hora escrita
+    const lima = 5 * 3600000;                                // para que caigan en horas de Perú
+    for (let f = Math.ceil((ini - lima) / cada) * cada + lima; f < fin; f += cada) {
       const x = en(f);
       ctx.fillStyle = "#cbd0d6"; ctx.fillRect(x - 1, ly - 3, 2, 6);
       if (x > lx + 95 && x < lx + lw - 95) { ctx.fillStyle = "#9ba5af"; ctx.fillText(hora(f), x, ly + 19); }
@@ -524,8 +525,8 @@ window.Mejoras = (function () {
   let generacion = 0;
   async function prepararCuadros(horas, escala, opciones) {
     const e = P.estado();
-    const fin = Date.parse(e.cuadros[e.indice].radar_utc);
-    const lista = e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
+    const todo = horas === "tramo", fin = Date.parse(e.cuadros[todo ? e.cuadros.length - 1 : e.indice].radar_utc);
+    const lista = todo ? e.cuadros.slice() : e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
     const am = altoMapa(true), caja = [0, ARRIBA, LADO, ARRIBA + am], deQuien = Vientos.visible() ? Vientos : Movimiento, conEstelas = deQuien.paraVideo(lista, encuadre(am), caja);
     const alto = ALTO, hoja = () => {
@@ -767,18 +768,30 @@ window.Mejoras = (function () {
   }
   function prepararVideo() {
     const d = ventana('<h2>Exportar video</h2><div id="vidCuerpo"></div>' +
-      '<div class="fila" id="vidHoras"><span>Duración:</span><button data-h="1">1 hora</button><button data-h="2">2 horas</button><button data-h="3">3 horas</button></div>' +
+      '<div class="fila" id="vidHoras"><span>Duración:</span><button data-h="tramo" hidden></button><button data-h="1">1 hora</button><button data-h="2">2 horas</button><button data-h="3">3 horas</button></div>' +
       '<div class="fila" id="vidTipos"><span>Formato:</span><button data-t="mp4">Video</button><button data-t="gif">GIF</button></div>' +
       '<div class="fila"><button id="vidCompartir" class="principal" hidden>Compartir</button>' +
       '<button id="vidBajar" class="principal" hidden>Descargar</button><button data-cerrar>Cerrar</button></div>');
     const q = s => d.querySelector(s);
     let url = null, horas = 2, tipo = null, vez = 0;
+    // Un tramo largo se puede exportar: quien lo elige sabe cuánto va a durar, y que tarda más
+    const largo = gif => {
+      const n = horas === "tramo" ? P.estado().cuadros.length : 0, s = Math.round(n * (gif ? PASOS_GIF * TIEMPO_GIF / 1000 : PASOS / FPS));
+      return s < 20 ? "" : " Durará " + (s < 90 ? s + " segundos" : (s / 60).toFixed(1).replace(".", ",") + " minutos") + (n > 100 ? " y puede tardar un buen rato en armarse." : ".");
+    };
+    // Con un tramo elegido en la línea se exporta ese tramo; si no, las últimas 1, 2 o 3 horas, como siempre
+    function ofrecerTramo() {
+      const si = Linea.propio();
+      d.querySelectorAll("[data-h]").forEach(b => { b.hidden = si !== (b.dataset.h === "tramo"); });
+      q('[data-h="tramo"]').textContent = "Lo elegido en la línea: " + Linea.enTexto(Linea.duracion());
+      if (si) horas = "tramo"; else if (horas === "tramo") horas = 2;
+    }
     async function hacer() {
       const mia = ++vez, gif = tipo === "gif", nombre = gif ? "GIF" : "video";
-      d.querySelectorAll("[data-h]").forEach(b => b.classList.toggle("activo", +b.dataset.h === horas));
+      d.querySelectorAll("[data-h]").forEach(b => b.classList.toggle("activo", b.dataset.h === String(horas)));
       d.querySelectorAll("[data-t]").forEach(b => b.classList.toggle("activo", b.dataset.t === tipo));
       q("#vidCompartir").hidden = q("#vidBajar").hidden = true;
-      q("#vidCuerpo").innerHTML = "<p>Armando el " + nombre + '…</p><progress max="1" value="0"></progress>';
+      q("#vidCuerpo").innerHTML = "<p>Armando el " + nombre + "…" + largo(gif) + '</p><progress max="1" value="0"></progress>';
       let f;
       try { f = await (gif ? crearGif : crearVideo)(horas, v => { const p = q("progress"); if (p && mia === vez) p.value = v; }); }
       catch (err) {
@@ -794,11 +807,11 @@ window.Mejoras = (function () {
         (f.size / 1048576).toFixed(1).replace(".", ",") + " MB · Sale la zona que tienes en pantalla. Para otra, cierra, acércate en el mapa y vuelve a exportar.</small></p>";
       ofrecer(q("#vidCompartir"), q("#vidBajar"), f, url);
     }
-    q("#vidHoras").addEventListener("click", ev => { if (ev.target.dataset.h) { horas = +ev.target.dataset.h; hacer(); } });
+    q("#vidHoras").addEventListener("click", ev => { if (ev.target.dataset.h) { horas = ev.target.dataset.h === "tramo" ? "tramo" : +ev.target.dataset.h; hacer(); } });
     q("#vidTipos").addEventListener("click", ev => { if (ev.target.dataset.t) { tipo = ev.target.dataset.t; hacer(); } });
     d.addEventListener("close", () => { generacion++; vez++; const v = q("video"); if (v) v.pause(); });
     el("btnVideo").onclick = async () => {
-      P.parar(); d.showModal();
+      P.parar(); ofrecerTramo(); d.showModal();
       if (!tipo) {                                           // la primera vez: ¿este equipo puede crear video?
         const puede = await codecDeVideo();
         tipo = puede ? "mp4" : "gif";
@@ -892,7 +905,7 @@ window.Mejoras = (function () {
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { intentos = 0; revisar(); } });
     setInterval(() => {                                      // mantiene al día el "hace N min"
       const e = P && P.estado(), n = e ? e.cuadros.length : 0;
-      if (!n || document.hidden || e.indice !== n - 1) return;
+      if (!n || document.hidden || !P.esUltimo(e.cuadros[e.indice])) return;
       ponerBurbuja(e.cuadros[n - 1], n - 1, n);
       P.avisar();
     }, 20000);
