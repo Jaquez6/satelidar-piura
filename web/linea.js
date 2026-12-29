@@ -89,6 +89,7 @@ window.Linea = (function () {
     if ("dura" in q) dura = q.dura;
     if ("fin" in q) fin = q.fin;
     if ("paso" in q) paso = q.paso;
+    if (fin === null && dura === 6 * HORA) dura = null;      // las 6 horas de ahora son lo de siempre
     if (avisar) avisar(!!q.alFinal);
     pintar();
     if (dura !== null) traer().then(si => { if (si) avisar(); pintar(); });
@@ -124,7 +125,7 @@ window.Linea = (function () {
   function pintar() {
     const b = el("btnTramo");
     if (!b || !todos.length) return;
-    const [a0, b0] = previo || tramo(), t = previo ? b0 - a0 : duracion();
+    const [a0, b0] = previo || tramo(), t = previo && mano !== "bloque" ? b0 - a0 : duracion();
     b.innerHTML = "<span>" + enTexto(t) + " · cada " + paso + " min</span>" + (abierto ? "" : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
     b.classList.toggle("activo", abierto || propio()); b.classList.toggle("largo", enTexto(t).length > 6);
     b.setAttribute("aria-expanded", abierto);
@@ -132,7 +133,7 @@ window.Linea = (function () {
     const [t0] = borde(), x = q => Math.max(0, Math.min(100, (q - t0) / TOPE * 100)), xa = x(a0), xb = x(b0);
     dibujarBarras(a0, b0);
     el("tramoSel").style.left = xa + "%"; el("tramoSel").style.width = xb - xa + "%";
-    [["tramoA", xa, a0, "Desde"], ["tramoB", xb, b0, "Hasta"]].forEach(([id, p, q]) => {
+    [["tramoA", xa, a0], ["tramoB", xb, b0], ["tramoSel", xa, b0]].forEach(([id, p, q]) => {
       const m = el(id);
       m.style.left = p + "%";
       m.setAttribute("aria-valuemin", 0); m.setAttribute("aria-valuemax", 1440); m.setAttribute("aria-valuenow", Math.round((q - t0) / MIN)); m.setAttribute("aria-valuetext", dia(q) + ", " + corta(q));
@@ -145,11 +146,11 @@ window.Linea = (function () {
     if (falta > 0) { pa = Math.max(0, pa - falta / 2); pb = Math.min(ancho - rb.offsetWidth, pa + ra.offsetWidth + 10); pa = Math.min(pa, pb - ra.offsetWidth - 10); }
     ra.style.left = pa + "px"; rb.style.left = pb + "px";
     el("tramoDura").querySelectorAll("button").forEach(q => {
-      const h = +q.dataset.h, si = !previo && fin === null && (h === 6 ? dura === null : dura === h * HORA); q.classList.toggle("activo", si); q.setAttribute("aria-pressed", si); });
+      const h = +q.dataset.h, si = t === h * HORA; q.classList.toggle("activo", si); q.setAttribute("aria-pressed", si); });
     el("tramoPaso").querySelectorAll("button").forEach(q => { const si = +q.dataset.m === paso; q.classList.toggle("activo", si); q.setAttribute("aria-pressed", si); });
     const estados = [...horas.entries()].filter(([h]) => (h + 1) * HORA > t0).map(([, e]) => e.que), va = estados.includes("bajando"), mal = estados.includes("falla");
-    el("tramoNota").innerHTML = va ? "Trayendo las horas anteriores…" : mal ? 'No llegaron algunas horas. <button type="button">Reintentar</button>' : "";
-    el("tramoNota").hidden = !va && !mal;
+    el("tramoNota").innerHTML = va ? "Trayendo las horas anteriores…" : mal ? 'No llegaron algunas horas. <button type="button">Reintentar</button>' : fin !== null ? '<button type="button" data-ahora>Volver a ahora</button>' : "";
+    el("tramoNota").hidden = !va && !mal && fin === null;
   }
   function iniciar(alCambiar) {
     avisar = alCambiar;
@@ -157,44 +158,62 @@ window.Linea = (function () {
     b.id = "btnTramo"; b.type = "button"; b.title = "Elegir qué horas ver y cada cuántos minutos";
     p.id = "tramo"; p.hidden = true; b.setAttribute("aria-controls", "tramo");
     p.innerHTML = '<div id="tramoHoras"><span id="tramoHa"></span><span id="tramoHb"></span></div>' +
-      '<div id="tramoPista"><canvas id="tramoBarras"></canvas><div id="tramoSel"></div>' +
+      '<div id="tramoPista"><canvas id="tramoBarras"></canvas><div id="tramoSel" tabindex="0" role="slider" aria-label="Mover todo el tramo"></div>' +
       '<div class="asa" id="tramoA" tabindex="0" role="slider" aria-label="Desde"></div><div class="asa" id="tramoB" tabindex="0" role="slider" aria-label="Hasta"></div></div>' +
       '<div class="opciones"><div id="tramoDura" role="group" aria-label="Cuántas horas mostrar">' + [1, 3, 6, 12, 24].map(h => '<button type="button" data-h="' + h + '">' + h + " h</button>").join("") + "</div>" +
       '<div id="tramoPaso" role="group" aria-label="Cada cuántos minutos va un cuadro">' + [5, 10, 15].map(m => '<button type="button" data-m="' + m + '">cada ' + m + " min</button>").join("") + "</div></div>" +
       '<p id="tramoNota" role="status" hidden></p>';
     el("linea").appendChild(b); el("linea").after(p);
     b.onclick = () => abrir(!abierto);
-    el("tramoDura").onclick = ev => { const h = +ev.target.dataset.h; if (h) cambiar({ dura: h === 6 ? null : h * HORA, fin: null, alFinal: true }); };
+    el("tramoDura").onclick = ev => { const h = +ev.target.dataset.h; if (h) {
+      // En el pasado conserva dónde termina; si así no entra, se corre hacia adelante
+      const f = fin === null ? null : Math.max(fin, Math.ceil(borde()[0] / (PASO * MIN)) * PASO * MIN + h * HORA), n = f === null || f >= ultimo() ? null : f;
+      cambiar({ dura: h * HORA, fin: n, alFinal: n === null });
+    } };
     el("tramoPaso").onclick = ev => { const m = +ev.target.dataset.m; if (m) cambiar({ paso: m }); };
-    el("tramoNota").onclick = ev => { if (ev.target.tagName === "BUTTON") traer().then(si => { if (si) avisar(); pintar(); }); };
+    el("tramoNota").onclick = ev => { if ("ahora" in ev.target.dataset) cambiar({ fin: null, alFinal: true }); else if (ev.target.tagName === "BUTTON") traer().then(si => { if (si) avisar(); pintar(); }); };
 
-    // Las manijas. Mientras se arrastra solo se mueve el marco; el mapa cambia al soltar
+    // Las manijas cambian el largo; de entre las dos se agarra todo el tramo y se mueve como un bloque, sin cambiar cuánto dura. Tocar
+    // fuera lleva el bloque ahí. Mientras se arrastra solo se mueve el marco; el mapa cambia al soltar
     const pista = el("tramoPista"), CINCO = PASO * MIN;
+    let agarre = 0, desde = null;                            // dónde se agarró el bloque, y el tramo que había al empezar
     const mover = (q, t) => {
       const [t0, t1] = borde(), [a, c] = previo || tramo(), r = Math.round(t / CINCO) * CINCO;
-      previo = q === "a" ? [Math.max(Math.ceil(t0 / CINCO) * CINCO, Math.min(r, c - MENOR)), c] : [a, Math.min(t1, Math.max(r, a + MENOR))];
+      if (q === "bloque") {
+        const largo = Math.min(duracion(), TOPE), fin2 = Math.max(Math.ceil(t0 / CINCO) * CINCO + largo, Math.min(t1, r));
+        previo = [Math.max(t0, Math.min(t1, fin2) - largo), Math.min(t1, fin2)];
+      } else previo = q === "a" ? [Math.max(Math.ceil(t0 / CINCO) * CINCO, Math.min(r, c - MENOR)), c] : [a, Math.min(t1, Math.max(r, a + MENOR))];
       pintar();
     };
     const soltar = () => {
-      if (!previo) { mano = null; return; }
+      const q = mano, era = desde;
+      mano = desde = null; pista.classList.remove("moviendo");
+      if (!previo) return;
       const [a, c] = previo, alFinal = c >= ultimo();
-      previo = null; mano = null;
-      cambiar({ dura: Math.min(TOPE, c - a), fin: alFinal ? null : c });
+      previo = null;
+      if (era && era[0] === a && era[1] === c) { pintar(); return; }
+      cambiar({ dura: q === "bloque" ? duracion() : Math.min(TOPE, c - a), fin: alFinal ? null : c });
     };
     pista.addEventListener("pointerdown", ev => {
-      const r = pista.getBoundingClientRect(), t0 = borde()[0], [a, c] = tramo(), x = ev.clientX - r.left, px = t => (t - t0) / TOPE * r.width;
-      mano = Math.abs(x - px(a)) < Math.abs(x - px(c)) || (px(c) - px(a) < 4 && x < px(a)) ? "a" : "b";      // tocar en cualquier parte lleva la manija más cercana
+      if (ev.button) return;
+      const r = pista.getBoundingClientRect(), t0 = borde()[0], [a, c] = tramo(), x = ev.clientX - r.left, en = t => (t - t0) / TOPE * r.width;
+      const xa = en(a), xc = en(c), dentro = Math.min(10, (xc - xa) * .25);      // cuánto de la manija se toca hacia adentro: en un tramo corto, casi nada
+      mano = x > xa - 26 && x < xa + dentro ? "a" : x > xc - dentro && x < xc + 26 ? "b" : "bloque";
+      desde = [a, c];
+      const t = t0 + x / r.width * TOPE, fuera = mano === "bloque" && (x < xa || x > xc);
+      agarre = mano === "a" ? a - t : mano === "b" ? c - t : fuera ? duracion() / 2 : c - t;
       pista.setPointerCapture(ev.pointerId); ev.preventDefault();
-      el(mano === "a" ? "tramoA" : "tramoB").focus({ preventScroll: true });
-      if (Math.abs(x - px(mano === "a" ? a : c)) > 22) mover(mano, t0 + x / r.width * TOPE);
+      pista.classList.toggle("moviendo", mano === "bloque");
+      el({ a: "tramoA", b: "tramoB", bloque: "tramoSel" }[mano]).focus({ preventScroll: true });
+      if (fuera) mover(mano, t + agarre);
     });
-    pista.addEventListener("pointermove", ev => { if (!mano) return; const r = pista.getBoundingClientRect(); mover(mano, borde()[0] + (ev.clientX - r.left) / r.width * TOPE); });
+    pista.addEventListener("pointermove", ev => { if (!mano) return; const r = pista.getBoundingClientRect(); mover(mano, borde()[0] + (ev.clientX - r.left) / r.width * TOPE + agarre); });
     pista.addEventListener("pointerup", soltar);
-    pista.addEventListener("pointercancel", () => { previo = null; mano = null; pintar(); });
-    [["tramoA", "a", 0], ["tramoB", "b", 1]].forEach(([id, q, i]) => el(id).addEventListener("keydown", ev => {
+    pista.addEventListener("pointercancel", () => { previo = mano = desde = null; pista.classList.remove("moviendo"); pintar(); });
+    [["tramoA", "a", 0], ["tramoB", "b", 1], ["tramoSel", "bloque", 1]].forEach(([id, q, i]) => el(id).addEventListener("keydown", ev => {
       const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -12, PageUp: 12 }[ev.key];
       if (!d) return;
-      ev.preventDefault(); mover(q, (previo || tramo())[i] + d * CINCO); soltar();
+      ev.preventDefault(); mano = q; mover(q, tramo()[i] + d * CINCO); soltar();
     }));
     window.addEventListener("resize", pintar);
     pintar();
