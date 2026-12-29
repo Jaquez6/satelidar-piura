@@ -25,9 +25,10 @@ window.Paquetes = (function () {
   }
 
   // Las horas ya guardadas (linea.js). Van aparte: si fallan, no cuentan para dejar de usar DATOS, y nunca se piden al Worker
+  const ALMACEN = window.DATOS || "";
   async function viejo(ruta) {
     for (let i = 0; ; i++) {
-      const r = await fetch((window.DATOS || "") + ruta).catch(() => null);
+      const r = await fetch(ALMACEN + ruta).catch(() => null);
       if (r && (r.ok || r.status === 404) || i === 1) { if (r) return r; throw new Error("sin conexión"); }
       await esperar(0);
     }
@@ -67,7 +68,7 @@ window.Paquetes = (function () {
       try {
         let r = null;
         for (let i = 0; ; i++) {
-          r = await (paq.startsWith("archivo/") ? viejo : bajar)(paq).catch(() => null);
+          r = await (paq.includes("/pasado/") ? viejo : bajar)(paq).catch(() => null);
           if (r && (r.ok || r.status === 404) || i === ESPERAS.length) break;
           await esperar(i);
         }

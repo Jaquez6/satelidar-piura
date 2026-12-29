@@ -7,13 +7,16 @@ La página solo tiene las últimas 6 horas, y los mm de las estaciones, las últ
   archivo/historial/AAAA-MM-DD/gris-HH.bin      nubes en blanco y negro
   archivo/historial/AAAA-MM-DD/senamhi-HH.bin   nubes con colores Senamhi
   archivo/historial/AAAA-MM-DD/mm.json          mm y temperatura por hora de cada estación, y total oficial
-  archivo/historial/dias.json                   qué días pasados se pueden ver en la página y dónde llovió más en cada uno
+  archivo/historial/dias.json                   qué días están guardados y dónde llovió más en cada uno
+
+Todo eso es privado. La página ve solo una copia de los últimos 3 días en datos/pasado/, con los mismos nombres; lo más viejo se borra de ahí.
 
 Fechas y horas en UTC (Perú + 5). Cada hora se guarda una sola vez, cuando ya cerró. Los mm se completan durante 4 días,
 porque Senamhi a veces publica tarde. El formato de los paquetes está en paquetes.py; el de los mm, en worker/estaciones.js.
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
@@ -22,6 +25,8 @@ import r2_sync
 from paquetes import _leer_js
 
 CARPETA = r2_sync.ARCHIVO + "historial/"
+PUBLICA = r2_sync.PREFIJO + "pasado/"
+A_LA_VISTA = 3                        # días pasados que se pueden ver en la página
 CERRADA = timedelta(minutes=30)       # espera tras terminar la hora: llegan el último cuadro, sus nubes y sus rayos
 COMPACTO = {"separators": (",", ":"), "ensure_ascii": False}
 
@@ -144,11 +149,16 @@ def mas_lluvia(partes, h0, cuantos=3):
     return [list(x) for x in sorted(r, key=lambda x: -x[1]) if x[1] > 0][:cuantos]
 
 
+def _ultimo_dia(ahora):
+    """Hora en que empezó el último día que ya terminó."""
+    return int((ahora - CERRADA).timestamp() // 3600 - SIETE) // 24 * 24 + SIETE - 24
+
+
 def _guardar_dias(s3, ahora):
-    """Pone al día la lista. Devuelve cuántos días tiene."""
+    """Pone al día la lista y la devuelve."""
     guardada = _leer(s3, CARPETA + "dias.json")
     lista = {d["h"]: d for d in (guardada or {}).get("dias", [])}
-    ultimo = int((ahora - CERRADA).timestamp() // 3600 - SIETE) // 24 * 24 + SIETE - 24      # el último que ya terminó
+    ultimo = _ultimo_dia(ahora)
 
     def carpeta(h):
         return f"{CARPETA}{datetime.fromtimestamp(h * 3600, timezone.utc):%Y-%m-%d}/"
@@ -166,7 +176,35 @@ def _guardar_dias(s3, ahora):
     nueva = {"dias": [lista[h] for h in sorted(lista, reverse=True)]}
     if nueva["dias"] and nueva != guardada:
         _escribir(s3, CARPETA + "dias.json", nueva, 300)
-    return len(lista)
+    return nueva["dias"]
+
+
+def _publicar(s3, dias, ahora):
+    """Deja en datos/pasado/ solo lo que la página puede mostrar: los últimos días y lo que va del de hoy. Devuelve (copiados, borrados)."""
+    desde = _ultimo_dia(ahora) - 24 * (A_LA_VISTA - 1)
+    # Los mm van desde el día anterior, porque el mapa muestra también el total de "ayer"
+    hay = {}
+    for dia in range(desde // 24 - 1, int(ahora.timestamp()) // 86400 + 1):
+        for clave, fecha in r2_sync._listar(s3, f"{CARPETA}{datetime.fromtimestamp(dia * 86400, timezone.utc):%Y-%m-%d}/").items():
+            m = re.search(r"(\d\d)\.(json|bin)$", clave)
+            if clave.endswith("/mm.json") or m and dia * 24 + int(m.group(1)) >= desde:
+                hay[clave[len(CARPETA):]] = fecha
+    puestos = r2_sync._listar(s3, PUBLICA)
+    copiar = [k for k, fecha in hay.items() if PUBLICA + k not in puestos or puestos[PUBLICA + k] < fecha]
+
+    def copia(k):
+        s3.copy_object(Bucket=r2_sync._bucket(), Key=PUBLICA + k, CopySource={"Bucket": r2_sync._bucket(), "Key": CARPETA + k})
+
+    with ThreadPoolExecutor(8) as hilos:             # primero los paquetes: el JSON de una hora nunca apunta a algo que falta
+        list(hilos.map(copia, [k for k in copiar if k.endswith(".bin")]))
+        list(hilos.map(copia, [k for k in copiar if not k.endswith(".bin")]))
+    lista = {"dias": [d for d in dias if d["h"] >= desde]}
+    if lista != _leer(s3, PUBLICA + "dias.json"):
+        _escribir(s3, PUBLICA + "dias.json", lista, 300)
+    sobran = [k for k in puestos if k[len(PUBLICA):] not in hay and k != PUBLICA + "dias.json"]
+    for i in range(0, len(sobran), 1000):
+        s3.delete_objects(Bucket=r2_sync._bucket(), Delete={"Objects": [{"Key": k} for k in sobran[i:i + 1000]], "Quiet": True})
+    return len(copiar), len(sobran)
 
 
 def actualizar(datos, ventana, log=print, ahora=None):
@@ -189,6 +227,8 @@ def actualizar(datos, ventana, log=print, ahora=None):
             _guardar_hora(s3, hora, estado, sin)
             guardadas += 1
         hora -= timedelta(hours=1)
-    if guardadas:                                    # una vez por hora
-        log(f"Historial: {guardadas} horas guardadas, mm de {_guardar_mm(s3)} días al día, {_guardar_dias(s3, ahora)} días en la lista.")
+    if guardadas or not _existe(s3, PUBLICA + "dias.json"):      # una vez por hora
+        mm, dias = _guardar_mm(s3), _guardar_dias(s3, ahora)
+        copiados, borrados = _publicar(s3, dias, ahora)
+        log(f"Historial: {guardadas} horas guardadas, mm de {mm} días al día, {len(dias)} días guardados. A la vista: {copiados} archivos copiados y {borrados} borrados.")
     return guardadas

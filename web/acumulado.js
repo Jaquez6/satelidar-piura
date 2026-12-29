@@ -414,7 +414,7 @@ window.Acumulado = (function () {
   async function traerDia(h) {
     const dia = Math.floor(h / 24), desde = (dia - 1) * 24, largo = h + 24 - desde + 1, lista = new Map(), oficial = {}, manuales = {};
     const partes = await Promise.all([dia - 1, dia, dia + 1].map(async d => {
-      const r = await Paquetes.viejo("archivo/" + (RADAR.id === "piura" ? "" : RADAR.id + "/") + "historial/" + new Date(d * 86400000).toISOString().slice(0, 10) + "/mm.json");
+      const r = await Paquetes.viejo(CARPETA + "pasado/" + new Date(d * 86400000).toISOString().slice(0, 10) + "/mm.json");
       if (r.status === 404) return null;
       if (!r.ok) throw new Error(r.status);
       return r.json();
