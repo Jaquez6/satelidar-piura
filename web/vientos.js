@@ -45,9 +45,8 @@ window.Vientos = (function () {
   const RITMO = 1.15;                                // px por segundo para cada km/h
   const largo = v => Math.min(28, 11 + v * .45);
   const cuantos = (W, H) => Math.round(Math.max(90, Math.min(620, W * H / 640)));
-  // Nacen repartidos parejo por todo el mapa: al azar puro se amontonan en unos sitios y dejan huecos en otros
-  let turnoDe = Math.floor(Math.random() * 1000);
-  function nacer(W, H, vieja) { const n = ++turnoDe, dura = 3.5 + Math.random() * 3; return { x: n * .7548776662 % 1 * W, y: n * .5698402910 % 1 * H, edad: vieja ? Math.random() * dura : 0, dura, w: null }; }
+  // Nacen al azar: repartidos parejo se veían en fila
+  function nacer(W, H, vieja) { const dura = 2.5 + Math.random() * 5; return { x: Math.random() * W, y: Math.random() * H, edad: vieja ? Math.random() * dura : 0, dura, w: null }; }
   function avanzar(lista, f, W, H, dt) {
     lista.forEach((p, i) => {
       p.edad += dt; p.w = f(p.x, p.y);
