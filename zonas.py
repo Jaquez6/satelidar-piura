@@ -28,6 +28,13 @@ KMH_SIGUE, GIRO_SIGUE = 7, 45                 # para no parpadear: con esto le b
 KM_BORDE = ACTUAL.alcance_km - 25 * ACTUAL.alcance_km / 250             # más lejos, la lluvia entra y sale por el límite del radar
 VEL = np.array(sorted(mv.VELOCIDADES.tolist(), key=lambda v: math.hypot(*v)), np.float32)      # si empatan, gana la más lenta
 
+# Avance lento, de 5 a 10 km/h (en prueba: la página todavía no lo usa). En 30 minutos se corre una o dos celdas y su rumbo sale al
+# azar: por eso se compara con una hora entera y con velocidades más finas
+ATRASOS_LENTO = (30, 45, 60)
+MIN_KMH_LENTO, GANA_LENTO, DIFERENCIA_LENTO = 5, 0.2, 4      # avance mínimo, claridad, y cuánto pueden diferir los tres rumbos (km/h)
+_f = np.arange(-24, 25, 2)
+VEL_LENTO = np.array(sorted(((x, y) for x in _f for y in _f if x * x + y * y <= 576), key=lambda v: math.hypot(*v)), np.float32)
+
 
 def _por_zona(a):
     b = a[:LADO * BLOQUE, :LADO * BLOQUE].reshape(LADO, BLOQUE, LADO, BLOQUE).sum((1, 3))
@@ -51,6 +58,31 @@ def medir(cuadro, anteriores):
     error = np.take_along_axis(total, mejor[None], 0)[0]
     return {"vx": VEL[mejor][..., 0], "vy": VEL[mejor][..., 1], "error": error, "quieta": total[0],
             "fiable": (error <= MAX_ERROR) & (np.hypot(*np.moveaxis(a - b, -1, 0)) <= mv.MAX_DIFERENCIA)}
+
+
+def _gana_lenta(e, bajo):                      # lo mismo que argmin, pero si casi empatan se queda con la más lenta
+    return (e <= bajo + 1e-6).argmax(0)
+
+
+def medir_lento(cuadro, anteriores):
+    """Como medir(), para lluvia que avanza despacio. anteriores: los cuadros de ATRASOS_LENTO.
+    -> dict de matrices: vx, vy (km/h), error, gana (cuánto baja el error frente a quieta) y difieren (km/h entre los rumbos que da cada cuadro)."""
+    hay, total, rumbos = np.maximum(_por_zona(cuadro.suave), 1e-6), 0, []
+    for minutos, otro in anteriores.items():
+        d = np.rint(VEL_LENTO * minutos / 60 / mv.KM).astype(int)
+        distintos, cual = np.unique(d, axis=0, return_inverse=True)
+        e = np.stack([_por_zona(np.abs(cuadro.suave - np.roll(otro.suave, (dy, dx), (0, 1)))) for dx, dy in distintos])[cual.ravel()] / hay
+        rumbos.append(VEL_LENTO[_gana_lenta(e, e.min(0))])
+        total = total + e
+    bajo = total.min(0)
+    mejor = VEL_LENTO[_gana_lenta(total, bajo)]
+    difieren = np.max([np.hypot(*np.moveaxis(a - b, -1, 0)) for a in rumbos for b in rumbos], 0)
+    return {"vx": mejor[..., 0], "vy": mejor[..., 1], "error": bajo / len(anteriores), "gana": 1 - bajo / np.maximum(total[0], 1e-6), "difieren": difieren}
+
+
+def lentas(m, gana=GANA_LENTO, difieren=DIFERENCIA_LENTO, min_kmh=MIN_KMH_LENTO):
+    """m: medir_lento(). -> dónde el avance lento es claro."""
+    return (np.hypot(m["vx"], m["vy"]) >= min_kmh) & (m["gana"] >= gana) & (m["difieren"] <= difieren) & (m["error"] <= MAX_ERROR + .15)
 
 
 def grandes(cuadro):

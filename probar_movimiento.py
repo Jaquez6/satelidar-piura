@@ -6,11 +6,12 @@ import math
 import os
 import re
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import movimiento as mv
 import probar_crecimiento
+import probar_lento
 import probar_zonas
 import r2_sync
 
@@ -104,6 +105,18 @@ def informe(filas):
             ("Rápida (30 o más)", [f for f in claras if f["kmh"] >= 30])]))
 
 
+def medir_dia(dia, claves):
+    """Todas las pruebas de un día. claves: {hora: archivo}, con un rato antes y después para que no falten cuadros."""
+    s3 = r2_sync._cliente()
+    ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
+    fin = ini + timedelta(days=1)
+    with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
+        datos = hilos.map(lambda k: s3.get_object(Bucket=r2_sync._bucket(), Key=k)["Body"].read(), claves.values())
+        mallas = {t: mv.leer(b) for t, b in zip(claves, datos)}
+    pruebas = (evaluar(mallas), probar_crecimiento.evaluar(mallas, cercano), probar_zonas.evaluar(mallas, cercano), probar_lento.evaluar(mallas, cercano))
+    return dia, len(mallas), [[f for f in filas if ini <= f["t"] < fin] for filas in pruebas]
+
+
 def main():
     s3, desde = r2_sync._cliente(), datetime.now(timezone.utc) - timedelta(days=DIAS)
     claves = {}
@@ -116,22 +129,19 @@ def main():
                 claves[t] = k
     print(f"{len(claves)} cuadros en el archivo.", flush=True)
 
-    # Día por día (con una hora antes y después), para no tener todo en memoria
-    filas, crecen, zonas = [], [], []
-    for dia in sorted({t.date() for t in claves}):
-        ini = datetime(dia.year, dia.month, dia.day, tzinfo=timezone.utc)
-        fin, borde = ini + timedelta(days=1), timedelta(minutes=80)
-        horas = [t for t in claves if ini - borde <= t < fin + borde]
-        with ThreadPoolExecutor(r2_sync.HILOS) as hilos:
-            datos = hilos.map(lambda t: s3.get_object(Bucket=r2_sync._bucket(), Key=claves[t])["Body"].read(), horas)
-            mallas = {t: mv.leer(b) for t, b in zip(horas, datos)}
-        nuevas = [f for f in evaluar(mallas) if ini <= f["t"] < fin]
-        filas += nuevas
-        crecen += [f for f in probar_crecimiento.evaluar(mallas, cercano) if ini <= f["t"] < fin]
-        zonas += [f for f in probar_zonas.evaluar(mallas, cercano) if ini <= f["t"] < fin]
-        print(f"{dia}: {len(horas)} cuadros, {len(nuevas)} manchas", flush=True)
+    # Cada día por separado, varios a la vez: el Action se corta a los 40 minutos
+    filas, crecen, zonas, lentas = [], [], [], []
+    borde = timedelta(minutes=80)
+    dias = sorted({t.date() for t in claves})
+    partes = [{t: k for t, k in sorted(claves.items())
+               if (ini := datetime(d.year, d.month, d.day, tzinfo=timezone.utc)) - borde <= t < ini + timedelta(days=1) + borde} for d in dias]
+    with ProcessPoolExecutor(os.cpu_count()) as procesos:
+        for dia, cuantos, medidas in procesos.map(medir_dia, dias, partes):
+            for lista, nuevas in zip((filas, crecen, zonas, lentas), medidas):
+                lista += nuevas
+            print(f"{dia}: {cuantos} cuadros, {len(medidas[0])} manchas", flush=True)
 
-    texto = informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
+    texto = probar_lento.informe(lentas) + "\n\n" + informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
     print(texto)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
