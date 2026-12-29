@@ -234,7 +234,7 @@ window.Rios = (function () {
       Gustos.guardar("capa", ver ? "rios" : "");
       avisar();
     };
-    document.getElementById("btnTemp").after(b);
+    document.getElementById("btnMm").after(b);
     if (Gustos.capa === "rios") encender();
     document.addEventListener("visibilitychange", alDia);
 
