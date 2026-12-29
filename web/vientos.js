@@ -7,7 +7,10 @@
 window.Vientos = (function () {
   "use strict";
   const HAY = !!RADAR.vientos, CADA = 1800000, FUENTE = "system-ui, sans-serif";
-  const CAPAS = { medios: { color: "120,215,255", km: 4 }, altos: { color: "205,185,255", km: 10 } };
+  const CAPAS = {
+    medios: { color: "120,215,255", km: 4, que: ["Vientos medios", "suelen mover la lluvia"] },
+    altos: { color: "205,185,255", km: 10, que: ["Vientos altos", "suelen mover las nubes altas"] }
+  };
   const RASTRO = .24, CELDA = 24, PAUSA = 48;        // qué queda de una estela tras 1 segundo; cada cuántos px se calcula el viento; ms entre dibujos
   const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
   let P = null, avisar = null, capa = null, ultima = "medios", datos = null, pedido = 0, ocupado = false, reloj = 0;
@@ -157,6 +160,15 @@ window.Vientos = (function () {
     caja.querySelector("span").textContent = !datos ? "Cargando viento…" : falta ? "Viento no disponible" : "Viento a";
     caja.querySelectorAll("button").forEach(b => { const si = b.dataset.v === capa; b.hidden = !datos || falta; b.setAttribute("aria-pressed", si); b.style.color = si ? "" : "rgb(" + CAPAS[b.dataset.v].color + ")"; b.style.background = si ? "rgb(" + CAPAS[b.dataset.v].color + ")" : ""; });
   }
+  // Qué hace cada viento: al pasar el mouse o llegar con el teclado, mientras se está ahí; al tocar o encender, unos segundos
+  let oculta = 0;
+  function explicar(k, ms) {
+    const q = caja.querySelector(".que"); clearTimeout(oculta);
+    q.hidden = !k;
+    if (!k) return;
+    q.innerHTML = '<b style="color:rgb(' + CAPAS[k].color + ')">' + CAPAS[k].que[0] + "</b>: " + CAPAS[k].que[1];
+    if (ms) oculta = setTimeout(explicar, ms);
+  }
   function programar() { clearTimeout(reloj); if (encendido() && !document.hidden) reloj = setTimeout(traer, CADA + Math.random() * 60000); }
   async function traer() {
     if (ocupado || !encendido() || document.hidden) return;
@@ -187,22 +199,28 @@ window.Vientos = (function () {
     quieto.addEventListener("change", () => { vista = null; if (cuadro) pintar(cuadro); });
     caja = document.createElement("div");
     caja.id = "viento"; caja.hidden = true; caja.setAttribute("role", "group"); caja.setAttribute("aria-label", "Altura del viento");
-    caja.innerHTML = "<span></span>" + Object.entries(CAPAS).map(([k, q]) => '<button data-v="' + k + '">' + q.km + " km</button>").join("");
-    caja.onclick = ev => { const v = ev.target.dataset.v; if (v && v !== capa) poner(v); };
+    caja.innerHTML = '<div class="que" role="status" hidden></div><span></span>' + Object.entries(CAPAS).map(([k, q]) => '<button data-v="' + k + '">' + q.km + " km</button>").join("");
+    caja.onclick = ev => { const v = ev.target.dataset.v; if (!v) return; if (v !== capa) poner(v); explicar(v, 6000); };
+    caja.querySelectorAll("button").forEach(q => {
+      q.addEventListener("pointerenter", ev => { if (ev.pointerType === "mouse") explicar(q.dataset.v); });
+      q.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") explicar(); });
+      q.addEventListener("focus", () => { if (q.matches(":focus-visible")) explicar(q.dataset.v); });
+      q.addEventListener("blur", () => explicar());
+    });
     L.DomEvent.disableClickPropagation(caja); L.DomEvent.disableScrollPropagation(caja);
     map.getContainer().appendChild(caja);
 
     const b = document.createElement("button");
     b.id = "btnViento"; b.title = "Hacia dónde va el viento a 4 o 10 km de altura, según el modelo europeo";
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 9h11.500a3 3 0 1 0-3-3M2.500 13.500h16a3 3 0 1 1-3 3M2.500 18h7.500a2.300 2.300 0 1 1-2.300 2.300"/></svg>Viento';
-    b.onclick = () => poner(encendido() ? null : ultima);
+    b.onclick = () => { poner(encendido() ? null : ultima); explicar(capa, 6000); };
     document.getElementById("btnMovimiento").after(b);
     if (CAPAS[Gustos.viento]) { capa = ultima = Gustos.viento; b.classList.add("activo"); Movimiento.callar(true); alDia(); ponerCaja(); }
     document.addEventListener("visibilitychange", alDia);
 
     const l = document.createElement("div");
-    l.innerHTML = "<h3>Viento · modelo europeo</h3>" + Object.values(CAPAS).map(q => '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>A ' + q.km + " km</b><span>" + (q.km === 4 ? "empuja la parte con lluvia" : "estira la parte alta de la nube") + "</span></div>").join("") +
-      '<p class="nota" style="margin-top:4px">Las estelas van hacia donde va el viento; más largas, más fuerte. Es un cálculo, no una medición, y <b>no dice hacia dónde irá la lluvia</b>: una tormenta también avanza porque nace lluvia nueva en su borde. ' +
+    l.innerHTML = "<h3>Viento · modelo europeo</h3>" + Object.values(CAPAS).map(q => '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>A ' + q.km + " km</b><span>" + q.que[0].toLowerCase() + "</span></div>").join("") +
+      '<p class="nota" style="margin-top:4px">Los vientos medios suelen mover la lluvia; los altos, las nubes altas. Las estelas van hacia donde va el viento; más largas, más fuerte. Es un cálculo, no una medición, y <b>no dice hacia dónde irá la lluvia</b>: una tormenta también avanza porque nace lluvia nueva en su borde. ' +
       "A 4 km puede haber zonas sin estelas: ahí los modelos no coinciden. Al encenderlo se oculta el movimiento de la lluvia. Modelo ECMWF, con datos de " +
       '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0).</p>';
     document.getElementById("dato").before(l);

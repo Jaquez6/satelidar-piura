@@ -67,6 +67,9 @@
 #viento { position: absolute; z-index: 800; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border: 1px solid #3a4550;
   border-radius: 9px; background: rgba(16,21,28,.86); color: #e8edf3; font: 600 12px/1 system-ui, sans-serif; }
 #viento[hidden], #viento button[hidden] { display: none; }
+#viento .que { position: absolute; left: 0; bottom: calc(100% + 6px); width: max-content; max-width: min(300px, 80vw); padding: 7px 10px; border: 1px solid #3a4550; border-radius: 9px;
+  background: rgba(16,21,28,.95); font-weight: 400; line-height: 1.35; pointer-events: none; }
+#viento .que[hidden] { display: none; }
 #viento span { padding: 7px 4px 7px 0; }
 #viento button { position: relative; padding: 7px 9px; border: 0; border-radius: 6px; background: none; color: #0b0f14; font-weight: 700; }
 #viento button::after { content: ""; position: absolute; inset: -9px 0; }   /* más fácil de tocar */
