@@ -4,7 +4,7 @@ Caso que la motivó: 28-dic-2026, de 7:00 a 8:15 p. m. la lluvia subió hacia Pi
 La llama probar_movimiento.py con los cuadros guardados en archivo/ de R2. Solo lee: no cambia nada de la página.
 """
 import math
-from datetime import timedelta
+from datetime import date, timedelta
 
 import numpy as np
 
@@ -12,8 +12,11 @@ import movimiento as mv
 import probar_zonas as pz
 import zonas
 
-ELEGIDA = (zonas.GANA_LENTO, zonas.DIFERENCIA_LENTO)
-REGLAS = [(g, d) for d in (4, 6) for g in (.15, .2, .3)]      # (cuánto más claro que quieta, cuánto difieren los rumbos)
+ELEGIDA = (zonas.GANA_LENTO, zonas.DIFERENCIA_LENTO)      # primera versión: 74 % de 513 del 22 al 28-dic, y parpadeaba
+SEGUNDA = "segunda"                           # zonas.lentas_firmes: solo SO, O, NO y N, y sin parpadeo
+NUEVOS = date(2026, 12, 29)                   # la segunda se armó mirando los días anteriores: solo cuentan los de aquí en adelante
+MIN_CASOS = 100
+REGLAS = [ELEGIDA, SEGUNDA]
 HOY = "hoy"                                   # lo que la página ya muestra, medido con la misma vara
 CADA = 10                                     # minutos: un cuadro sí y uno no, para que la prueba no tarde el doble
 ADELANTE = 2.5                                # celdas (unos 5 km) donde se mira si ya llegó la lluvia
@@ -29,7 +32,7 @@ def _llego(cuadro, y, x, ux, uy):
 def evaluar(mallas, cercano):
     """{hora_utc: malla} -> una fila por zona con señal, y otra (regla None) por borde sin ninguna, para comparar."""
     cuadros = {t: mv.Cuadro(m) for t, m in mallas.items()}
-    medidas, filas, antes = {}, [], {}
+    medidas, filas, antes, serie_lenta = {}, [], {}, []
 
     def de_hoy(t):                            # la medición que ya usa la página; solo se calcula en los cuadros que hacen falta
         if t not in medidas:
@@ -45,12 +48,14 @@ def evaluar(mallas, cercano):
         luego = {h: cercano(cuadros, t + timedelta(minutes=h)) for h in (15, 30, 60)}
         if any(q is None for q in (*prev.values(), *luego.values())):
             continue
+        if ultimo and t - ultimo > timedelta(minutes=CADA + 6):
+            serie_lenta = []                  # hubo un hueco: no se enlaza con lo de antes
         ultimo = t
         lluvia = zonas.grandes(c)
         con = zonas._por_zona(lluvia.astype(np.float32)) >= zonas.MIN_LLUVIA
         filas.append({"t": t, "cuadro": True})
         if not con.any():
-            antes = {}
+            antes, serie_lenta = {}, []
             continue
         # Lo que muestra hoy la página en este cuadro
         horas = {h for i in range(mv.SEGUIDOS + 1) if (h := next((q for q in cuadros if abs(q - (t - timedelta(minutes=5 * i))) <= timedelta(minutes=3)), None))}
@@ -61,10 +66,13 @@ def evaluar(mallas, cercano):
             hx = hy = np.zeros_like(con, float)
             hoy = np.zeros_like(con)
         m = zonas.medir_lento(c, prev)
+        serie_lenta = [m] + serie_lenta[:2]
+        firmes = zonas.lentas_firmes(serie_lenta) if len(serie_lenta) > 1 else np.zeros_like(con)
+        cuanta, habia = (zonas._por_zona(q.suave) for q in (c, prev[30]))
         real = {30: zonas.medir_lento(luego[30], {30: c, 15: luego[15]}), 60: zonas.medir_lento(luego[60], {60: c, 30: luego[30]})}
         ahora = {}
         for regla in [HOY] + REGLAS:
-            vx, vy, clara = (hx, hy, hoy) if regla == HOY else (m["vx"], m["vy"], zonas.lentas(m, *regla) & ~hoy)
+            vx, vy, clara = (hx, hy, hoy) if regla == HOY else (m["vx"], m["vy"], (firmes if regla == SEGUNDA else zonas.lentas(m, *regla)) & ~hoy)
             ahora[regla] = set()
             for i, j in zip(*np.nonzero(con & clara)):
                 kmh = math.hypot(vx[i, j], vy[i, j])
@@ -74,7 +82,9 @@ def evaluar(mallas, cercano):
                     continue
                 ahora[regla].add((i, j))
                 f = {"t": t, "regla": regla, "kmh": kmh, "vx": vx[i, j], "vy": vy[i, j], "y": y.mean(), "x": x.mean(),
-                     "lugar": int(pz._lugar(y.mean(), x.mean())), "nueva": (i, j) not in antes.get(regla, ())}
+                     "lugar": int(pz._lugar(y.mean(), x.mean())), "nueva": not any(abs(i - a) <= 1 and abs(j - b) <= 1 for a, b in antes.get(regla, ())),
+                     "hora_entera": (m["vx"][i, j] * ux + m["vy"][i, j] * uy) / max(1, math.hypot(m["vx"][i, j], m["vy"][i, j])),
+                     "claro": float(m["gana"][i, j]), "crece": math.log((cuanta[i, j] + 5) / (habia[i, j] + 5))}
                 for h, r in real.items():
                     f[f"llego{h}"] = _llego(luego[h], y, x, ux, uy)
                     if r["error"][i, j] <= zonas.MAX_ERROR + .15:
@@ -110,31 +120,35 @@ def _fila(nombre, q, n):
             f"{pz._pct([f['llego30'] for f in q])} | {pz._pct([f['llego60'] for f in q])} |")
 
 
-def informe(filas):
-    s = ["\n## Avance lento (5 a 10 km/h)"]
-    con, base = [f for f in filas if f.get("regla")], [f for f in filas if "regla" in f and f["regla"] is None]
-    q = [f for f in con if f["regla"] == ELEGIDA]
-    if not _bien(q, 30):
-        return "\n".join(s + ["\nNo hubo casos para medir."])
-    cuadros = [f["t"] for f in filas if f.get("cuadro")]
-    dia, n = lambda f: pz._local(f["t"]).date(), len(cuadros)
-    bien, dias = 100 * np.mean(_bien(q, 30)), sorted({dia(f) for f in q})
-    s += [f"\n**{'PASA' if bien >= META else 'NO PASA'}: {bien:.0f} % siguió hacia el mismo lado media hora después ({len(_bien(q, 30))} casos, {len(dias)} {'día' if len(dias) == 1 else 'días'}). La meta es {META} %.**",
-          f"\nSolo cuenta zonas donde la página hoy no muestra estelas. En bordes sin ninguna señal ya llovía 5 km adelante en {pz._pct([f['llego30'] for f in base])} de los casos "
-          f"a 30 min y en {pz._pct([f['llego60'] for f in base])} a 60 min.", "\n### Por regla\n", *CABEZA, _fila("Lo que muestra hoy la página", [f for f in con if f["regla"] == HOY], n)]
-    for g, d in REGLAS:
-        nombre = f"{g:.0%} más claro, rumbos a {d} km/h"
-        s.append(_fila(f"**{nombre} (elegida)**" if (g, d) == ELEGIDA else nombre, [f for f in con if f["regla"] == (g, d)], n))
-    s += [f"\nLa elegida: {pz._pct([f['nueva'] for f in q])} de las señales no estaba 10 minutos antes.", "\n### La elegida, por partes\n", *CABEZA]
+def _tabla(titulo, q, cuadros):
+    dia, n, dias = lambda f: pz._local(f["t"]).date(), len(cuadros), sorted({pz._local(f["t"]).date() for f in q})
+    s = [f"\n### {titulo}\n", *CABEZA, _fila("**Todo**", q, n)]
     s += [_fila(f"{d:%d-%m}", [f for f in q if dia(f) == d], sum(pz._local(t).date() == d for t in cuadros)) for d in dias]
-    s += [_fila(nombre, e, n) for a, b, nombre in [(5, 7, "5 a 7 km/h"), (7, 10, "7 a 10 km/h"), (10, 99, "10 km/h o más")] if (e := [f for f in q if a <= f["kmh"] < b])]
+    s += [_fila(nombre, e, n) for a, b, nombre in [(4, 7, "Menos de 7 km/h"), (7, 10, "7 a 10 km/h"), (10, 99, "10 km/h o más")] if (e := [f for f in q if a <= f["kmh"] < b])]
     s += [_fila(f"Rumbo {r}", e, n) for r in pz.RUMBOS if (e := [f for f in q if pz._rumbo(f) == r])]
-    s += [_fila(nombre, e, sum(a <= pz._local(t).hour < b for t in cuadros)) for a, b, nombre in pz.BLOQUES if (e := [f for f in q if a <= pz._local(f["t"]).hour < b])]
-    s += [_fila(lugar, e, n) for k, lugar in enumerate(pz.LUGARES) if (e := [f for f in q if f["lugar"] == k])]
+    return s
+
+
+def informe(filas):
+    s = ["\n## Avance lento, segunda versión"]
+    con, base = [f for f in filas if f.get("regla")], [f for f in filas if "regla" in f and f["regla"] is None]
+    cuadros = [f["t"] for f in filas if f.get("cuadro")]
+    grupo = {r: [f for f in con if f["regla"] == r] for r in (HOY, *REGLAS)}
+    nuevas = [f for f in grupo[SEGUNDA] if pz._local(f["t"]).date() >= NUEVOS]
+    casos = _bien(nuevas, 30)
+    if len(casos) < MIN_CASOS:
+        s.append(f"\n**FALTAN DÍAS NUEVOS: {len(casos)} casos desde el {NUEVOS:%d-%m}; hacen falta {MIN_CASOS}.** Los días anteriores salen abajo, pero no deciden: la regla se armó mirándolos.")
+    else:
+        bien = 100 * np.mean(casos)
+        s.append(f"\n**{'PASA' if bien >= META else 'NO PASA'}: {bien:.0f} % siguió hacia el mismo lado media hora después ({len(casos)} casos desde el {NUEVOS:%d-%m}). La meta es {META} %.**")
+    s += [f"\nEn bordes sin ninguna señal ya llovía 5 km adelante en {pz._pct([f['llego30'] for f in base])} de los casos a 30 min y en {pz._pct([f['llego60'] for f in base])} a 60 min.\n", *CABEZA]
+    nombres = {HOY: "Lo que muestra hoy la página", ELEGIDA: "Lento, primera versión", SEGUNDA: "**Lento, segunda versión**"}
+    s += [_fila(nombres[r], q, len(cuadros)) for r, q in grupo.items()]
+    s += ["\nAparecen de golpe (10 minutos antes no había nada ahí ni al lado): " + "; ".join(f"{nombres[r].strip('*').lower()}, {pz._pct([f['nueva'] for f in q])}" for r, q in grupo.items()) + "."]
+    s += _tabla("Segunda versión, por partes", grupo[SEGUNDA], cuadros)
     py, px = pz._celda(*pz.PIURA)
-    cerca = [f for f in q if math.hypot(f["y"] - py, f["x"] - px) * mv.KM < 50]
-    s += ["\n### La elegida, a menos de 50 km de Piura (las últimas 60)\n", "| Día y hora | Desde Piura | Rumbo | km/h | Ya llovía 5 km adelante, 30 min | 60 min |", "|---|---|---|---|---|---|"]
-    for f in cerca[-60:]:
+    s += ["\n### Segunda versión, a menos de 50 km de Piura (las últimas 40)\n", "| Día y hora | Desde Piura | Rumbo | km/h | Ya llovía 5 km adelante, 30 min | 60 min |", "|---|---|---|---|---|---|"]
+    for f in [f for f in grupo[SEGUNDA] if math.hypot(f["y"] - py, f["x"] - px) * mv.KM < 50][-40:]:
         lado = pz.RUMBOS[round(math.atan2(f["y"] - py, f["x"] - px) / (math.pi / 4)) % 8]
         s.append(f"| {pz._local(f['t']):%d-%m %H:%M} | {math.hypot(f['y'] - py, f['x'] - px) * mv.KM:.0f} km al {lado} | {pz._rumbo(f)} | {f['kmh']:.0f} | {f['llego30']:.0%} | {f['llego60']:.0%} |")
     return "\n".join(s)

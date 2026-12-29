@@ -5,9 +5,9 @@ Una tormenta de cientos de km puede estar quieta en casi todo y avanzar solo por
 Compara la zona completa, también lo seco. Si solo se mirara la lluvia del borde, siempre parecería que avanza hacia afuera.
 Lo usan movimiento.py (para la página) y probar_zonas.py (para medir qué tanto acierta).
 
-Regla elegida con 4 días del archivo (22 al 25-dic-2026): el 88 % siguió hacia el mismo lado media hora después; con la mancha
-entera era 82 %. En el norte la lluvia va casi siempre al oeste, suroeste o noroeste (90 % de acierto); a los demás rumbos,
-que fallan más, se les pide más velocidad, y al este y noreste no se muestran.
+Medida con 7 días del archivo (22 al 28-dic-2026): el 88 % de 2 543 siguió hacia el mismo lado media hora después. En el norte la
+lluvia va casi siempre al oeste, suroeste o noroeste; al norte acierta igual desde 10 km/h (87 % de 250). Al sur y sureste, que
+fallan más, se les pide más velocidad, y al este y noreste no se muestran.
 """
 import math
 
@@ -32,6 +32,7 @@ VEL = np.array(sorted(mv.VELOCIDADES.tolist(), key=lambda v: math.hypot(*v)), np
 # azar: por eso se compara con una hora entera y con velocidades más finas
 ATRASOS_LENTO = (30, 45, 60)
 MIN_KMH_LENTO, GANA_LENTO, DIFERENCIA_LENTO = 5, 0.2, 4      # avance mínimo, claridad, y cuánto pueden diferir los tres rumbos (km/h)
+RUMBOS_LENTO = (3, 4, 5, 6)                   # SO, O, NO y N: en la primera prueba, hacia los demás falló mucho más
 _f = np.arange(-24, 25, 2)
 VEL_LENTO = np.array(sorted(((x, y) for x in _f for y in _f if x * x + y * y <= 576), key=lambda v: math.hypot(*v)), np.float32)
 
@@ -83,6 +84,17 @@ def medir_lento(cuadro, anteriores):
 def lentas(m, gana=GANA_LENTO, difieren=DIFERENCIA_LENTO, min_kmh=MIN_KMH_LENTO):
     """m: medir_lento(). -> dónde el avance lento es claro."""
     return (np.hypot(m["vx"], m["vy"]) >= min_kmh) & (m["gana"] >= gana) & (m["difieren"] <= difieren) & (m["error"] <= MAX_ERROR + .15)
+
+
+def lentas_firmes(serie):
+    """Segunda versión, para que no parpadee. serie: medir_lento() de ahora y de hace 10 y 20 minutos (el último puede faltar).
+    Aparece si es clara y hace 10 minutos ya apuntaba al mismo lado; después se queda aunque un cuadro salga flojo."""
+    rumbo = np.rint(np.arctan2(serie[0]["vy"], serie[0]["vx"]) / (math.pi / 4)).astype(int) % 8
+    def giro(a, b):
+        return np.abs(np.degrees((np.arctan2(a["vy"], a["vx"]) - np.arctan2(b["vy"], b["vx"]) + math.pi) % (2 * math.pi) - math.pi))
+    flojas = [lentas(m, .1, 8, 4) for m in serie]
+    alguna = np.any([lentas(m) & (giro(serie[0], m) <= GIRO_SIGUE) for m in serie], 0)
+    return flojas[0] & flojas[1] & (giro(serie[0], serie[1]) <= GIRO_SIGUE) & alguna & np.isin(rumbo, RUMBOS_LENTO)
 
 
 def grandes(cuadro):

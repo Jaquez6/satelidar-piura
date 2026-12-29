@@ -79,7 +79,7 @@ RADARES = {r.id: r for r in (
         ventana=(-82.9373, -78.4411, -7.4152, -2.9190),
         datos="datos/", guardado="archivo/", copia_pintada=True, limpiar=False, aprender=False, publico=True,
         tope_cuadros=40, tope_rayos=0, otros_niveles=(),
-        kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None),
+        kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 10, None),      # al norte pedía 15; con 7 días de archivo, desde 10 acierta 87 % de 250
         previa=(-82.55, -4.02, 330),
         previa_ciudades=(
             ("Piura", -5.1945, -80.6328, "d"), ("Sullana", -4.9039, -80.6853, "d"),
@@ -104,7 +104,7 @@ RADARES = {r.id: r for r in (
         ventana=(-78.0696, -73.4362, -16.3637, -11.7303),
         datos="datos/ica/", guardado="archivo/ica/", copia_pintada=False, limpiar=True, aprender=True, publico=True,
         tope_cuadros=6, tope_rayos=240, otros_niveles=(),
-        kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None),      # las de Piura, mientras se juntan lluvias de Ica para calibrarlo
+        kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 15, None),      # parecidas a las de Piura, mientras se juntan lluvias de Ica para calibrarlo
         previa=(-78.05, -12.93, 300),
         previa_ciudades=(
             ("Ica", -14.0641, -75.7291, "d"), ("Pisco", -13.7100, -76.2030, "d"), ("Chincha", -13.4176, -76.1326, "d"),

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import movimiento as mv
 import probar_crecimiento
 import probar_lento
+import probar_variables
 import probar_zonas
 import r2_sync
 
@@ -141,7 +142,7 @@ def main():
                 lista += nuevas
             print(f"{dia}: {cuantos} cuadros, {len(medidas[0])} manchas", flush=True)
 
-    texto = probar_lento.informe(lentas) + "\n\n" + informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
+    texto = probar_lento.informe(lentas) + "\n" + probar_variables.informe(lentas, DIAS) + "\n\n" + informe(filas) + "\n" + probar_crecimiento.informe(crecen) + "\n" + probar_zonas.informe(zonas)
     print(texto)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
