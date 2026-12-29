@@ -406,7 +406,7 @@ window.Mejoras = (function () {
       ctx.drawImage(im, p[0], p[1], q[0] - p[0], q[1] - p[1]);
     };
     ctx.globalAlpha = el("opSat").value / 100; pegar(sat, c.sat_limites);
-    ctx.globalAlpha = 1; ctx.drawImage(pos.bajo, 0, 0, W, H);
+    ctx.globalAlpha = 1; Vientos.sombrear(ctx, c, 0, ARRIBA, LADO, pos.am); ctx.drawImage(pos.bajo, 0, 0, W, H);
     ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); if (lluvia) {
       const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
       Lluvia.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], e.modo);
