@@ -411,7 +411,7 @@ window.Acumulado = (function () {
     b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2c3.500 5 7 8.800 7 13a7 7 0 0 1-14 0c0-4.200 3.500-8 7-13z"/></svg><span class="largo">mm de lluvia</span><span class="corto">mm</span>';
     b.onclick = () => { ver = !ver; fija = null; b.classList.toggle("activo", ver); if (ver) { Temperatura.apagar(); Rios.apagar(); } Gustos.guardar("capa", ver ? "mm" : ""); avisar(); if (ver) ponerAlDia(); };
     if (Gustos.capa === "mm") { ver = true; b.className = "activo"; }
-    document.getElementById("btnRayos").before(b);
+    document.getElementById("datosMapa").prepend(b);      // mm, Ríos y Temp. van juntos: solo se ve uno a la vez
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +

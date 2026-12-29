@@ -266,7 +266,7 @@ window.Temperatura = (function () {
       avisar();
     };
     if (Gustos.capa === "temp") { ver = true; b.className = "activo"; }
-    document.getElementById("btnRayos").after(b);
+    document.getElementById("datosMapa").append(b);
 
     const l = document.createElement("div");
     l.innerHTML = "<h3>Temperatura" + (CONF.mar.length ? " · aire y mar" : "") + '</h3><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" class="ley-t">' +

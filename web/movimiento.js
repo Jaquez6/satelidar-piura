@@ -288,7 +288,7 @@ window.Movimiento = (function () {
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.800h10v1.900H3zM7 11h13v2H7zM3 15.300h8v1.900H3z"/><circle cx="14.500" cy="7.750" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12.500" cy="16.250" r="2"/></svg>Movimiento';
     b.onclick = () => { if (callado) { ver = true; Vientos.apagar(); } else ver = !ver; marcar(); Gustos.guardar("movimiento", ver); repintar(); };
     if (Gustos.movimiento === false) { ver = false; b.className = ""; }
-    document.getElementById("btnMm").before(b);           // la primera de las opciones
+    document.getElementById("btnRayos").before(b);         // la primera de las opciones
     document.getElementById("opRad").addEventListener("change", repintar);
 
     const l = document.createElement("div");

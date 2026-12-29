@@ -30,6 +30,11 @@
 #acciones { order: -1; gap: 3px; flex-wrap: nowrap; }
 #acciones button { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 44px; padding: 6px 6px 5px; font-size: 11px; line-height: 1.15; white-space: nowrap; }
 #acciones .largo { display: none; }
+/* mm, Ríos y Temp. comparten un marco: se elige uno de los tres */
+#datosMapa { display: flex; gap: 2px; margin: 0 5px; padding: 2px; border: 1px solid var(--borde); border-radius: 10px; background: var(--boton); }
+#acciones #datosMapa button { padding: 4px 5px 3px; border-color: transparent; border-radius: 7px; background: none; }
+#acciones #datosMapa button:hover { background: var(--boton2); }
+#acciones #datosMapa button.activo { border-color: var(--acento); background: var(--acento); }
 #acciones button svg { width: 18px; height: 18px; }
 #btnImagen:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #btnTema:focus-visible, #clima:focus-visible, .controles button:focus-visible, .ventana button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
@@ -177,6 +182,8 @@
   #tonos button { padding: 6px 10px; }
   #acciones { flex: 0 0 calc(100% + 16px); margin: 0 -8px; }      /* todas a la vista, sin deslizar */
   #acciones button { flex: 1 1 auto; min-width: 0; padding: 6px 1px 5px; font-size: min(11px, 2.85vw); }
+  #datosMapa { flex: 3.1 1 auto; margin: 0 3px; padding: 1px; }
+  #acciones #datosMapa button { padding: 5px 1px 4px; }
   #viento { bottom: 21px; }                         /* encima del crédito del mapa */
   #acciones .corto { display: inline; } #acciones .largo { display: none; }
   /* En el celular el mapa va cuadrado y a todo el ancho: así entra la zona completa */
