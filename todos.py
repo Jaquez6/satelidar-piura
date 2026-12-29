@@ -48,7 +48,7 @@ def correr(radar, compartida, resultado):
 
 
 def aparte(archivo, nombre, salida):
-    """Datos que no dependen del radar: el informe del PECHP (tambogrande.py). Si falla, solo queda anotado."""
+    """Lo que no va con el cuadro del radar: el informe del PECHP y lo que solo se archiva (guardar_niveles.py). Si falla, solo queda anotado."""
     try:
         p = subprocess.run([sys.executable, str(RAIZ / archivo)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=80,
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, text=True, encoding="utf-8", errors="replace")
@@ -63,7 +63,7 @@ def main():
     resultado, informe = {}, []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as carpeta:
         hilos = [threading.Thread(target=correr, args=(r, carpeta, resultado)) for r in otros] + [
-            threading.Thread(target=aparte, args=(*q, informe)) for q in (("tambogrande.py", "Tambogrande"),)]      # ("vientos.py", "Vientos"): apagado, ver radares/piura.js
+            threading.Thread(target=aparte, args=(*q, informe)) for q in (("tambogrande.py", "Tambogrande"), ("guardar_niveles.py", "Velocidad y ángulo alto"))]      # ("vientos.py", "Vientos"): apagado, ver radares/piura.js
         for h in hilos:
             h.start()
         codigo = subprocess.run([sys.executable, str(RAIZ / "actualizar.py")], env=entorno(PRINCIPAL, carpeta)).returncode

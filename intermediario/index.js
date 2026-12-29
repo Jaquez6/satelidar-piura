@@ -6,6 +6,9 @@ const SERVICIO = "https://servicios.senamhi.gob.pe/api/";
 const UA = "lluvia.pe/1.0 (proyecto personal; consulta cada 5 minutos; datos de Senamhi con credito)";
 const RADARES = {
   "piura": { consulta: "station=PIU&product=HRef_QC&level=E00p5", carpeta: "PIU/HRef/PPI/00p5", nombre: /^RadarPIU_\d{8}-\d{4}_HRef_E00p5_QC\.png$/ },
+  // Solo se archivan, para probar si mejoran el movimiento (guardar_niveles.py): velocidad radial, y la lluvia más arriba
+  "piura-vel": { consulta: "station=PIU&product=RVel&level=E01p3", carpeta: "PIU/RVel/PPI/01p3", nombre: /^RadarPIU_\d{8}-\d{4}_RVel_E01p3\.png$/ },
+  "piura-alto": { consulta: "station=PIU&product=HRef_QC&level=E03p0", carpeta: "PIU/HRef/PPI/03p0", nombre: /^RadarPIU_\d{8}-\d{4}_HRef_E03p0_QC\.png$/ },
   "ica": { consulta: "station=ICA&product=HRef_QC&level=E00p5", carpeta: "ICA/HRef/PPI/00p5", nombre: /^RadarICA_\d{8}-\d{4}_HRef_E00p5_QC\.png$/ },
   "lima": { consulta: "station=LIM&product=HRef&level=E00p0", carpeta: "LIM/HRef/PPI/00p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E00p0\.png$/ },
   "lima-2": { consulta: "station=LIM&product=HRef&level=E02p0", carpeta: "LIM/HRef/PPI/02p0", nombre: /^RadarLima_\d{8}-\d{4}_HRef_E02p0\.png$/ },
