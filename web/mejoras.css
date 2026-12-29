@@ -157,6 +157,7 @@
   #linea button { width: 36px; height: 36px; margin-top: 3px; }
   #linea #btnPlay { width: 42px; height: 42px; margin-top: 0; }
   #linea #velocidad button { margin: 0; }
+  #acciones { order: 1; }                           /* en PC: Satélite, Nubes y Lluvia, y después las opciones */
   #velocidad { width: 130px; }
   #pista { padding-top: 27px; }
   #burbuja { padding: 2px 11px 3px; }
