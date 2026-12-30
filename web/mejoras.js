@@ -290,7 +290,7 @@ window.Mejoras = (function () {
     if (!P) return;
     const e = P.estado(), c = e.cuadros[e.indice];
     if (!c) return;
-    el("hora").innerHTML = "<small>" + (c.sinRadar ? "Sin radar" : "Radar " + Cabecera.hora(c.radar_utc)) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
+    el("hora").innerHTML = "<small>" + (c.sinRadar && !c.udep ? "Sin radar" : (c.udep ? RADAR.respaldo.nombre : "Radar") + " " + Cabecera.hora(c.radar_utc)) + (c.sat_utc ? " · satélite " + Cabecera.hora(c.sat_utc) : "") + "</small>";
     ponerBurbuja(c, e.indice, e.cuadros.length);
     pintarRayos(c);
     ciudades.forEach(f => f()); Temperatura.pintar();
@@ -305,7 +305,7 @@ window.Mejoras = (function () {
   // Medidas del marco. Imagen, video y GIF miden siempre 4:5 (imagen 1200 x 1500, video 1080 x 1350): es lo más alto que Facebook
   // muestra sin recortar. El mapa es lo principal: la cabecera y el pie ocupan lo mínimo.
   const LADO = 600, ALTO = 750, ARRIBA = 42, PIE = 50, ESCALA_IMAGEN = 2, ESCALA_VIDEO = 1.8, TIEMPO = 40;      // TIEMPO: la línea de tiempo del video
-  const altoMapa = conTiempo => ALTO - ARRIBA - PIE - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (Vientos.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
+  const altoMapa = (conTiempo, lista) => ALTO - (lista.some(c => c.udep) ? 17 : 0) - ARRIBA - PIE - (Acumulado.visible() || Temperatura.visible() || Rios.visible() ? 17 : 0) - (Vientos.visible() ? 17 : 0) - (conTiempo ? TIEMPO : 0);
   const LETRA = 13 / 11;                                     // los nombres de ciudades, respecto de los de la página
   const RAZON_MARCA = 2615 / 590, ALTO_MARCA = 30, ANCHO_MARCA = ALTO_MARCA * RAZON_MARCA;   // el logo: el mismo dibujo de la cabecera
   const BASE_MARCA = (ARRIBA - ALTO_MARCA) / 2 + ALTO_MARCA * 480 / 590;            // línea sobre la que se apoyan sus letras
@@ -342,18 +342,20 @@ window.Mejoras = (function () {
   }
 
   // El mapa propio no cambia de un cuadro a otro: se dibuja una sola vez, a la resolución final.
-  // conRadar: false si nada de lo que se exporta tiene radar. Entonces va solo el satélite, sin la leyenda de lluvia ni la zona tapada
-  async function prepararMapa(am, escala, c, conRadar) {
-    const pos = encuadre(am), solo = { radar: conRadar };
-    pos.conRadar = conRadar;
+  // lista: los cuadros que se exportan. conRadar: false si nada de lo que se exporta tiene radar. Entonces va solo el satélite, sin la leyenda de lluvia ni la zona tapada
+  // deRespaldo: alguno es del radar que reemplaza al de Senamhi. Ese lleva su propio mapa (otro alcance) y su crédito
+  async function prepararMapa(am, escala, lista) {
+    const pos = encuadre(am), c = lista[lista.length - 1], propio = lista.some(q => !q.sinRadar), otro = lista.some(q => q.udep), conRadar = propio || otro;
+    pos.conRadar = conRadar; pos.propio = propio; pos.deRespaldo = otro;
     await Mapa.cargar(pos.vista, pos.acerc);
-    [["bajo", x => Mapa.bajoLluvia(x, pos.t, pos.vista, pos.acerc, solo)], ["alto", x => Mapa.sobreLluvia(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas, null, solo)]].forEach(([n, dibujar]) => {
+    const capas = (cola, solo) => [["bajo" + cola, x => Mapa.bajoLluvia(x, pos.t, pos.vista, pos.acerc, solo)], ["alto" + cola, x => Mapa.sobreLluvia(x, pos.t, pos.vista, pos.acerc, pos.ciudades.cajas, null, solo)]];
+    capas("", { radar: propio }).concat(otro ? capas("Otro", { respaldo: true }) : []).forEach(([n, dibujar]) => {
       const l = pos[n] = document.createElement("canvas"), x = l.getContext("2d");
       l.width = LADO * escala; l.height = ALTO * escala; x.scale(escala, escala);
       dibujar(x);
     });
     pos.detallado = Mapa.detallado(pos.vista, pos.acerc);
-    pos.tapado = conRadar && Mapa.hayTapado(pos.vista);
+    pos.tapado = propio && Mapa.hayTapado(pos.vista);
     pos.conSat = !!c.sat;
     return pos;
   }
@@ -408,12 +410,12 @@ window.Mejoras = (function () {
       ctx.drawImage(im, p[0], p[1], q[0] - p[0], q[1] - p[1]);
     };
     ctx.globalAlpha = el("opSat").value / 100; pegar(sat, c.sat_limites);
-    ctx.globalAlpha = 1; Vientos.sombrear(ctx, c, 0, ARRIBA, LADO, pos.am); ctx.drawImage(pos.bajo, 0, 0, W, H);
+    ctx.globalAlpha = 1; Vientos.sombrear(ctx, c, 0, ARRIBA, LADO, pos.am); ctx.drawImage(c.udep ? pos.bajoOtro : pos.bajo, 0, 0, W, H);
     ctx.globalAlpha = el("opRad").value / 100 * Mapa.opacidadLluvia(pos.acerc); if (lluvia) {
       const l = c.radar_limites, p = l ? pos(l.norte, l.oeste) : pos(P.VISTA[1][0], P.VISTA[0][1]), q = l ? pos(l.sur, l.este) : pos(P.VISTA[0][0], P.VISTA[1][1]);
       Lluvia.dibujar(ctx, lluvia, p[0], p[1], q[0] - p[0], q[1] - p[1], e.modo);
     }
-    ctx.globalAlpha = 1; ctx.drawImage(pos.alto, 0, 0, W, H);
+    ctx.globalAlpha = 1; ctx.drawImage(c.udep ? pos.altoOtro : pos.alto, 0, 0, W, H);
     const lineas = (l, color, ancho) => {
       ctx.strokeStyle = color; ctx.lineWidth = ancho; ctx.lineJoin = "round"; ctx.beginPath();
       (l || []).forEach(t => t.forEach((q, i) => { const p = pos(q[0], q[1]); ctx[i ? "lineTo" : "moveTo"](p[0], p[1]); }));
@@ -515,8 +517,10 @@ window.Mejoras = (function () {
     }
     if (temp) { ctx.fillText(temp, 16, y + 36); y += 17; }
     if (viento) { ctx.fillText(viento, 16, y + 36); y += 17; }
-    const fuentes = [deSenamhi(pos.conRadar && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "NOAA (satélite)"].filter(Boolean);
-    ctx.fillStyle = "#c3ccd5"; if (fuentes.length) ctx.fillText("Fuente: " + fuentes.join(" · "), 16, y + 36);
+    const fuentes = [deSenamhi(pos.propio && +el("opRad").value > 0, !!mm || !!temp || !!pos.estacion), pos.conSat && +el("opSat").value > 0 && "NOAA (satélite)"].filter(Boolean);
+    ctx.fillStyle = "#c3ccd5";
+    if (pos.deRespaldo) { ctx.fillText(RADAR.respaldo.credito, 16, y + 36); y += 17; }
+    if (fuentes.length) ctx.fillText("Fuente: " + fuentes.join(" · "), 16, y + 36);
     ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = "#7f8a95";      // el crédito del mapa lo pide su licencia
     ctx.textAlign = "right"; ctx.fillText("© OpenMapTiles © openstreetmap.org", LADO - 16, y + 36.5); ctx.textAlign = "left";
   }
@@ -528,14 +532,14 @@ window.Mejoras = (function () {
     const todo = horas === "tramo", fin = Date.parse(e.cuadros[todo ? e.cuadros.length - 1 : e.indice].radar_utc);
     const lista = todo ? e.cuadros.slice() : e.cuadros.slice(0, e.indice + 1).filter(c => Date.parse(c.radar_utc) >= fin - horas * 3600000);
     const tramo = [Date.parse(lista[0].radar_utc), fin];
-    const am = altoMapa(true), caja = [0, ARRIBA, LADO, ARRIBA + am], deQuien = Vientos.visible() ? Vientos : Movimiento, conEstelas = deQuien.paraVideo(lista, encuadre(am), caja);
+    const am = altoMapa(true, lista), caja = [0, ARRIBA, LADO, ARRIBA + am], deQuien = Vientos.visible() ? Vientos : Movimiento, conEstelas = deQuien.paraVideo(lista, encuadre(am), caja);
     const alto = ALTO, hoja = () => {
       const l = document.createElement("canvas"), x = l.getContext("2d", opciones);
       l.width = Math.round(LADO * escala); l.height = Math.round(alto * escala);
       x.scale(escala, escala); x.imageSmoothingQuality = "high";
       return x;
     };
-    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista[lista.length - 1], lista.some(c => !c.sinRadar));
+    const ctx = hoja(), lienzo = ctx.canvas, pos = await prepararMapa(am, escala, lista);
     const nombres = hoja(); let escrito = null;               // solo cambian si se ve la temperatura, y una vez por hora
     const escribir = c => {
       const f = Temperatura.firma(c);
@@ -710,8 +714,8 @@ window.Mejoras = (function () {
 
   // Foto del cuadro que se está viendo. JPG: pesa poco y es el formato en que WhatsApp envía las fotos
   async function crearImagen() {
-    const e = P.estado(), c = e.cuadros[e.indice], am = altoMapa(false), estelas = Movimiento.paraImagen(c, encuadre(am), [0, ARRIBA, LADO, ARRIBA + am]);
-    const pos = await prepararMapa(am, ESCALA_IMAGEN, c, !c.sinRadar), lienzo = document.createElement("canvas");
+    const e = P.estado(), c = e.cuadros[e.indice], am = altoMapa(false, [c]), estelas = Movimiento.paraImagen(c, encuadre(am), [0, ARRIBA, LADO, ARRIBA + am]);
+    const pos = await prepararMapa(am, ESCALA_IMAGEN, [c]), lienzo = document.createElement("canvas");
     lienzo.width = LADO * ESCALA_IMAGEN; lienzo.height = ALTO * ESCALA_IMAGEN;
     pos.estelas = estelas; pos.viento = Vientos.visible() ? Vientos.paraVideo([c], pos, [0, ARRIBA, LADO, ARRIBA + am]) : null;
     const ctx = lienzo.getContext("2d");

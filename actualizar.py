@@ -50,6 +50,7 @@ import movimiento
 import paquetes
 import historial
 import sin_radar
+import udep
 from radares import ACTUAL
 
 RAIZ = Path(__file__).parent
@@ -230,10 +231,14 @@ def reconstruir_indice(sin=(), causas=None):
 
     for t, p in radares:
         cuadros.append({"radar_utc": t.isoformat(), "radar": f"{ACTUAL.datos}radar/{p.name}", "radar_limites": _limites(p), **nubes(t)})
+    de_udep = {udep.hora_de(p.name): p for p in (DATOS / "udep").glob("UDEP_*.png")}
     for t in sin:
         n = nubes(t)
         if n["sat"]:                          # sin nubes tampoco hay qué mostrar
-            solos.append({"utc": t.isoformat(), **n, **({"causa": causas[t]} if (causas or {}).get(t) else {})})
+            solos.append({"utc": t.isoformat(), **n, **({"causa": causas[t]} if (causas or {}).get(t) else {}),
+                          **({"udep": f"{ACTUAL.datos}udep/{de_udep.pop(t).name}"} if t in de_udep else {})})
+    for p in de_udep.values():                # volvió Senamhi, o ya salió de la ventana
+        p.unlink()
     (DATOS / "sin_radar.js").write_text("window.SIN_RADAR = " + json.dumps(solos) + ";\n", encoding="utf-8")
 
     # Satélites que ningún cuadro usa: fuera
@@ -512,6 +517,11 @@ def main():
             sin_radar.bajar_nubes(sin, DATOS, DESCARGAS, temperaturas, log)
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude preparar las nubes del corte: {type(e).__name__}: {e}")
+    if ACTUAL.udep and sin:
+        try:
+            udep.traer(sin, DATOS, log)
+        except Exception as e:                               # noqa: BLE001
+            log(f"No pude traer el radar de la UDEP: {type(e).__name__}: {e}")
 
     cuadros, solos = reconstruir_indice(sin, causas)
     log(f"Publicando {len(cuadros)} cuadros ({hechos} nuevos en esta ejecución)" + (f" y {len(solos)} sin radar." if solos else "."))

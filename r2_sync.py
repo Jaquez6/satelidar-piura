@@ -32,7 +32,7 @@ GRACIA = timedelta(minutes=15)   # lo reemplazado no se borra enseguida: alguien
 
 PREFIJO = ACTUAL.datos              # "datos/" en Piura
 ARCHIVO = ACTUAL.guardado           # "archivo/" en Piura
-SUBCARPETAS = ("radar/", "sat/", "paq/")
+SUBCARPETAS = ("radar/", "sat/", "paq/", "udep/")
 INDICES = ("index.js", "extra.js", "rayos.js", "estado.js", "movimiento.js", "previa.jpg")
 TIPOS = {".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json",
          ".js": "application/javascript; charset=utf-8"}

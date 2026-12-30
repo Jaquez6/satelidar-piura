@@ -74,6 +74,22 @@ window.Mapa = (function () {
   // ---------------------------------------------------------------- Zona que el radar no ve bien
   const { tapado: TAPADO } = window.RADAR, R0 = window.RADAR;             // sus datos están en radares/
   const puntoRadar = (az, km) => { const a = az * Math.PI / 180; return [U(R0.lon + km * Math.sin(a) / R0.gradoLon), V(R0.lat + km * Math.cos(a) / R0.gradoLat)]; };
+  // El radar que reemplaza al de Senamhi (RADAR.respaldo): lo de afuera de su alcance va oscuro, sin rayado
+  let conRespaldo = false, aroRespaldo = null;
+  function sombrearRespaldo(ctx, t) {
+    const r = R0.respaldo, [o, n, e, s] = R0.fuera, ir = (q, i) => ctx[i ? "lineTo" : "moveTo"](q[0] * t.k + t.x, q[1] * t.k + t.y);
+    if (!aroRespaldo) {
+      aroRespaldo = [];
+      for (let a = 0; a < 360; a += 2) aroRespaldo.push([U(r.lon + r.km * Math.sin(a * Math.PI / 180) / r.gradoLon), V(r.lat + r.km * Math.cos(a * Math.PI / 180) / r.gradoLat)]);
+    }
+    ctx.save();
+    ctx.beginPath(); [[U(o), V(n)], [U(e), V(n)], [U(e), V(s)], [U(o), V(s)]].forEach(ir); ctx.closePath(); aroRespaldo.forEach(ir); ctx.closePath();
+    ctx.fillStyle = "rgba(11,15,20,.5)"; ctx.fill("evenodd");
+    ctx.beginPath(); aroRespaldo.forEach(ir); ctx.closePath();
+    ctx.setLineDash([5, 5]); ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+  const esRespaldo = solo => !!R0.respaldo && (solo ? !!solo.respaldo : conRespaldo);
   let sombra = null;
   function formasSombra() {
     if (sombra) return sombra;
@@ -139,12 +155,13 @@ window.Mapa = (function () {
   }
   function preparar(ctx) { ctx.save(); ctx.lineJoin = ctx.lineCap = "round"; }
 
-  // solo: { radar: false } deja el mapa sin lo propio del radar (zona tapada y alcance), para exportar un momento que solo tiene nubes
+  // solo: { radar: false } deja el mapa sin lo propio del radar (zona tapada y alcance), para exportar un momento que solo tiene nubes.
+  // { respaldo: true }: la lluvia es del otro radar
   function bajoLluvia(ctx, t, vista, acerc, solo) {      // vías, calles y lagunas: la lluvia va encima
     const { piezas, completo } = elegir(vista, acerc);
     const velo = .42 * entre(acerc, 1.5, 4);       // de cerca oscurece un poco las nubes, para que se lea el mapa
     if (velo) { ctx.fillStyle = "rgba(11,15,20," + velo + ")"; ctx.fillRect(vista[0] * t.k + t.x, vista[1] * t.k + t.y, (vista[2] - vista[0]) * t.k, (vista[3] - vista[1]) * t.k); }
-    if (!solo || solo.radar !== false) sombrear(ctx, t, vista);
+    if (esRespaldo(solo)) sombrearRespaldo(ctx, t); else if (!solo || solo.radar !== false) sombrear(ctx, t, vista);
     preparar(ctx);
     if (camino(ctx, piezas, ["L"], t, vista, true)) { ctx.globalAlpha = .45; ctx.fillStyle = "#4b87b3"; ctx.fill(); }
     if (completo) {                                // en el mapa completo no van: ensucian y no ayudan a ubicarse
@@ -171,7 +188,7 @@ window.Mapa = (function () {
       if (acerc >= CERCA) trazo(["K", "Q"], "#5fd0ff", .6 + 1.3 * entre(acerc, CERCA, 5), .3 + .65 * entre(acerc, CERCA, 4.6), 1.4);
       trazo(["N", "O"], "#ffffff", 1.7, .95, 2.4);
     } else trazo(["R"], "#8cc4ec", .7, .3);
-    rotular(ctx, (completo ? piezas : []).concat(solo && solo.radar === false ? [] : AVISO), t, vista, acerc, ocupado || [], pantalla || vista);
+    rotular(ctx, (completo ? piezas : []).concat(esRespaldo(solo) || solo && solo.radar === false ? [] : AVISO), t, vista, acerc, ocupado || [], pantalla || vista);
     ctx.restore();
   }
 
@@ -220,7 +237,7 @@ window.Mapa = (function () {
       return capa;
     };
     Lluvia.conectar(map);
-    agregar("mapaBajo", 355, bajoLluvia);
+    agregar("mapaBajo", 355, (ctx, t, vista, acerc) => bajoLluvia(ctx, t, vista, acerc));
     agregar("mapaAlto", 640, (ctx, t, vista, acerc, o) => {
       const c = elegir(vista, acerc).completo;
       if (c !== ocultas) { ocultas = c; setTimeout(() => viejas.forEach(([l, op]) => l.setStyle({ opacity: c ? 0 : op }))); }
@@ -240,7 +257,8 @@ window.Mapa = (function () {
     ctx.strokeStyle = "rgba(215,218,226,.5)"; ctx.lineWidth = 1; ctx.stroke();
   }
   const cargar = (vista, acerc) => inicio.then(() => Promise.all(necesarios(vista, acerc).map(traer)));
-  return { Capa, repintar: () => avisar.forEach(f => f()), muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
+  const repintar = () => avisar.forEach(f => f());
+  return { Capa, repintar, ponerRespaldo: si => { if (si !== conRespaldo) { conRespaldo = si; repintar(); } }, muestraSombra, hayTapado, crear, cargar, bajoLluvia, sobreLluvia, opacidadLluvia, U, V, detallado: (vista, acerc) => elegir(vista, acerc).completo, fecha: () => indice && indice.fecha };
 })();
 
 /* Lluvia del radar: los mismos puntos de Senamhi, sin engordar ni suavizar, con un contorno sutil. Los colores ya vienen en la imagen

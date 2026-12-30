@@ -6,7 +6,7 @@ window.Paquetes = (function () {
   const listas = new Map();       // imagen -> dirección local (blob)
   const cargas = new Map();       // paquete -> promesa
   // leidos: paquetes que ya se terminaron de leer, bien o mal. Lo que no trajeron se pide suelto: esperarlo dejaría trabado el Play
-  const leidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]);
+  const leidos = new Set(), sueltas = new Set(), tipos = new Set(["azul"]), adelantadas = new Set();
   let visto = null, fallas = 0;
 
   // Si un pedido falla se repite a los 3, 6 y 12 segundos, con un poco de azar para que no vuelvan todos juntos
@@ -124,6 +124,7 @@ window.Paquetes = (function () {
     const de = x => [x.radar].concat(x.sat ? [...tipos].map(t => conTipo(x.sat, t)) : []);
     const linea = window.EN_LINEA || visto, i = Math.max(0, linea.indexOf(c));
     linea.slice(i).concat(linea.slice(0, i)).forEach(x => de(x).forEach(u => { const p = falta(u); if (p) cargar(p); }));
+    linea.forEach(x => { if (x.udep && !adelantadas.has(x.radar)) { adelantadas.add(x.radar); pedir(x.radar, () => {}); } });      // van sueltas y pesan poco
     const si = !de(c).some(falta);
     document.getElementById("btnPlay").classList.toggle("cargando", !si);
     return si;

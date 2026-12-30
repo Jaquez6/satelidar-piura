@@ -11,13 +11,17 @@ window.RADAR = {
   kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
   retraso: 20,                                      // minutos sin cuadro nuevo para avisarlo; lo normal es entre 5 y 11
-  // Enlace que sale en el aviso cuando falta el radar de Senamhi. Solo abre su página: no se copia nada de ella
+  // Radar que reemplaza al de Senamhi mientras falta (udep.py). El crédito y el enlace son la condición de su permiso: van siempre que se vea
+  respaldo: { nombre: "Radar UDEP", aviso: "Radar de la UDEP", lat: -5.1702, lon: -80.6392, km: 70, gradoLat: 110.57, gradoLon: 110.57,
+    limites: { sur: -5.8033, oeste: -81.2723, norte: -4.5371, este: -80.0061 },
+    credito: "Radar de lluvias: Estación Científica Ramón Mugica, Universidad de Piura", enlace: "https://ecrmm.udep.edu.pe/Radar/lluvia.html" },
+  // Enlace que sale en el aviso si tampoco está el de la UDEP
   otroRadar: '<a href="https://ecrmm.udep.edu.pe/Radar/lluvia.html" target="_blank" rel="noopener">Ver radar UDEP</a>',
   fuentes: "radar y estaciones de Senamhi", fuenteRadar: "imagen del radar de Senamhi en Piura",
   noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.</p><p class=\"nota\">Donde el radar no ve lluvia cerca del suelo, usamos lo que mide más arriba. Ahí puede verse lluvia que todavía no llega al suelo.",
   movimiento: "",
   limites: "sobre todo en la sierra y lejos de Piura",
-  limpieza: "Donde el ángulo más bajo del radar (0,5°) no marca lluvia, se completa con el siguiente (1,3°), hasta 150 km del radar. Las dos son mediciones de Senamhi; la unión la hace esta página.",
+  limpieza: "Donde el ángulo más bajo del radar (0,5°) no marca lluvia, se completa con el siguiente (1,3°), hasta 150 km del radar. Las dos son mediciones de Senamhi; la unión la hace esta página. Cuando falta el radar de Senamhi se muestra el de la Estación Científica Ramón Mugica de la Universidad de Piura, con su permiso: alcanza 70 km y mide en mm/h, que aquí se pasan a las mismas categorías de lluvia.",
   ciudades: [["Tumbes",-3.5669,-80.4515],["Máncora",-4.1031,-81.0453],["Talara",-4.5772,-81.2719],
     ["Paita",-5.0892,-81.1144],["Sullana",-4.9039,-80.6853],["Piura",-5.1945,-80.6328],["Sechura",-5.5569,-80.8222],
     ["Chulucanas",-5.0956,-80.1625],["Ayabaca",-4.6403,-79.7153],["Huancabamba",-5.2383,-79.4506],

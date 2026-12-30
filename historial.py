@@ -74,7 +74,8 @@ def _guardar_hora(s3, hora, estado, sin=()):
         "extra": {k: v for k, v in estado["EXTRA"].items() if k in nombres},
         "rayos": [r for r in estado["RAYOS"].get("lista", []) if ini <= r[0] < ini + 3600],
         "movimiento": de_la_hora(estado["MOVIMIENTO"]),
-        **({"sin_radar": sin} if sin else {})})
+        # Lo de la UDEP no se guarda: su permiso es solo para mostrarlo durante el corte
+        **({"sin_radar": [{k: v for k, v in s.items() if k != "udep"} for s in sin]} if sin else {})})
 
 
 def juntar_mm(guardado, nuevo, dia):
