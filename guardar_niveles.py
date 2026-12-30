@@ -1,11 +1,13 @@
 """
-Guarda en R2 dos vistas del radar de Piura que la página no muestra, para probar si mejoran el movimiento de la lluvia:
+Guarda en R2 tres vistas del radar de Piura que la página no muestra, para probar si mejoran el movimiento de la lluvia y si
+completan lo que el ángulo de la página (0.5°) no ve:
 
   archivo/niveles/AAAA-MM-DD/HHMM_vel13.png   velocidad radial a 1.3°: si la lluvia se acerca al radar o se aleja, y qué tan rápido
-  archivo/niveles/AAAA-MM-DD/HHMM_dbz30.png   lluvia a 3.0°, más arriba que la de la página (0.5°)
+  archivo/niveles/AAAA-MM-DD/HHMM_dbz13.png   lluvia a 1.3°, un poco más arriba que la de la página: pasa por encima de varios cerros
+  archivo/niveles/AAAA-MM-DD/HHMM_dbz30.png   lluvia a 3.0°, más arriba todavía
 
 Senamhi solo conserva 3 horas: lo que no se guarda se pierde. No se guarda la imagen original (medio MB) sino solo el dato, en
-964 x 964 puntos, con la misma ubicación que el radar de la página: unos 47 KB entre las dos en una noche de mucha lluvia.
+964 x 964 puntos, con la misma ubicación que el radar de la página: unos 67 KB entre las tres en una noche de mucha lluvia.
 Lo corre todos.py aparte: si falla o demora, la página no se entera. Horas en UTC.
 """
 import io
@@ -73,14 +75,15 @@ def lluvia(imagen):
         return np.nan_to_num(rx.extraer(ruta)[1], nan=0.0).astype(np.uint8)
 
 
-VISTAS = (("piura-vel", "RadarPIU_{}_RVel_E01p3.png", "vel13", velocidad), ("piura-alto", "RadarPIU_{}_HRef_E03p0_QC.png", "dbz30", lluvia))
+VISTAS = (("piura-vel", "RadarPIU_{}_RVel_E01p3.png", "vel13", velocidad), ("piura-medio", "RadarPIU_{}_HRef_E01p3_QC.png", "dbz13", lluvia),
+          ("piura-alto", "RadarPIU_{}_HRef_E03p0_QC.png", "dbz30", lluvia))
 
 
 def main():
     if not (r2_sync.configurado() and os.environ.get("RADARES_CLAVE")):
         return 0
     ini, s3 = time.time(), r2_sync._cliente()
-    urls = json.loads(pedir(f"/{VISTAS[0][0]}/lista"))["data"]["images"]["urls"]      # una sola lista: las dos vistas salen a la misma hora
+    urls = json.loads(pedir(f"/{VISTAS[0][0]}/lista"))["data"]["images"]["urls"]      # una sola lista: las tres vistas son de los mismos momentos
     horas = sorted({m.group(1) for u in urls if (m := re.search(r"_(\d{8}-\d{4})_", u))})
     clave = lambda h, v: f"{CARPETA}{h[:4]}-{h[4:6]}-{h[6:8]}/{h[9:]}_{v}.png"
     ya = {k for dia in {clave(h, "").rsplit("/", 1)[0] for h in horas} for k in r2_sync._listar(s3, dia + "/")}
