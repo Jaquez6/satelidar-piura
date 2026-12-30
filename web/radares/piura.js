@@ -10,6 +10,9 @@ window.RADAR = {
   alMar: .38,                                       // al exportar la zona completa, cuánto se corre el mapa hacia el este (0 = centrado)
   kmTemperatura: 20,                                // hasta qué distancia una estación representa a un lugar
   fuera: [-86, 0, -75, -10],                        // recuadro que cubre todo lo que se ve: oeste, norte, este, sur
+  // Estaciones de mm casi en el mismo sitio (Puente Ñácara está a 600 m de Chulucanas): sale una sola, la primera, y la otra queda de respaldo.
+  // Solo a menos de 1 km: más lejos puede llover distinto de verdad. [código de la que manda, código del respaldo]
+  parejas: [["472F6540", "47E0415A"]],
   retraso: 20,                                      // minutos sin cuadro nuevo para avisarlo; lo normal es entre 5 y 11
   // Radar que reemplaza al de Senamhi mientras falta (udep.py). El crédito y el enlace son la condición de su permiso: van siempre que se vea
   respaldo: { nombre: "Radar UDEP", aviso: "Radar de la UDEP", lat: -5.1702, lon: -80.6392, km: 70, gradoLat: 110.57, gradoLon: 110.57,

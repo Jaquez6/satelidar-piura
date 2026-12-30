@@ -25,6 +25,34 @@ window.Acumulado = (function () {
   // incompleto. Aparece sola a la 1 p. m. siguiente
   const reciente = (e, h) => { const i = e.v.findIndex(v => !vacio(v)); return i >= 0 && datos.desde + i > sieteDe(h) - (enManana(h) ? 24 : 0); };
 
+  // Dos estaciones casi juntas (RADAR.parejas): sale una sola, con el nombre y el lugar de la primera. La otra entra si la primera lleva
+  // CALLADA horas sin dato o si es la que mide mal. Un pluviómetro tapado marca de menos y sigue goteando cuando ya no llueve, así que
+  // se desconfía de la que sumó menos de PARECIDO de la otra en el último día de lluvia con COMPARA mm o más, contando solo las horas
+  // que tienen las dos. Vuelve a ser confiable al coincidir en otro día así. Si solo queda la dudosa, sale "dato en duda"
+  const CALLADA = 3, COMPARA = 10, PARECIDO = .6;
+  const reporta = (e, h) => { for (let k = h; k > h - CALLADA; k--) if (!vacio(e.v[k - datos.desde])) return true; return false; };
+  function marcaDeMenos(e, otra, h) {
+    const D = datos.desde;
+    for (let c = sieteDe(h - 1); c + 24 > D; c -= 24) {
+      let suya = 0, ajena = 0;
+      for (let k = Math.max(D, c + 1); k <= Math.min(c + 24, h); k++) if (!vacio(e.v[k - D]) && !vacio(otra.v[k - D])) { suya += e.v[k - D]; ajena += otra.v[k - D]; }
+      if (Math.max(suya, ajena) >= COMPARA) return suya < ajena * PARECIDO;
+    }
+    return false;
+  }
+  function estaciones(h) {
+    let l = datos.estaciones;
+    for (const [c1, c2] of RADAR.parejas || []) {
+      const a = l.find(e => e.c === c1), b = l.find(e => e.c === c2);
+      if (!a || !b) continue;
+      const va = reporta(a, h), vb = reporta(b, h), da = marcaDeMenos(a, b, h), db = marcaDeMenos(b, a, h);
+      const usa = va && !da ? a : vb && !db ? b : va || !vb ? a : b, duda = usa === a ? da : db;
+      const una = { ...a, v: usa.v, duda, respaldo: usa === b ? { n: b.n, motivo: va ? "la de " + a.n + " está marcando de menos" : "la de " + a.n + " no envía datos" } : null };
+      l = l.filter(e => e !== b).map(e => e === a ? una : e);
+    }
+    return l;
+  }
+
   // Lluvia de una estación en la hora h (horas desde 1970). La hora de cada dato es en la que TERMINA la medición.
   //   ayer y hoy: { mm, ini, fin, faltan } del día que cerró en las últimas 7 a. m. y de lo que va desde entonces
   //   valor: lo que va en el mapa. De 7 a. m. a 1 p. m., el total de ayer (el oficial, si ya salió) o, si hoy ya llovió bastante (MUCHA), lo de hoy; después, lo de hoy
@@ -70,13 +98,14 @@ window.Acumulado = (function () {
       o.manda = manana && o.mm > 0 && !o.baja;
     }
     // Con la mitad de lo de ayer como mínimo, 6 mm de hoy no esconden 120 de ayer
-    const mucha = manana && !s.sinDatos && !s.hoy.faltan && s.hoy.mm > MUCHA && s.hoy.mm >= (verde(s) ? s.of.mm : s.ayer.mm) / 2;
+    const mucha = !e.duda && manana && !s.sinDatos && !s.hoy.faltan && s.hoy.mm > MUCHA && s.hoy.mm >= (verde(s) ? s.of.mm : s.ayer.mm) / 2;
     if (mucha && s.of) s.of.manda = false;
     const deAyer = manana && !mucha && (verde(s) || s.ayer.mm > 0 || s.ayer.faltan > 0), t = deAyer ? s.ayer : s.ahora || s.hoy;
     s.valor = verde(s) ? s.of.mm : t.mm; s.faltan = verde(s) ? 0 : t.faltan;
-    if (deAyer && !s.sinDatos && s.hoy.mm >= NUEVA) s.mas = s.hoy;
+    if (deAyer && !e.duda && !s.sinDatos && s.hoy.mm >= NUEVA) s.mas = s.hoy;
     s.lluvia = s.mas || t;
-    s.llueve = !s.sinDatos && secas < SECAS && (s.mas || t).mm > 0;
+    s.duda = !!e.duda && !verde(s) && !s.sinDatos;
+    s.llueve = !s.duda && !s.sinDatos && secas < SECAS && (s.mas || t).mm > 0;
     return s;
   }
 
@@ -93,7 +122,8 @@ window.Acumulado = (function () {
 
   // ---------------------------------------------------------------- Textos
   const uno = n => (Math.round(n * 10) / 10).toFixed(1).replace(".", ",");
-  const corto = s => verde(s) ? uno(s.valor) + " mm ✓" : s.sinDatos ? "s/d" : s.faltan ? "faltan datos" : (s.valor ? uno(s.valor) : "0") + " mm";
+  const DUDA = "dato en duda";
+  const corto = s => verde(s) ? uno(s.valor) + " mm ✓" : s.sinDatos ? "s/d" : s.duda ? DUDA : s.faltan ? "faltan datos" : (s.valor ? uno(s.valor) : "0") + " mm";
   const masDe = s => !s.mas ? "" : s.mas.faltan ? "+ faltan datos" : "+" + uno(s.mas.mm);
   const reloj = h => new Date(h * 3600000).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "numeric", hour12: true });
   const horas = n => n + (n === 1 ? " hora" : " horas");
@@ -136,15 +166,16 @@ window.Acumulado = (function () {
     const cubre = V.findIndex(v => !vacio(v)) + D <= s.siete - 24 && alguno(s.siete - 23, s.siete);
     const ayer = !(o && o.baja) && manual || (cubre ? s.sinDatos && u < s.siete && s.ayer.mm ? cifra(uno(s.ayer.mm), "o más") : s.sinDatos && u < s.siete ? palabra("Sin datos") : total(s.ayer) : palabra("Sin datos"));
     const hoy = u <= s.siete ? palabra(s.sinDatos ? "Sin datos" : "Aún sin datos") : s.sinDatos && !s.hoy.mm ? palabra("Sin datos") : s.sinDatos ? cifra(uno(s.hoy.mm), "o más") : total(s.hoy);
-    const pie = !o ? "" : o.baja ? "Leído a mano por Senamhi: " + (o.mm ? uno(o.mm) : "0") + " mm" + (o.parcial ? ". Puede estar incompleto." : ".") : leido + (o.faltan === 24 ? "" : " La automática marcó " + (o.auto ? uno(o.auto) : "0") + (o.duda ? ", en duda" : o.faltan ? " y le " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "") + ".");
+    const donde = e.respaldo ? "Medido en " + e.respaldo.n + ", al lado: " + e.respaldo.motivo + ". " : "";
+    const pie = donde + (!o ? "" : o.baja ? "Leído a mano por Senamhi: " + (o.mm ? uno(o.mm) : "0") + " mm" + (o.parcial ? ". Puede estar incompleto." : ".") : leido + (o.faltan === 24 ? "" : " La automática marcó " + (o.auto ? uno(o.auto) : "0") + (o.duda ? ", en duda" : o.faltan ? " y le " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "") + "."));
     if (s.sinDatos) return armar(u < D ? "Sin señal" : "Sin señal desde " + las(u) + cuando(u).slice(reloj(u).length), true, hoy, nota, ayer, "", pie);
 
     const faltan = s.hoy.faltan || (s.manana && (!o || o.baja) ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
-    const frase = s.ahora && !s.ahora.faltan ? "Esta lluvia: " + uno(s.ahora.mm) + " mm, desde " + las(s.ahora.ini - 1) : faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
+    const frase = e.duda ? "Dato en duda: puede estar marcando de menos" : s.ahora && !s.ahora.faltan ? "Esta lluvia: " + uno(s.ahora.mm) + " mm, desde " + las(s.ahora.ini - 1) : faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
       : o && o.mm ? "La automática no registró lluvia" : "Sin lluvia hasta " + las(u);
     // Los dos días juntos, con las mismas cifras que se ven arriba. Solo si las dos están completas
-    const previo = o ? o.mm : cubre && !s.ayer.faltan ? s.ayer.mm : 0, suma = esHoy && previo && s.hoy.mm && !s.hoy.faltan ? previo + s.hoy.mm : 0;
-    return armar(frase, !!faltan && !(s.ahora && !s.ahora.faltan), hoy, nota, ayer, barras(e, s, u), pie, suma);
+    const previo = o ? o.mm : cubre && !s.ayer.faltan ? s.ayer.mm : 0, suma = esHoy && !e.duda && previo && s.hoy.mm && !s.hoy.faltan ? previo + s.hoy.mm : 0;
+    return armar(frase, e.duda || !!faltan && !(s.ahora && !s.ahora.faltan), hoy, nota, ayer, barras(e, s, u), pie, suma);
   }
 
   // ---------------------------------------------------------------- Dibujo
@@ -162,7 +193,7 @@ window.Acumulado = (function () {
   const AMBAR = "#ffd27a", RELOJ = 11;               // RELOJ: lo que ocupa el dibujo, con su espacio
   const FUENTE_HORA = "600 9.5px system-ui, sans-serif", pegada = h => reloj(h).replace(/[\s.]/g, "");      // "7pm": en la etiqueta cada punto de ancho cuenta
   const tramo = t => { const a = pegada(t.ini - 1), b = pegada(t.fin); return (a.slice(-2) === b.slice(-2) && t.fin - t.ini < 12 ? a.slice(0, -2) : a) + "–" + b; };
-  const horaMedida = s => s.mas ? s.mas.faltan ? "" : tramo(s.mas) : verde(s) || s.sinDatos || s.faltan ? "" : s.lluvia.mm ? tramo(s.lluvia) : pegada(s.ultimo);
+  const horaMedida = s => s.mas ? s.mas.faltan ? "" : tramo(s.mas) : verde(s) || s.sinDatos || s.duda || s.faltan ? "" : s.lluvia.mm ? tramo(s.lluvia) : pegada(s.ultimo);
   // Con 0 mm el reloj sale solo si hay lluvia encima: ahí explica el 0. Sin lluvia, llena el mapa y no dice nada
   const CERO = "0 mm";
   const anchoMas = mas => mas ? 5 + medir(mas, FUENTE) : 0;
@@ -190,7 +221,7 @@ window.Acumulado = (function () {
   }
   function etiqueta(ctx, x, y, dy, t, activo, nombre, hasta, mas) {
     const w = ancho(t, nombre, hasta, mas), alto = nombre ? ALTO_CON_NOMBRE : ALTO, r = nombre ? 9 : ALTO / 2, a = x - w / 2, b = y + dy - alto / 2;
-    const falta = t === "faltan datos", oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
+    const falta = t === "faltan datos" || t === DUDA, oficial = t.endsWith("✓"), tono = oficial ? "#34d399" : falta ? "#ffb454" : activo ? "#5fc3ff" : "#66727f";
     ctx.save();
     ctx.beginPath(); ctx.moveTo(a + r, b);
     ctx.arcTo(a + w, b, a + w, b + alto, r); ctx.arcTo(a + w, b + alto, a, b + alto, r); ctx.arcTo(a, b + alto, a, b, r); ctx.arcTo(a, b, a + w, b, r); ctx.closePath();
@@ -214,7 +245,7 @@ window.Acumulado = (function () {
   // contar; las de 0 mm también lo llevan, pero recién aparecen desde TODAS. Las "s/d" lo muestran solo al tocarlas.
   const CON_NOMBRE = .45;
   function elegir(h, xy, acerc, rayos, ciudades, im, limites) {
-    const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
+    const todas = estaciones(h).filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
     const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
     // La que se tocó no cambia de lugar ni mueve a las vecinas: así un segundo toque cae en la misma. Solo si no entra pasa a ser la primera
     const lista = todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.s.ahora || q.e.c === fija);
