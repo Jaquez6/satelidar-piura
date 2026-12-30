@@ -189,21 +189,17 @@
 #btnImagen svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #tira { display: none; }
 
-/* En PC, dos filas: la línea de tiempo, con la hora en un solo renglón, y todas las opciones juntas. Lo que se ahorra es para el mapa */
+/* En PC, dos filas: la línea de tiempo, con la hora grande como en el celular, y todas las opciones juntas. Lo que se ahorra es para el mapa */
 @media (min-width: 901px) {
   #app .controles { gap: 6px 16px; padding: 7px 14px 5px; }
   #linea { align-items: flex-start; }
-  #linea button { width: 36px; height: 36px; margin-top: 3px; }
-  #linea #btnPlay { width: 42px; height: 42px; margin-top: 0; }
+  #linea button { width: 36px; height: 36px; margin-top: 26px; }      /* a la altura de la barra, debajo de la hora */
+  #linea #btnPlay { width: 42px; height: 42px; margin-top: 23px; }
   #linea #velocidad button { margin: 0; }
-  #linea #btnTramo, #linea #btnTramo.largo { position: relative; top: 0; order: 1; height: 30px; margin: 6px 6px 0 2px; padding: 0 10px; font-size: 13px; letter-spacing: 0; }
+  #linea #btnTramo, #linea #btnTramo.largo { position: relative; top: 0; order: 1; height: 30px; margin: 29px 6px 0 2px; padding: 0 10px; font-size: 13px; letter-spacing: 0; }
   #linea #pista { order: 2; }
   #acciones { order: 1; }                           /* en PC: Satélite, Nubes y Lluvia, y después las opciones */
   #velocidad { width: 130px; }
-  #pista { padding-top: 27px; }
-  #burbuja { padding: 2px 11px 3px; }
-  #burbuja b, #burbuja small { display: inline; }
-  #burbuja b { margin-right: 7px; font-size: 16px; }
   #marcas { height: 21px; }
   #tonos button { padding: 5px 9px; font-size: 13px; }
 }
