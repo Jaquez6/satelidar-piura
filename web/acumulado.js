@@ -28,10 +28,12 @@ window.Acumulado = (function () {
   // Lluvia de una estación en la hora h (horas desde 1970). La hora de cada dato es en la que TERMINA la medición.
   //   ayer y hoy: { mm, ini, fin, faltan } del día que cerró en las últimas 7 a. m. y de lo que va desde entonces
   //   valor: lo que va en el mapa. De 7 a. m. a 1 p. m., el total de ayer (el oficial, si ya salió) o, si hoy ya llovió bastante (MUCHA), lo de hoy; después, lo de hoy
+  //   ahora: { mm, ini, fin, faltan } de la lluvia en curso, si hoy ya había llovido y pasaron SECAS horas sin lluvia. Mientras dura, es lo que va
+  //   en el mapa: si no, lo que cayó en la mañana parecería de este momento. Al terminar vuelve el total del día, en gris
   //   mas: lo de hoy, aparte, si en la mañana cayó 1 mm o más. No se suman: la manual y la automática son instrumentos distintos
   function situacion(e, h) {
     const V = e.v, D = datos.desde, siete = sieteDe(h), inicio = siete - 24, manana = enManana(h);
-    const s = { siete, manana, ayer: { mm: 0, faltan: 0 }, hoy: { mm: 0, faltan: 0 }, mas: null, llueve: false, valor: 0, faltan: 0, perdidas: new Set() };
+    const s = { siete, manana, ayer: { mm: 0, faltan: 0 }, hoy: { mm: 0, faltan: 0 }, ahora: null, mas: null, llueve: false, valor: 0, faltan: 0, perdidas: new Set() };
     const O = (datos.oficial || {})[siete], de = k => k <= siete ? s.ayer : s.hoy;
 
     let u = Math.min(h - D, V.length - 1);
@@ -40,13 +42,15 @@ window.Acumulado = (function () {
     if (!s.sinDatos) { s.ultimo = u + D; s.hora = V[u]; }
     // Suma cada día. Una hora vacía cuenta como faltante si está dentro de una lluvia o pegada a ella: ahí también pudo llover
     let huecos = [], pegados = false, secas = SECAS;
-    const anotar = l => l.forEach(k => { de(k).faltan++; s.perdidas.add(k); });
+    const anotar = l => l.forEach(k => { de(k).faltan++; if (s.ahora) s.ahora.faltan++; s.perdidas.add(k); });
     for (let k = inicio + 1; k <= u + D; k++) {
       const v = V[k - D];
       if (vacio(v)) { if (!huecos.length || huecos[huecos.length - 1] !== k - 1) pegados = secas === 0; huecos.push(k); continue; }
       if (v > 0) {
         const t = de(k);
+        if (t === s.hoy && t.mm && secas >= SECAS) s.ahora = { mm: 0, ini: k, faltan: 0 };
         t.mm += v; t.fin = k; if (t.ini === undefined) t.ini = k;
+        if (s.ahora) { s.ahora.mm += v; s.ahora.fin = k; }
         if (secas < SECAS) anotar(huecos); else { let i = huecos.length; while (i && huecos[i - 1] === k - 1 - (huecos.length - i)) i--; anotar(huecos.slice(i)); }
         huecos = []; secas = 0;
       } else {
@@ -54,7 +58,8 @@ window.Acumulado = (function () {
         secas++; pegados = false;
       }
     }
-    for (const t of [s.ayer, s.hoy]) t.mm = Math.round(t.mm * 10) / 10;
+    if (s.sinDatos || secas >= SECAS) s.ahora = null;                  // ya terminó
+    for (const t of [s.ayer, s.hoy, s.ahora || {}]) t.mm = Math.round(t.mm * 10) / 10;
     if (O && O[e.c] !== undefined) {
       const o = s.of = { f: siete, mm: O[e.c], auto: s.ayer.mm, faltan: 0 };
       for (let k = inicio + 1; k <= siete; k++) if (vacio(V[k - D])) o.faltan++;
@@ -64,9 +69,10 @@ window.Acumulado = (function () {
     // Con la mitad de lo de ayer como mínimo, 6 mm de hoy no esconden 120 de ayer
     const mucha = manana && !s.sinDatos && !s.hoy.faltan && s.hoy.mm > MUCHA && s.hoy.mm >= (verde(s) ? s.of.mm : s.ayer.mm) / 2;
     if (mucha && s.of) s.of.manda = false;
-    const deAyer = manana && !mucha && (verde(s) || s.ayer.mm > 0 || s.ayer.faltan > 0), t = deAyer ? s.ayer : s.hoy;
+    const deAyer = manana && !mucha && (verde(s) || s.ayer.mm > 0 || s.ayer.faltan > 0), t = deAyer ? s.ayer : s.ahora || s.hoy;
     s.valor = verde(s) ? s.of.mm : t.mm; s.faltan = verde(s) ? 0 : t.faltan;
     if (deAyer && !s.sinDatos && s.hoy.mm >= NUEVA) s.mas = s.hoy;
+    s.lluvia = s.mas || t;
     s.llueve = !s.sinDatos && secas < SECAS && (s.mas || t).mm > 0;
     return s;
   }
@@ -131,11 +137,11 @@ window.Acumulado = (function () {
     if (s.sinDatos) return armar(u < D ? "Sin señal" : "Sin señal desde " + las(u) + cuando(u).slice(reloj(u).length), true, hoy, nota, ayer, "", pie);
 
     const faltan = s.hoy.faltan || (s.manana && !o ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
-    const frase = faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
+    const frase = s.ahora && !s.ahora.faltan ? "Esta lluvia: " + uno(s.ahora.mm) + " mm, desde " + las(s.ahora.ini - 1) : faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
       : o && o.mm ? "La automática no registró lluvia" : "Sin lluvia hasta " + las(u);
     // Los dos días juntos, con las mismas cifras que se ven arriba. Solo si las dos están completas
     const previo = o ? o.mm : cubre && !s.ayer.faltan ? s.ayer.mm : 0, suma = esHoy && previo && s.hoy.mm && !s.hoy.faltan ? previo + s.hoy.mm : 0;
-    return armar(frase, !!faltan, hoy, nota, ayer, barras(e, s, u), pie, suma);
+    return armar(frase, !!faltan && !(s.ahora && !s.ahora.faltan), hoy, nota, ayer, barras(e, s, u), pie, suma);
   }
 
   // ---------------------------------------------------------------- Dibujo
@@ -148,11 +154,12 @@ window.Acumulado = (function () {
     if (!medidos.has(k)) { medidor.font = fuente; medidos.set(k, medidor.measureText(t).width); }
     return medidos.get(k);
   }
-  // Al lado del nombre, un reloj con la hora hasta la que midió la estación: Senamhi publica con 1 a 2 horas de retraso, y en
-  // una foto suelta parecía que el número era de la hora del radar. No va en el total oficial ni donde no hay cifra
+  // Al lado del nombre, un reloj con las horas en que cayó esa lluvia ("9–10pm"): en una foto suelta parecía que el número era de la hora
+  // del radar. En las de 0 mm, la hora hasta la que midió. No va en el total oficial ni donde no hay cifra
   const AMBAR = "#ffd27a", RELOJ = 11;               // RELOJ: lo que ocupa el dibujo, con su espacio
   const FUENTE_HORA = "600 9.5px system-ui, sans-serif", pegada = h => reloj(h).replace(/[\s.]/g, "");      // "7pm": en la etiqueta cada punto de ancho cuenta
-  const horaMedida = s => s.mas ? s.mas.faltan ? "" : pegada(s.ultimo) : verde(s) || s.sinDatos || s.faltan ? "" : pegada(s.ultimo);
+  const tramo = t => { const a = pegada(t.ini - 1), b = pegada(t.fin); return (a.slice(-2) === b.slice(-2) && t.fin - t.ini < 12 ? a.slice(0, -2) : a) + "–" + b; };
+  const horaMedida = s => s.mas ? s.mas.faltan ? "" : tramo(s.mas) : verde(s) || s.sinDatos || s.faltan ? "" : s.lluvia.mm ? tramo(s.lluvia) : pegada(s.ultimo);
   // Con 0 mm el reloj sale solo si hay lluvia encima: ahí explica el 0. Sin lluvia, llena el mapa y no dice nada
   const CERO = "0 mm";
   const anchoMas = mas => mas ? 5 + medir(mas, FUENTE) : 0;
@@ -207,7 +214,7 @@ window.Acumulado = (function () {
     const todas = datos.estaciones.filter(e => !reciente(e, h)).map(e => ({ e, s: situacion(e, h) }));
     const mojadas = acerc >= TODAS ? Lluvia.encima(im, limites, todas.filter(q => corto(q.s) === CERO).map(q => q.e)) : new Set();
     // La que se tocó no cambia de lugar ni mueve a las vecinas: así un segundo toque cae en la misma. Solo si no entra pasa a ser la primera
-    const lista = todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.e.c === fija);
+    const lista = todas.concat(soloManuales(h)).filter(q => acerc >= TODAS || q.s.valor >= 1 || q.s.ahora || q.e.c === fija);
     const repartir = suyaPrimero => {
       const cajas = rayos.map(p => [p[0] - 30, p[1] - 13, p[0] + 30, p[1] + 13]), r = [];
       lista.sort((a, b) => suyaPrimero && (b.e.c === fija) - (a.e.c === fija) || (b.s.llueve || verde(b.s)) - (a.s.llueve || verde(a.s)) || b.s.valor + (b.s.mas ? b.s.mas.mm : 0) - a.s.valor - (a.s.mas ? a.s.mas.mm : 0))
@@ -421,11 +428,11 @@ window.Acumulado = (function () {
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
-      '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia acumulada en ese punto, medida hasta la hora del reloj</span></div>' +
-      '<p class="nota" style="margin-top:4px">Se cuenta desde las 7 a. m., como Senamhi; en gris, la lluvia que ya terminó (6 horas secas). De 7 a. m. a 1 p. m. se ve el total de ayer y, con un “+”, lo que ha llovido hoy. ' +
+      '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia caída en ese punto, en las horas del reloj</span></div>' +
+      '<p class="nota" style="margin-top:4px">En celeste, la lluvia de ahora: si pasan 6 horas secas y vuelve a llover, se cuenta de nuevo. En gris, ya paró: es el total desde las 7 a. m., como Senamhi. De 7 a. m. a 1 p. m. se ve el total de ayer y, con un “+”, lo que ha llovido hoy. ' +
       "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
     document.getElementById("dato").before(l);
-    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, pegada(2));   // 9 p. m., de ejemplo
+    const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, tramo({ ini: 1, fin: 2 }));   // de 7 a 9 p. m., de ejemplo
 
     Lluvia.alAbrir(() => { if (ver && datos && ultimo) pintar(ultimo); });
     traer();

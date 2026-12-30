@@ -509,7 +509,7 @@ window.Mejoras = (function () {
     }
     ctx.fillStyle = "#9ba5af"; ctx.font = "12px system-ui, sans-serif";
     if (mm) {
-      const l = [mm.horas && (mm.relojes ? "mm medidos hasta esa hora" : "mm medidos hasta: " + mm.horas), conOficial && mm.oficial && "✓ total oficial del día (7 a. m. a 7 a. m.)"].filter(Boolean);
+      const l = [mm.horas && (mm.relojes ? "mm caídos en esas horas" : "mm medidos hasta: " + mm.horas), conOficial && mm.oficial && "✓ total oficial del día (7 a. m. a 7 a. m.)"].filter(Boolean);
       if (mm.horas) Acumulado.dibujarReloj(ctx, 21, y + 35.5, 5);
       ctx.fillText(l.join(" · ") || "mm: lluvia medida por estaciones", mm.horas ? 31 : 16, y + 36); y += 17;
     }
