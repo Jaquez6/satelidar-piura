@@ -64,7 +64,10 @@ window.Acumulado = (function () {
       const o = s.of = { f: siete, mm: O[e.c], auto: s.ayer.mm, faltan: 0 };
       for (let k = inicio + 1; k <= siete; k++) if (vacio(V[k - D])) o.faltan++;
       o.duda = !o.faltan && o.mm >= 5 && o.auto < o.mm / 4;
-      o.manda = manana && o.mm > 0;
+      // Va la más alta de las dos (César, 30-dic-2026). La manual casi siempre lo es; si sale más baja, suele ser que Senamhi publicó solo
+      // una parte del día y falta que la corrija
+      o.baja = o.auto > o.mm; o.parcial = o.auto - o.mm >= 3 && o.mm < o.auto * .7;
+      o.manda = manana && o.mm > 0 && !o.baja;
     }
     // Con la mitad de lo de ayer como mínimo, 6 mm de hoy no esconden 120 de ayer
     const mucha = manana && !s.sinDatos && !s.hoy.faltan && s.hoy.mm > MUCHA && s.hoy.mm >= (verde(s) ? s.of.mm : s.ayer.mm) / 2;
@@ -131,12 +134,12 @@ window.Acumulado = (function () {
     u += D;
     // Ayer: la manual si ya salió; si no, la automática, siempre que el registro de la estación cubra ese día
     const cubre = V.findIndex(v => !vacio(v)) + D <= s.siete - 24 && alguno(s.siete - 23, s.siete);
-    const ayer = manual || (cubre ? s.sinDatos && u < s.siete && s.ayer.mm ? cifra(uno(s.ayer.mm), "o más") : s.sinDatos && u < s.siete ? palabra("Sin datos") : total(s.ayer) : palabra("Sin datos"));
+    const ayer = !(o && o.baja) && manual || (cubre ? s.sinDatos && u < s.siete && s.ayer.mm ? cifra(uno(s.ayer.mm), "o más") : s.sinDatos && u < s.siete ? palabra("Sin datos") : total(s.ayer) : palabra("Sin datos"));
     const hoy = u <= s.siete ? palabra(s.sinDatos ? "Sin datos" : "Aún sin datos") : s.sinDatos && !s.hoy.mm ? palabra("Sin datos") : s.sinDatos ? cifra(uno(s.hoy.mm), "o más") : total(s.hoy);
-    const pie = !o ? "" : leido + (o.faltan === 24 ? "" : " La automática marcó " + (o.auto ? uno(o.auto) : "0") + (o.duda ? ", en duda" : o.faltan ? " y le " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "") + ".");
+    const pie = !o ? "" : o.baja ? "Leído a mano por Senamhi: " + (o.mm ? uno(o.mm) : "0") + " mm" + (o.parcial ? ". Puede estar incompleto." : ".") : leido + (o.faltan === 24 ? "" : " La automática marcó " + (o.auto ? uno(o.auto) : "0") + (o.duda ? ", en duda" : o.faltan ? " y le " + (o.faltan === 1 ? "falta " : "faltan ") + horas(o.faltan) : "") + ".");
     if (s.sinDatos) return armar(u < D ? "Sin señal" : "Sin señal desde " + las(u) + cuando(u).slice(reloj(u).length), true, hoy, nota, ayer, "", pie);
 
-    const faltan = s.hoy.faltan || (s.manana && !o ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
+    const faltan = s.hoy.faltan || (s.manana && (!o || o.baja) ? s.ayer.faltan : 0), ultima = s.hoy.fin || s.ayer.fin;
     const frase = s.ahora && !s.ahora.faltan ? "Esta lluvia: " + uno(s.ahora.mm) + " mm, desde " + las(s.ahora.ini - 1) : faltan ? (faltan === 1 ? "Falta " : "Faltan ") + horas(faltan) + ": pudo llover más" : s.hora > 0 ? "Llovió " + entre(u) : ultima ? "Última lluvia: " + cuando(ultima)
       : o && o.mm ? "La automática no registró lluvia" : "Sin lluvia hasta " + las(u);
     // Los dos días juntos, con las mismas cifras que se ven arriba. Solo si las dos están completas
@@ -430,7 +433,7 @@ window.Acumulado = (function () {
     l.innerHTML = '<h3>Milímetros · estaciones de Senamhi</h3><div style="display:flex;align-items:center;gap:10px">' +
       '<canvas width="236" height="72" style="width:118px;height:36px;flex:none"></canvas><span>lluvia caída en ese punto, en las horas del reloj</span></div>' +
       '<p class="nota" style="margin-top:4px">En celeste, la lluvia de ahora: si pasan 6 horas secas y vuelve a llover, se cuenta de nuevo. En gris, ya paró: es el total desde las 7 a. m., como Senamhi. De 7 a. m. a 1 p. m. se ve el total de ayer y, con un “+”, lo que ha llovido hoy. ' +
-      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
+      "“Faltan datos”: Senamhi no publicó alguna hora de esa lluvia, así que no se muestra un total. En verde con ✓, el total oficial del día (7 a. m. a 7 a. m.), leído a mano por Senamhi: sale por la mañana. Si la automática marcó más, va la automática. A la 1 p. m. queda solo lo de hoy; al tocar la estación sigue el total de ayer. En las de 0 mm, el reloj sale solo si el radar ve lluvia encima. Senamhi mide por hora y publica con 1 a 2 horas de retraso, a veces más. Toca el número para ver hoy, ayer y la lluvia de cada hora: el cuadro queda abierto y también sale en la imagen, el video o el GIF que exportes. Se cierra tocándolo otra vez o tocando el mapa.</p>";
     document.getElementById("dato").before(l);
     const x = l.querySelector("canvas").getContext("2d"); x.scale(2, 2); etiqueta(x, 59, 18, 0, "40,2 mm", true, RADAR.nombre, tramo({ ini: 1, fin: 2 }));   // de 7 a 9 p. m., de ejemplo
 
