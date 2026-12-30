@@ -138,14 +138,32 @@ def capa_de_archivo(png_dbz):
     return capa_lluvia(lleno)
 
 
+DE_ARRIBA = 254                        # opacidad de los puntos que vienen del ángulo de más arriba. A la vista es igual que 255
+
+
+def completar_arriba(im, png_dbz):
+    """Imagen de lluvia de un cuadro + lluvia del ángulo de más arriba (ACTUAL.completa) -> (imagen, puntos agregados).
+
+    El ángulo de la página manda: solo se agrega donde no marca nada. Lo agregado queda señalado con DE_ARRIBA, para que el
+    movimiento se siga midiendo como siempre (clases_de no lo cuenta).
+    """
+    a, b = np.array(im.convert("RGBA")), capa_de_archivo(png_dbz)
+    y, x = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    km = np.hypot(x + rx.X0 - rx.CX, (y + rx.Y0 - rx.CY) * rx.OVALO) / rx.R_PX * ACTUAL.alcance_km
+    pon = (a[..., 3] == 0) & (b[..., 3] > 0) & (km <= ACTUAL.completa[3])
+    a[pon] = b[pon]
+    a[pon, 3] = DE_ARRIBA
+    return Image.fromarray(a, "RGBA"), int(pon.sum())
+
+
 def clases_de(rgba):
-    """Imagen de lluvia ya pintada (cualquier estilo) -> clase por píxel, 0 = seco o borde."""
+    """Imagen de lluvia ya pintada (cualquier estilo) -> clase por píxel, 0 = seco, borde o agregado por completar_arriba."""
     a = np.asarray(rgba)
     junto = (a[..., 0].astype(np.int32) << 16) | (a[..., 1].astype(np.int32) << 8) | a[..., 2]
     a = a.astype(np.float32)
     brillo = a[..., :3].max(-1)
     clase = np.zeros(brillo.shape, np.uint8)
-    y, x = np.nonzero((a[..., 3] >= 128) & (brillo > 110))
+    y, x = np.nonzero((a[..., 3] >= 128) & (a[..., 3] != DE_ARRIBA) & (brillo > 110))
     # Los estilos 2 y 3 mezclaban colores en los bordes: se toma el tono más parecido, sin contar cuánto negro tenga
     colores = np.array([c for _, c, _ in CLASES_LLUVIA], np.float32)
     colores /= colores.max(-1, keepdims=True)

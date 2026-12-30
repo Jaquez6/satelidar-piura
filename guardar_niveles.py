@@ -1,6 +1,6 @@
 """
-Guarda en R2 tres vistas del radar de Piura que la página no muestra, para probar si mejoran el movimiento de la lluvia y si
-completan lo que el ángulo de la página (0.5°) no ve:
+Guarda en R2 tres vistas más del radar de Piura. La lluvia a 1.3° completa el mapa donde el ángulo de siempre (0.5°) no marca
+(paquetes.py y actualizar.py); las otras dos solo se guardan, para probar si mejoran el movimiento de la lluvia:
 
   archivo/niveles/AAAA-MM-DD/HHMM_vel13.png   velocidad radial a 1.3°: si la lluvia se acerca al radar o se aleja, y qué tan rápido
   archivo/niveles/AAAA-MM-DD/HHMM_dbz13.png   lluvia a 1.3°, un poco más arriba que la de la página: pasa por encima de varios cerros
@@ -47,6 +47,11 @@ def pedir(ruta):
         return r.read()
 
 
+def clave(h, vista):
+    """AAAAMMDD-HHMM y vista -> dónde se guarda en R2."""
+    return f"{CARPETA}{h[:4]}-{h[4:6]}-{h[6:8]}/{h[9:]}_{vista}.png"
+
+
 def velocidad(imagen):
     """PNG de Senamhi -> número de color por punto (964 x 964)."""
     im = Image.open(io.BytesIO(imagen)).convert("RGB")
@@ -85,7 +90,6 @@ def main():
     ini, s3 = time.time(), r2_sync._cliente()
     urls = json.loads(pedir(f"/{VISTAS[0][0]}/lista"))["data"]["images"]["urls"]      # una sola lista: las tres vistas son de los mismos momentos
     horas = sorted({m.group(1) for u in urls if (m := re.search(r"_(\d{8}-\d{4})_", u))})
-    clave = lambda h, v: f"{CARPETA}{h[:4]}-{h[4:6]}-{h[6:8]}/{h[9:]}_{v}.png"
     ya = {k for dia in {clave(h, "").rsplit("/", 1)[0] for h in horas} for k in r2_sync._listar(s3, dia + "/")}
     faltan = [h for h in horas if any(clave(h, v[2]) not in ya for v in VISTAS)]
     hechas, fallas = 0, []

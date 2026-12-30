@@ -60,6 +60,9 @@ class Radar:
     limpieza_km2: tuple = (31.2, 1.0, 7.8)
     sin_franjas: bool = False
     sin_cerros: bool = False
+    # --- Ángulo de más arriba que completa la lluvia donde el de la página no marca nada: (nombre en el intermediario, sufijo de la
+    # imagen, nombre en archivo/niveles/, hasta cuántos km del radar: más lejos mira demasiado alto). Vacío = no se completa
+    completa: tuple = ()
 
 
 RADARES = {r.id: r for r in (
@@ -77,6 +80,7 @@ RADARES = {r.id: r for r in (
             (0, 1210, 1072, 1248),   # etiquetas de longitud (83° W ... 79° W)
         ),
         ventana=(-82.9373, -78.4411, -7.4152, -2.9190),
+        completa=("piura-medio", "HRef_E01p3_QC", "dbz13", 150),
         datos="datos/", guardado="archivo/", copia_pintada=True, limpiar=False, aprender=False, publico=True,
         tope_cuadros=40, tope_rayos=0, otros_niveles=(),
         kmh_por_rumbo=(None, 15, 15, 10, 10, 10, 10, None),      # al norte pedía 15; con 7 días de archivo, desde 10 acierta 87 % de 250

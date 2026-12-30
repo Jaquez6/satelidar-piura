@@ -23,11 +23,13 @@ Variables de entorno opcionales:
 
 Requiere: numpy, Pillow, netCDF4 y los archivos del repositorio.
 """
+import io
 import json
 import os
 import re
 import shutil
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -35,10 +37,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from PIL import Image
+
 import procesar_cuadro as pc
 import radar_extract as rx
 import satelite_extract as sx
 import cerros
+import guardar_niveles
 import r2_sync
 import rayos
 import movimiento
@@ -349,6 +354,38 @@ def traer_imagen(fuente, nombre, url, insistir):
         time.sleep(CADA)
 
 
+def pedir_arriba(t, caja):
+    """Baja la lluvia del ángulo de más arriba (ACTUAL.completa) de ese momento. Corre a la vez que lo demás; deja en caja los niveles o la falla.
+    Senamhi lo publica en el mismo segundo que el de siempre."""
+    radar, sufijo = ACTUAL.completa[:2]
+    for vuelta in range(2):
+        try:
+            imagen = guardar_niveles.pedir(f"/{radar}/imagen?f=Radar{ACTUAL.archivo}_{t:%Y%m%d-%H%M}_{sufijo}.png")
+            b = io.BytesIO()
+            Image.fromarray(guardar_niveles.lluvia(imagen)).save(b, "PNG", optimize=True)
+            caja["png"] = b.getvalue()
+            return
+        except Exception as e:                               # noqa: BLE001
+            caja["falla"] = f"{type(e).__name__}: {e}"
+            if not vuelta:
+                time.sleep(3)
+
+
+def completar(t, hilo, caja):
+    """Agrega esa lluvia al cuadro recién hecho. Si no llegó, el cuadro sale como siempre y paquetes.py lo completa en la corrida siguiente."""
+    hilo.join(8)
+    if "png" not in caja:
+        log(f"  sin el ángulo de más arriba ({caja.get('falla', 'no llegó a tiempo')}): se completa en la próxima.")
+        return
+    ruta = DATOS / "radar" / f"{nombre_cuadro(t)}_lluvia.png"
+    im, puntos = pc.completar_arriba(Image.open(ruta), io.BytesIO(caja["png"]))
+    im.save(ruta, pnginfo=pc.MARCA)
+    log(f"  completado con el ángulo de más arriba: {puntos} puntos.")
+    if r2_sync.configurado():                                # así guardar_niveles.py no lo vuelve a pedir
+        r2_sync._cliente().put_object(Bucket=r2_sync._bucket(), Key=guardar_niveles.clave(f"{t:%Y%m%d-%H%M}", ACTUAL.completa[2]),
+                                      Body=caja["png"], ContentType="image/png")
+
+
 def anotar_respaldo(motivo):
     """Deja en R2 desde cuándo se usa el respaldo; worker/vigilante.js avisa si pasa de una hora.
 
@@ -428,6 +465,7 @@ def main():
     hechos = 0
     for t, url in nuevos[-ACTUAL.tope_cuadros:]:
         nombre = f"{nombre_cuadro(t)}.png"
+        hilo, caja = None, {}
         try:
             ruta_radar = DESCARGAS / "radar" / nombre
             ruta_radar.parent.mkdir(parents=True, exist_ok=True)
@@ -435,6 +473,9 @@ def main():
             if fuente == PRINCIPAL and de == RESPALDO:       # y las que falten, también
                 fuente, motivo = RESPALDO, f"no entregó una imagen ({falla_imagen})"
             ruta_radar.write_bytes(imagen)
+            if ACTUAL.completa and t == lista[-1][0] and os.environ.get("RADARES_CLAVE"):      # los anteriores, si faltan, los completa paquetes.py
+                hilo = threading.Thread(target=pedir_arriba, args=(t, caja), daemon=True)
+                hilo.start()
 
             ruta_nc = sx.descargar_cercano(t, DESCARGAS / "goes")
             clave = str(ruta_nc)
@@ -445,6 +486,11 @@ def main():
                        hora_s.isoformat() if hora_s else None, DATOS, cuenta)
             if ACTUAL.aprender:
                 cerros.anotar(ACTUAL.sufijo, rx.extraer(ruta_radar)[1], temperaturas[clave])
+            if hilo:
+                try:
+                    completar(t, hilo, caja)
+                except Exception as e:                       # noqa: BLE001
+                    log(f"  no se pudo completar: {type(e).__name__}: {e}")
             hechos += 1
             NUEVOS.append(t)
             log(f"  listo {nombre}")

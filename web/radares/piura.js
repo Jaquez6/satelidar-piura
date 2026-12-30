@@ -14,9 +14,10 @@ window.RADAR = {
   // Enlace que sale en el aviso cuando falta el radar de Senamhi. Solo abre su página: no se copia nada de ella
   otroRadar: '<a href="https://ecrmm.udep.edu.pe/Radar/lluvia.html" target="_blank" rel="noopener">Ver radar UDEP</a>',
   fuentes: "radar y estaciones de Senamhi", fuenteRadar: "imagen del radar de Senamhi en Piura",
-  noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.",
+  noVe: "En la zona rayada (Ayabaca, Huancabamba, Jaén) puede estar lloviendo sin que aparezca aquí.</p><p class=\"nota\">Donde el radar no ve lluvia cerca del suelo, usamos lo que mide más arriba. Ahí puede verse lluvia que todavía no llega al suelo.",
   movimiento: "",
-  limites: "sobre todo en la sierra y lejos de Piura", limpieza: "",
+  limites: "sobre todo en la sierra y lejos de Piura",
+  limpieza: "Donde el ángulo más bajo del radar (0,5°) no marca lluvia, se completa con el siguiente (1,3°), hasta 150 km del radar. Las dos son mediciones de Senamhi; la unión la hace esta página.",
   ciudades: [["Tumbes",-3.5669,-80.4515],["Máncora",-4.1031,-81.0453],["Talara",-4.5772,-81.2719],
     ["Paita",-5.0892,-81.1144],["Sullana",-4.9039,-80.6853],["Piura",-5.1945,-80.6328],["Sechura",-5.5569,-80.8222],
     ["Chulucanas",-5.0956,-80.1625],["Ayabaca",-4.6403,-79.7153],["Huancabamba",-5.2383,-79.4506],

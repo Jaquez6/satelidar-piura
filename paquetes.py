@@ -18,11 +18,14 @@ import io
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
+import numpy as np
 from PIL import Image
 
 import procesar_cuadro as pc
 import r2_sync
+from radares import ACTUAL
 
 TIPOS = {"azul": "_sat.png", "gris": "_sat_gris.png", "senamhi": "_sat_senamhi.png"}
 
@@ -61,8 +64,38 @@ def _niveles(s3, nombre):
         return None
 
 
-def _contenidos(archivos, datos):
-    """Nombre -> bytes. Las imágenes viejas no están en el disco (archivo vacío): se piden a R2."""
+def _de_arriba(cuadros):
+    """Lluvia del ángulo de más arriba que ya está guardada (guardar_niveles.py): imagen del cuadro -> su clave en R2."""
+    if not (ACTUAL.completa and r2_sync.configurado()):
+        return {}
+    try:
+        horas = {c["radar"]: datetime.fromisoformat(c["radar_utc"]) for c in cuadros}
+        s3, carpeta = r2_sync._cliente(), r2_sync.ARCHIVO + "niveles/"
+        hay = {k for dia in {f"{t:%Y-%m-%d}" for t in horas.values()} for k in r2_sync._listar(s3, f"{carpeta}{dia}/")}
+        claves = {n: f"{carpeta}{t:%Y-%m-%d/%H%M}_{ACTUAL.completa[2]}.png" for n, t in horas.items()}
+        return {n: k for n, k in claves.items() if k in hay}
+    except Exception as e:                                   # noqa: BLE001
+        print(f"No pude ver el ángulo de más arriba: {type(e).__name__}: {e}")
+        return {}
+
+
+def _completar(s3, crudo, clave):
+    """El cuadro completado. Si ya venía completado (actualizar.py) o algo falla, queda como está."""
+    try:
+        im = Image.open(io.BytesIO(crudo))
+        if im.info.get("estilo") != pc.ESTILO or (np.asarray(im.convert("RGBA"))[..., 3] == pc.DE_ARRIBA).any():
+            return crudo
+        im, _ = pc.completar_arriba(im, io.BytesIO(s3.get_object(Bucket=r2_sync._bucket(), Key=clave)["Body"].read()))
+        b = io.BytesIO()
+        im.save(b, "PNG", pnginfo=pc.MARCA)
+        return b.getvalue()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"No pude completar {clave}: {type(e).__name__}: {e}")
+        return crudo
+
+
+def _contenidos(archivos, datos, arriba=None):
+    """Nombre -> bytes. Las imágenes viejas no están en el disco (archivo vacío): se piden a R2. arriba: ver _de_arriba."""
     s3 = r2_sync._cliente() if r2_sync.configurado() else None
 
     def leer(nombre):                                   # nombre: "datos/radar/..."
@@ -73,6 +106,8 @@ def _contenidos(archivos, datos):
             crudo = s3.get_object(Bucket=r2_sync._bucket(), Key=nombre)["Body"].read()
         else:
             raise FileNotFoundError(nombre)
+        if s3 and nombre in (arriba or {}):
+            crudo = _completar(s3, crudo, arriba[nombre])
         dbz = None
         if s3 and _modo(nombre) == "lluvia" and Image.open(io.BytesIO(crudo)).info.get("estilo") != pc.ESTILO:
             dbz = _niveles(s3, nombre)
@@ -88,6 +123,8 @@ def actualizar(datos, log=print):
     carpeta = datos / "paq"
     carpeta.mkdir(parents=True, exist_ok=True)
     existentes = {f.name for f in carpeta.glob("*.bin")}
+
+    arriba = _de_arriba(cuadros)
 
     # Qué archivos lleva cada paquete
     contenido = {}
@@ -105,7 +142,7 @@ def actualizar(datos, log=print):
     for (tipo, hora), lista in contenido.items():
         if not lista:
             continue
-        huella = f"e{pc.ESTILO}" + hashlib.md5("\n".join(lista).encode()).hexdigest()[:8]   # si cambia el aspecto, se rearma
+        huella = f"e{pc.ESTILO}" + hashlib.md5("\n".join(n + "+" * (n in arriba) for n in lista).encode()).hexdigest()[:8]   # si cambia el aspecto, se rearma
         nombre = f"{tipo}-{hora}-{huella}.bin"
         if hora == primera:                                      # la hora más vieja solo pierde cuadros:
             previo = [e for e in existentes if e.startswith(f"{tipo}-{hora}-e{pc.ESTILO}")]
@@ -114,7 +151,7 @@ def actualizar(datos, log=print):
         if nombre not in existentes:
             faltan[nombre] = lista
 
-    imagenes = _contenidos(sorted({a for lista in faltan.values() for a in lista}), datos) if faltan else {}
+    imagenes = _contenidos(sorted({a for lista in faltan.values() for a in lista}), datos, arriba) if faltan else {}
     for nombre, lista in faltan.items():
         tabla, cuerpo = [], b""
         for a in lista:
