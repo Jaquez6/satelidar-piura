@@ -271,7 +271,7 @@ window.Mejoras = (function () {
     let nota = dia(c.radar_utc);
     if (P.esUltimo(c)) {
       const min = Math.max(0, Math.round((Date.now() - Date.parse(c.radar_utc)) / 60000));
-      nota += " · hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h");
+      nota += actualizando ? " · actualizando…" : " · hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h");
     }
     b.innerHTML = "<b>" + hora(c.radar_utc) + "</b><small>" + nota + "</small>";
     el("cuadro").setAttribute("aria-valuetext", hora(c.radar_utc) + ", " + nota);
@@ -878,6 +878,16 @@ window.Mejoras = (function () {
   // La página calcula cuándo debería estar listo el siguiente y pregunta recién ahí: casi no gasta pedidos. Si Senamhi viene atrasado,
   // sigue preguntando cada 20 y luego cada 30 segundos por unos 13 minutos; después, cada 2 minutos.
   const CICLO = 300000, DEMORA_SENAMHI = 218000, PROCESO = 55000;
+  // Quien vuelve tras un rato ve "actualizando…" hasta saber si hay algo nuevo: la hora del último cuadro sola parecía la de ahora
+  let actualizando = false;
+  function marcar(si) {
+    if (si === actualizando) return;
+    actualizando = si;
+    const e = P && P.estado(), n = e ? e.cuadros.length : 0;
+    if (!n || !P.esUltimo(e.cuadros[e.indice])) return;
+    ponerBurbuja(e.cuadros[n - 1], n - 1, n);
+    P.avisar();
+  }
   function vigilar(recargar, verCuadros, alFallar) {
     let reloj = null, intentos = 0, fallas = 0, ocupado = false;
     function programar() {
@@ -900,9 +910,15 @@ window.Mejoras = (function () {
       fallas = r === null ? fallas + 1 : 0;
       alFallar(fallas);
       ocupado = false;
+      if (r !== null || fallas > Paquetes.ESPERAS.length) marcar(false);
       programar();
     }
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { intentos = 0; revisar(); } });
+    Red.alVolver(() => {
+      const l = verCuadros();
+      intentos = fallas = 0;
+      if (l.length && Date.now() - Date.parse(l[l.length - 1].radar_utc) > CICLO + DEMORA_SENAMHI + PROCESO) marcar(true);
+      revisar();
+    });
     setInterval(() => {                                      // mantiene al día el "hace N min"
       const e = P && P.estado(), n = e ? e.cuadros.length : 0;
       if (!n || document.hidden || !P.esUltimo(e.cuadros[e.indice])) return;
@@ -938,5 +954,5 @@ window.Mejoras = (function () {
     window.addEventListener("resize", alDibujar);
   }
 
-  return { limitarMapa, icono, alDibujar, iniciar, vigilar, sinRadar };
+  return { limitarMapa, icono, alDibujar, iniciar, vigilar, sinRadar, actualizando: () => actualizando };
 })();

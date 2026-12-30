@@ -29,11 +29,47 @@
   window.DATOS = location.hostname === "lluvia.pe" ? "https://datos.lluvia.pe/" : "";
   // Piura está en datos/; los demás, en datos/{radar}/
   window.CARPETA = "datos/" + (document.documentElement.dataset.radar === "piura" ? "" : document.documentElement.dataset.radar + "/");
+  // Pedidos con tiempo límite, y aviso de que la persona volvió a la página. Al salir del navegador o bloquear el celular, la página queda
+  // congelada: un pedido a medias puede no responder nunca. Por eso, al volver, se corta lo que quedó pendiente y se pide de nuevo
+  window.Red = (() => {
+    const CADA = 5000, DORMIDA = 15000, vivos = new Set(), oyentes = [];
+    let latido = Date.now(), salio = 0, aviso = 0;
+    const red = {
+      vueltas: 0,                                    // cuántas veces se cortó lo pendiente
+      // Trae también el contenido antes de responder: así el límite lo cubre
+      async pedir(url, opciones, limite) {
+        const c = new AbortController(), t = setTimeout(() => c.abort(), limite || 20000);
+        vivos.add(c);
+        try {
+          const r = await fetch(url, Object.assign({}, opciones, { signal: c.signal }));
+          return new Response(await r.arrayBuffer(), { status: r.status, headers: r.headers });
+        } finally { clearTimeout(t); vivos.delete(c); }
+      },
+      alVolver(f) { oyentes.push(f); }               // f(cuántos milisegundos estuvo fuera)
+    };
+    function volvio() {
+      const hoy = Date.now(), fuera = Math.max(hoy - latido, salio ? hoy - salio : 0);
+      latido = hoy; salio = 0;
+      if (hoy - aviso < 1000) return;                // el navegador suele avisar por varios lados a la vez
+      aviso = hoy;
+      if (fuera > DORMIDA && vivos.size) { red.vueltas++; vivos.forEach(c => c.abort()); }
+      setTimeout(() => oyentes.forEach(f => f(fuera)), 0);      // después de que lo cortado termine de fallar
+    }
+    const dormida = () => Date.now() - latido > DORMIDA;
+    document.addEventListener("visibilitychange", () => { if (document.hidden) salio = Date.now(); else volvio(); });
+    window.addEventListener("online", volvio);
+    // En iPhone a veces no llega el aviso anterior. Estos, y un reloj que nota si estuvo detenido, lo reemplazan
+    window.addEventListener("pageshow", ev => { if (ev.persisted || dormida()) volvio(); });
+    window.addEventListener("focus", () => { if (dormida()) volvio(); });
+    setInterval(() => { if (dormida() && !document.hidden) volvio(); else latido = Date.now(); }, CADA);
+    return red;
+  })();
   window.traerEstado = async () => {                 // la lista de cuadros. Se pide desde ya, mientras carga lo demás
+    const v = Red.vueltas;
     for (const base of DATOS ? [DATOS, ""] : [""]) {
-      const r = await fetch(base + CARPETA + "estado.js", { cache: "no-cache" }).catch(() => null);
+      const r = await Red.pedir(base + CARPETA + "estado.js", { cache: "no-cache" }).catch(() => null);
       if (r && r.ok) return r.text();
-      if (r && r.status === 429) break;
+      if (r && r.status === 429 || v !== Red.vueltas) break;      // se cortó al volver: ya se pide otra vez
     }
     throw new Error("No llegaron los datos");
   };
@@ -377,8 +413,8 @@
     const aviso = c.sinRadar ? "<b>" + Mejoras.sinRadar(c).join("</b><small>") + "</small><small>Puede estar lloviendo" + (RADAR.otroRadar ? " · " + RADAR.otroRadar : "") + "</small>" : "";
     if (el("sinRadar").innerHTML !== aviso) el("sinRadar").innerHTML = aviso;
     el("sinRadar").hidden = !aviso;
-    if (esUltimo(c) && min > RADAR.retraso)
-      avisos.push((c.sinRadar ? "Sin datos nuevos: lo último" : "Sin cuadros nuevos del radar: el último") + " es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h"));
+    if (esUltimo(c) && min > RADAR.retraso && !Mejoras.actualizando())
+      avisos.push(sinDatos > 3 ? "No se pudo actualizar, seguimos intentando: lo último es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h") : (c.sinRadar ? "Sin datos nuevos: lo último" : "Sin cuadros nuevos del radar: el último") + " es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h"));
     if (!c.sat) avisos.push("Nubes de esta hora no disponibles");
     el("estado").textContent = avisos.join(" · ");
   }

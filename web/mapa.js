@@ -39,7 +39,7 @@ window.Mapa = (function () {
   function traer(nombre) {
     if (!esperas.has(nombre)) {
       archivos.set(nombre, null);
-      esperas.set(nombre, fetch(RUTA + nombre).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      esperas.set(nombre, Red.pedir(RUTA + nombre, null, 40000).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(j => { archivos.set(nombre, descifrar(j)); avisar.forEach(f => f()); })
         .catch(() => { setTimeout(() => esperas.delete(nombre), 20000); }));      // sin red: se reintenta luego
     }

@@ -436,7 +436,7 @@ window.Acumulado = (function () {
 
     Lluvia.alAbrir(() => { if (ver && datos && ultimo) pintar(ultimo); });
     traer();
-    document.addEventListener("visibilitychange", ponerAlDia);
+    Red.alVolver(ponerAlDia);
   }
   // Lo llama temperatura.js al encenderse: los dos juntos se taparían
   function apagar() { if (ver) { ver = false; fija = null; document.getElementById("btnMm").classList.remove("activo"); } }

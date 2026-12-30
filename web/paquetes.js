@@ -13,22 +13,29 @@ window.Paquetes = (function () {
   const ESPERAS = [3000, 3000, 6000];
   const esperar = i => new Promise(r => setTimeout(r, ESPERAS[i] * (1 + Math.random() * .2)));
 
+  // Cuánto se espera: un paquete pesa unos 400 KB, y con mala señal demora
+  const limiteDe = ruta => /\.bin$/.test(ruta) ? 60000 : /\.png$/.test(ruta) ? 40000 : 20000;
+
   // Pide un archivo de datos. Con tres fallas seguidas deja de intentar por DATOS hasta que se recargue la página.
   async function bajar(ruta, opciones) {
+    const v = Red.vueltas, limite = limiteDe(ruta);
     if (window.DATOS) try {
-      const r = await fetch(DATOS + ruta, opciones);
+      const r = await Red.pedir(DATOS + ruta, opciones, limite);
       // 404: no está; en la página tampoco estaría. 429: demasiados pedidos desde esta conexión; insistir por otro lado no ayuda
       if (r.ok || r.status === 404 || r.status === 429) { fallas = 0; return r; }
       throw new Error(r.status);
-    } catch (e) { if (++fallas >= 3) window.DATOS = ""; }
-    return fetch(ruta, opciones);
+    } catch (e) {
+      if (v !== Red.vueltas) throw e;                 // se cortó al volver a la página: no es culpa de DATOS
+      if (++fallas >= 3) window.DATOS = "";
+    }
+    return Red.pedir(ruta, opciones, limite);
   }
 
   // Las horas ya guardadas (linea.js). Van aparte: si fallan, no cuentan para dejar de usar DATOS, y nunca se piden al Worker
   const ALMACEN = window.DATOS || "";
   async function viejo(ruta) {
     for (let i = 0; ; i++) {
-      const r = await fetch(ALMACEN + ruta).catch(() => null);
+      const r = await Red.pedir(ALMACEN + ruta, null, limiteDe(ruta)).catch(() => null);
       if (r && (r.ok || r.status === 404) || i === 1) { if (r) return r; throw new Error("sin conexión"); }
       await esperar(0);
     }

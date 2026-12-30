@@ -209,7 +209,7 @@ window.Vientos = (function () {
     b.onclick = () => { poner(encendido() ? null : ultima); explicar(capa, 6000); };
     document.getElementById("btnMovimiento").after(b);
     if (CAPAS[Gustos.viento]) { capa = ultima = Gustos.viento; b.classList.add("activo"); Movimiento.callar(true); alDia(); ponerCaja(); }
-    document.addEventListener("visibilitychange", alDia);
+    Red.alVolver(alDia);
 
     const l = document.createElement("div");
     l.innerHTML = "<h3>Viento · modelo europeo</h3>" + Object.values(CAPAS).map(q => '<div class="clase"><canvas width="72" height="40" style="width:36px;height:20px;flex:none"></canvas><b>A ' + q.km + " km</b><span>" + q.que[0].toLowerCase() + "</span></div>").join("") +

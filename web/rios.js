@@ -236,7 +236,7 @@ window.Rios = (function () {
     };
     document.getElementById("btnMm").after(b);
     if (Gustos.capa === "rios") encender();
-    document.addEventListener("visibilitychange", alDia);
+    Red.alVolver(alDia);
 
     const l = document.createElement("div");
     l.innerHTML = '<h3>Ríos · estaciones de Senamhi</h3><div class="ley-r">' + NIVELES.slice(1).map(q => '<i style="background:' + q[1] + ";color:" + q[2] + '">' + q[0].split(" ")[1] + "</i>").join("") + "<span>umbral que superó</span></div>" +

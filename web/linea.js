@@ -225,10 +225,7 @@ window.Linea = (function () {
       ev.preventDefault(); mano = q; mover(q, tramo()[i] + d * CINCO); soltar();
     }));
     window.addEventListener("resize", pintar);
-    let salio = 0;
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) salio = Date.now(); else if (salio && Date.now() - salio > AUSENTE && todos.length) volver();
-    });
+    Red.alVolver(fuera => { if (fuera > AUSENTE && todos.length) volver(); });
     pintar();
   }
   return { recibir, unir, elegir, iniciar, pintar, propio, enTexto, duracion, enVivo: () => fin === null,
