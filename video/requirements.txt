@@ -1,0 +1,6 @@
+numpy
+scipy
+boto3
+urllib3
+playwright
+imageio-ffmpeg

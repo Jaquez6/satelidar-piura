@@ -16,3 +16,4 @@ Se actualiza solo cada 10 minutos con GitHub Actions y se publica con GitHub Pag
 - `web/radares/`: lo que la página necesita de cada radar (ciudades, zona tapada, textos).
 - `generar_paginas.mjs`: arma `web/ica.html`, `web/lima.html` y `web/piura.html` desde `web/index.html`; corre solo al hacer deploy.
 - `.github/workflows/actualizar.yml`: la programación de GitHub Actions.
+- `video/`: videos para redes. Cada uno se piensa y se arma aparte, en `video/hechos/`, con las piezas comunes: `armar.py` (cortar la voz, tiempos, unir), `escena.js` (mapa) e `historia_dibujada.js` (dibujos). Primero se aprueban el guion y las imágenes fijas (`--fijas`). `detectar.py` tiene las reglas para saber cuándo hay una historia. `guion.py` y `generar.py` son la primera versión, que lo hacía todo sola: en pausa.
