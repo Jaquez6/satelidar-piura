@@ -540,7 +540,27 @@
     modoDeEntrada();
     dibujar();
     Linea.pintar();
+    encuadrar();
   }
+  // Con el radar de la UDEP el mapa se acerca a su círculo; cuando vuelve el de Senamhi, regresa a la vista completa de siempre
+  let conUdep = false, acercado = null;                      // acercado: el zoom que se puso solo. Si la persona lo movió, ya no se toca
+  const sinTocar = () => acercado !== null && Math.abs(A.map.getZoom() - acercado) < .02;
+  function acercarUdep() {
+    A.map.invalidateSize({ animate: false });                // el alto del mapa pudo cambiar sin que Leaflet se entere
+    const zona = L.latLngBounds(limites(RADAR.respaldo.limites));
+    A.map.setView(zona.getCenter(), A.map.getBoundsZoom(zona, false, L.point(8, 8)), { animate: false });
+    acercado = A.map.getZoom();
+  }
+  function encuadrar() {
+    const udep = !!(RADAR.respaldo && todos.length && todos[todos.length - 1].udep);
+    if (udep === conUdep) return;
+    conUdep = udep;
+    if (udep) return acercarUdep();
+    if (sinTocar()) A.map.setView(L.latLngBounds(VISTA).getCenter(), A.map.getMinZoom(), { animate: false });
+    acercado = null;
+  }
+  new ResizeObserver(() => { if (sinTocar()) acercarUdep(); }).observe(el("mapaA"));      // giró el celular o cambió el alto del mapa
+  A.map.on("dragstart", () => { acercado = null; });
   // Cambió lo elegido o llegaron horas guardadas
   function rehacer(irAlFinal) {
     window.CUADROS = juntar(...Linea.unir());
@@ -554,7 +574,7 @@
   ["opSat", "opRad"].forEach(k => { if (visita[k] >= 0) el(k).value = visita[k]; });
   if (visita.radar === RADAR.id && visita.acerc > 0) A.map.setView([visita.lat, visita.lon], A.map.getMinZoom() + visita.acerc, { animate: false });
   function guardarVisita() {                                 // al salir o recargar. En el celular a veces solo avisa que se ocultó
-    const c = A.map.getCenter(), acerc = A.map.getZoom() - A.map.getMinZoom();
+    const c = A.map.getCenter(), acerc = sinTocar() ? 0 : A.map.getZoom() - A.map.getMinZoom();      // el acercamiento puesto solo no se guarda
     Gustos.guardarVisita({ radar: RADAR.id, lat: c.lat, lon: c.lng, acerc: acerc > .02 ? acerc : 0, opSat: +el("opSat").value, opRad: +el("opRad").value, sinRadar });
   }
   window.addEventListener("pagehide", guardarVisita);
@@ -564,6 +584,7 @@
 
   aplicarLeyenda();
   dibujar();
+  encuadrar();
 })();
 </script>
 </body>
