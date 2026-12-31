@@ -455,7 +455,7 @@
     const aviso = otro ? "<b>" + otro.aviso + "</b><small>" + (!c.causa ? "Falta el radar de Senamhi" : c.sigue && c.desde ? "Senamhi no publica radar " + Mejoras.desdeLas(c.desde) : Mejoras.sinRadar(c)[0]) + "</small>" : c.sinRadar ? "<b>" + Mejoras.sinRadar(c).join("</b><small>") + "</small><small>Puede estar lloviendo" + (RADAR.otroRadar ? " · " + RADAR.otroRadar : "") + "</small>" : "";
     if (el("sinRadar").innerHTML !== aviso) el("sinRadar").innerHTML = aviso;
     el("sinRadar").hidden = !aviso;
-    const corte = RADAR.respaldo && todos.corte;
+    const corte = RADAR.respaldo && esUltimo(c) && todos.corte;      // en las horas en que sí hubo radar no se dice nada
     ponerCorto(c, otro, corte);
     if (corte && corte.desde && !(c.sinRadar && c.sigue) && !CHICO.matches) avisos.push((corte.causa ? "Senamhi no publica radar " : "Radar de Senamhi no disponible ") + Mejoras.desdeLas(corte.desde));      // si ya lo dice el cartel del mapa, no se repite
     if (esUltimo(c) && min > RADAR.retraso && !Mejoras.actualizando() && (!(corte && corte.desde) || sinDatos > 3))
