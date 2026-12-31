@@ -281,9 +281,10 @@ window.Mejoras = (function () {
 
   // Qué decir en un cuadro que solo tiene nubes -> [quién falla, desde cuándo]. Así no parece una falla de esta página. La causa la pone
   // sin_radar.py; sin ella no se nombra a nadie, porque puede no ser Senamhi. Si el corte pasa de lo que dura la línea de tiempo, no se sabe la hora
-  const CAUSAS = { caido: "Senamhi está caído", atrasado: "Senamhi no publica el radar" };
+  const CAUSAS = { caido: "Senamhi está caído", atrasado: "Senamhi no publica radar" };
+  const desdeLas = t => "desde la" + (/^1:/.test(Cabecera.hora(t)) ? " " : "s ") + Cabecera.hora(t);
   const sinRadar = c => [!c.causa ? "Radar no disponible" : c.sigue ? CAUSAS[c.causa] : "Senamhi no publicó el radar",
-    "Sin radar" + (c.desde ? " desde la" + (/^1:/.test(Cabecera.hora(c.desde)) ? " " : "s ") + Cabecera.hora(c.desde) : " por ahora")];
+    !c.desde ? "Sin radar por ahora" : c.sigue && c.causa === "atrasado" ? "D" + desdeLas(c.desde).slice(1) : "Sin radar " + desdeLas(c.desde)];
 
   let firmaMarcas = "";
   function alDibujar() {
@@ -958,5 +959,5 @@ window.Mejoras = (function () {
     window.addEventListener("resize", alDibujar);
   }
 
-  return { limitarMapa, icono, alDibujar, iniciar, vigilar, sinRadar, actualizando: () => actualizando };
+  return { limitarMapa, icono, alDibujar, iniciar, vigilar, sinRadar, desdeLas, actualizando: () => actualizando };
 })();
