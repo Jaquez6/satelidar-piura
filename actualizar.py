@@ -236,9 +236,7 @@ def reconstruir_indice(sin=(), causas=None):
         n = nubes(t)
         if n["sat"]:                          # sin nubes tampoco hay qué mostrar
             solos.append({"utc": t.isoformat(), **n, **({"causa": causas[t]} if (causas or {}).get(t) else {}),
-                          **({"udep": f"{ACTUAL.datos}udep/{de_udep.pop(t).name}"} if t in de_udep else {})})
-    for p in de_udep.values():                # volvió Senamhi, o ya salió de la ventana
-        p.unlink()
+                          **({"udep": f"{ACTUAL.datos}udep/{de_udep[t].name}"} if t in de_udep else {})})
     (DATOS / "sin_radar.js").write_text("window.SIN_RADAR = " + json.dumps(solos) + ";\n", encoding="utf-8")
 
     # Satélites que ningún cuadro usa: fuera
@@ -517,9 +515,9 @@ def main():
             sin_radar.bajar_nubes(sin, DATOS, DESCARGAS, temperaturas, log)
     except Exception as e:                                   # noqa: BLE001
         log(f"No pude preparar las nubes del corte: {type(e).__name__}: {e}")
-    if ACTUAL.udep and sin:
+    if ACTUAL.udep:                            # siempre, falte o no Senamhi: su radar solo muestra el momento actual
         try:
-            udep.traer(sin, DATOS, log)
+            udep.traer(DATOS, log)
         except Exception as e:                               # noqa: BLE001
             log(f"No pude traer el radar de la UDEP: {type(e).__name__}: {e}")
 

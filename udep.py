@@ -1,9 +1,10 @@
 """
 Radar de la UDEP (Estación Científica Ramón Mugica, Universidad de Piura): reemplaza al de Senamhi en Piura mientras este falta.
 
-Con permiso de la ECRMM por correo (28-dic-2026), con estas condiciones: una consulta cada 5 minutos, solo durante un corte de Senamhi, y
-con su crédito y enlace en el mapa y en todo lo que se exporta. Por eso sus imágenes no van a los paquetes ni al historial: se borran al
-salir de la ventana de 6 horas. Tampoco entran al movimiento, a los dBZ guardados ni a los mm.
+Con permiso de la ECRMM: por correo (28-dic-2026) para usarlo durante un corte de Senamhi y, ampliado el 30-dic-2026 (lo confirmó César),
+para consultarlo siempre y guardar sus imágenes. Una consulta cada 5 minutos, con su crédito y enlace en el mapa y en todo lo que se
+exporta. Se guardan todas, pero solo se muestran en los momentos en que falta Senamhi; las de las últimas 24 horas quedan en la línea.
+No van a los paquetes, ni entran al movimiento, a los dBZ guardados ni a los mm.
 
 Su imagen muestra solo el momento actual, en mm/h, con 7 colores planos y hasta 70 km. Aquí se pasa a los colores de la página, con puntos
 del mismo tamaño que los de Senamhi. Se guarda en datos/udep/UDEP_AAAAMMDD-HHMM.png y reconstruir_indice (actualizar.py) la une a su momento.
@@ -21,9 +22,10 @@ from PIL import Image
 import procesar_cuadro as pc
 
 URL = "https://ecrmm.udep.edu.pe/Radar/src/live/radar.webp"
-UA = "lluvia.pe/1.0 (proyecto personal, con permiso de la ECRMM; una consulta cada 5 minutos, solo si falta el radar de Senamhi)"
+UA = "lluvia.pe/1.0 (proyecto personal, con permiso de la ECRMM; una consulta cada 5 minutos)"
 DEMORA = timedelta(minutes=3, seconds=40)      # de la hora escrita en la imagen a la del archivo (medido el 30-dic-2026: 3:25 y 3:56)
-CERCA = timedelta(minutes=4)                   # si la imagen es de más lejos que esto, está atrasada: no se muestra
+ATRASADA = timedelta(minutes=15)               # si la imagen es más vieja que esto, su radar está parado: no se guarda
+GUARDAR = timedelta(hours=26)                  # lo que muestra la línea de la página (24 horas) y un poco más (historial.A_LA_VISTA)
 
 # Geometría, medida con las líneas de grados de la imagen. Los límites que usa la página están en web/radares/piura.js (respaldo)
 TAMANO, CENTRO, RADIO = (3000, 2400), (1255, 1227), 1076
@@ -84,23 +86,24 @@ def bajar(log):
     return _pedir(base + "/udep/imagen", {"X-Clave": os.environ["RADARES_CLAVE"]}, 25)
 
 
-def traer(faltan, datos, log, ahora=None):
-    """faltan: momentos sin radar de Senamhi. Si el corte es de ahora, guarda la lluvia de la UDEP en el momento que le toca."""
+def traer(datos, log, ahora=None):
+    """Guarda la lluvia que la UDEP muestra ahora, en su momento de 5 minutos, y borra las que ya salieron de las 24 horas."""
     ahora = ahora or datetime.now(timezone.utc)
     carpeta = datos / "udep"
-    hay = {hora_de(p.name) for p in carpeta.glob("UDEP_*.png")}
-    if not faltan or ahora - max(faltan) > timedelta(minutes=7) or max(faltan) in hay:      # no hay corte ahora, o ya se tiene
-        return
+    for p in carpeta.glob("UDEP_*.png"):
+        if (t := hora_de(p.name)) and ahora - t > GUARDAR:
+            p.unlink()
     crudo, archivo = bajar(log)
     hora = archivo - DEMORA
-    t = min(faltan, key=lambda q: abs(q - hora))
-    if abs(t - hora) > CERCA:
-        log(f"UDEP: su última imagen es de cerca de las {hora:%H:%M} UTC; no corresponde a un momento sin radar.")
+    if ahora - hora > ATRASADA:
+        log(f"UDEP: su última imagen es de cerca de las {hora:%H:%M} UTC; está atrasada y no se guarda.")
         return
-    if t in hay:
+    t = datetime.fromtimestamp(round(hora.timestamp() / 300) * 300, timezone.utc)
+    ruta = carpeta / f"UDEP_{t:%Y%m%d-%H%M}.png"
+    if ruta.exists():
         log(f"UDEP: todavía no hay una imagen más nueva que la de las {t:%H:%M} UTC.")
         return
     png, puntos = convertir(crudo)
     carpeta.mkdir(parents=True, exist_ok=True)
-    (carpeta / f"UDEP_{t:%Y%m%d-%H%M}.png").write_bytes(png)
+    ruta.write_bytes(png)
     log(f"UDEP: lluvia de las {t:%H:%M} UTC guardada ({puntos} puntos, {len(png) // 1024 + 1} KB).")

@@ -15,7 +15,11 @@ import satelite_extract as sx
 from radares import ACTUAL
 
 PASO = timedelta(minutes=5)
-FALTA = timedelta(minutes=15 if ACTUAL.ciclo else 45)      # sin cuadros por más que esto es un corte. Lima suele venir 20 a 30 min tarde
+# Sin cuadros por más que esto es un corte. Lo normal en Piura e Ica es que el último tenga entre 5 y 11 min; Lima suele venir 20 a 30 min
+# tarde. Donde hay respaldo (la UDEP solo muestra el momento actual) se decide antes, para perder lo menos posible
+FALTA = timedelta(minutes=11 if ACTUAL.udep else 15 if ACTUAL.ciclo else 45)
+# Un salto entre dos cuadros que ya llegaron. Con respaldo basta con que falte uno (10 min), para llenarlo con la UDEP
+HUECO = timedelta(minutes=8) if ACTUAL.udep else FALTA
 JUNTO = timedelta(minutes=3)               # a menos de esto de un cuadro de radar no hace falta otro
 CERCA = timedelta(minutes=6)               # hay una imagen de nubes cada 10 min: si la más cercana está más lejos, falta bajar una
 TOPE = 6                                   # imágenes de nubes por corrida, las más nuevas primero; las demás, en las siguientes
@@ -65,8 +69,8 @@ def momentos(horas, ahora, ventana):
     """horas: las de los cuadros de radar que hay -> momentos, cada 5 minutos, en que el radar falta."""
     horas = sorted(h for h in horas if h >= ahora - ventana)
     salida = []
-    for antes, despues in zip([ahora - ventana] + horas, horas + [ahora]):
-        if despues - antes <= FALTA:
+    for i, (antes, despues) in enumerate(zip([ahora - ventana] + horas, horas + [ahora])):
+        if despues - antes <= (HUECO if 0 < i < len(horas) else FALTA):
             continue
         t = datetime.fromtimestamp((antes.timestamp() // 300 + 1) * 300, timezone.utc)
         while t <= (ahora - RECIENTE if despues == ahora else despues - JUNTO):

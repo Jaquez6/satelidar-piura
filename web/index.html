@@ -317,13 +317,24 @@
   // Los momentos en que faltó el radar (sin_radar.py) entran a la línea de tiempo como un cuadro más, con las nubes y una imagen de
   // lluvia vacía. desde: hora del último cuadro de radar que hubo antes. causa: por qué falta, si se sabe
   const VACIA = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  // Con respaldo (Piura): cuando falta un cuadro se espera el siguiente, como siempre; las nubes solas salen recién si en 15 minutos no
+  // llegó ninguno de los dos radares. l.corte: el corte de Senamhi que está pasando, aunque sus momentos todavía no se muestren
+  const ESPERA = 15 * 60000;
   function juntar(cuadros, solos) {
     const l = ordenar((cuadros || []).concat((solos || []).map(s => Object.assign({ radar_utc: s.utc, radar: VACIA + "#" + s.utc, radar_limites: null, sinRadar: true }, s,
       s.udep && RADAR.respaldo ? { radar: s.udep, radar_limites: RADAR.respaldo.limites } : { udep: null }))));      // udep: lluvia del radar que lo reemplaza
     let ultimo = null;
     l.forEach(c => { if (c.sinRadar) c.desde = ultimo; else ultimo = c.radar_utc; });
     l.forEach(c => { if (c.sinRadar) c.sigue = c.desde === ultimo; });      // es el corte de ahora, no uno que ya pasó
-    return l;
+    const fin = l[l.length - 1], corte = fin && fin.sinRadar ? { desde: fin.desde, causa: fin.causa } : null;
+    let lluvia = null;                                       // hora del último momento con lluvia de cualquiera de los dos
+    const salida = !RADAR.respaldo ? l : l.filter(c => {
+      if (c.sinRadar && !c.udep) return lluvia === null || Date.parse(c.radar_utc) - lluvia > ESPERA;
+      lluvia = Date.parse(c.radar_utc);
+      return true;
+    });
+    salida.corte = corte;
+    return salida;
   }
   let cuadros = ordenar(window.CUADROS), todos = cuadros;    // todos: lo que hay; cuadros: lo que se eligió ver en la línea (linea.js)
   const esUltimo = c => c === todos[todos.length - 1];       // el de ahora, no el último de un tramo que terminó antes
@@ -421,7 +432,9 @@
     const aviso = otro ? "<b>" + otro.aviso + "</b><small>" + (c.causa ? Mejoras.sinRadar(c)[0] : "Falta el radar de Senamhi") + "</small>" : c.sinRadar ? "<b>" + Mejoras.sinRadar(c).join("</b><small>") + "</small><small>Puede estar lloviendo" + (RADAR.otroRadar ? " · " + RADAR.otroRadar : "") + "</small>" : "";
     if (el("sinRadar").innerHTML !== aviso) el("sinRadar").innerHTML = aviso;
     el("sinRadar").hidden = !aviso;
-    if (esUltimo(c) && min > RADAR.retraso && !Mejoras.actualizando())
+    const corte = RADAR.respaldo && todos.corte;
+    if (corte && corte.desde) avisos.push((corte.causa ? "Senamhi no publica radar desde las " : "Radar de Senamhi no disponible desde las ") + Cabecera.hora(corte.desde));
+    if (esUltimo(c) && min > RADAR.retraso && !Mejoras.actualizando() && (!(corte && corte.desde) || sinDatos > 3))
       avisos.push(sinDatos > 3 ? "No se pudo actualizar, seguimos intentando: lo último es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h") : (c.sinRadar ? "Sin datos nuevos: lo último" : "Sin cuadros nuevos del radar: el último") + " es de hace " + (min < 90 ? min + " min" : Math.round(min / 60) + " h"));
     if (!c.sat) avisos.push("Nubes de esta hora no disponibles");
     el("estado").textContent = avisos.join(" · ");
@@ -522,7 +535,7 @@
     const nuevos = juntar(...Linea.unir()), n = nuevos.length;
     window.CUADROS = nuevos;
     // Con el mismo final también puede haber algo nuevo: el radar volvió y llenó lo que faltaba
-    const firma = l => l.length && [l[l.length - 1].radar, l[l.length - 1].causa, l.filter(c => c.sinRadar).length].join();
+    const firma = l => l.length && [l[l.length - 1].radar, l[l.length - 1].causa, l.filter(c => c.sinRadar).length, l.corte && l.corte.desde + l.corte.causa].join();
     if (!n || (todos.length && firma(nuevos) === firma(todos))) return false;
     mostrar(nuevos);
     Linea.alDia().then(si => { if (si) rehacer(); });
